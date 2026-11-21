@@ -1,0 +1,732 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import '../../services/class_service.dart';
+import '../../services/data_migration_service.dart';
+import '../../widgets/responsive_container.dart';
+
+class TeacherSchedulesScreen extends StatefulWidget {
+  final String teacherUid;
+  final String teacherName;
+  final String activeClass;
+
+  const TeacherSchedulesScreen({
+    super.key,
+    required this.teacherUid,
+    required this.teacherName,
+    required this.activeClass,
+  });
+
+  @override
+  State<TeacherSchedulesScreen> createState() => _TeacherSchedulesScreenState();
+}
+
+class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
+  static const Color _navyDark = Color(0xFF0B2454);
+  static const Color _brightBlue = Color(0xFF1769D2);
+  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _greenSuccess = Color(0xFF19B77A);
+
+  static const List<String> _dayFilters = <String>[
+    'Semua',
+    'Senin',
+    'Selasa',
+    'Rabu',
+    'Kamis',
+    'Jumat',
+  ];
+
+  String _selectedDay = 'Semua';
+
+  String _todayIndonesianDay() {
+    switch (DateTime.now().weekday) {
+      case DateTime.monday:
+        return 'Senin';
+      case DateTime.tuesday:
+        return 'Selasa';
+      case DateTime.wednesday:
+        return 'Rabu';
+      case DateTime.thursday:
+        return 'Kamis';
+      case DateTime.friday:
+        return 'Jumat';
+      case DateTime.saturday:
+        return 'Sabtu';
+      case DateTime.sunday:
+        return 'Minggu';
+      default:
+        return 'Senin';
+    }
+  }
+
+  int _dayOrderIndex(String rawDay) {
+    switch (rawDay.trim().toLowerCase()) {
+      case 'senin':
+        return 1;
+      case 'selasa':
+        return 2;
+      case 'rabu':
+        return 3;
+      case 'kamis':
+        return 4;
+      case 'jumat':
+      case "jum'at":
+        return 5;
+      default:
+        return 99;
+    }
+  }
+
+  int _parseStartMinutes(Map<String, dynamic> data) {
+    final String raw = (data['jamMulai'] ??
+            data['jam_mulai'] ??
+            data['waktu_mulai'] ??
+            data['waktu'] ??
+            '')
+        .toString();
+    final RegExpMatch? m = RegExp(r'(\d{1,2})[:.](\d{2})').firstMatch(raw);
+    if (m == null) return 9999;
+    final int? h = int.tryParse(m.group(1) ?? '');
+    final int? min = int.tryParse(m.group(2) ?? '');
+    if (h == null || min == null) return 9999;
+    return (h * 60) + min;
+  }
+
+  String _formatTimeRangeWita(Map<String, dynamic> data) {
+    final String start = (data['jamMulai'] ??
+            data['jam_mulai'] ??
+            data['waktu_mulai'] ??
+            '')
+        .toString()
+        .trim();
+    final String end = (data['jamSelesai'] ??
+            data['jam_selesai'] ??
+            data['waktu_tutup'] ??
+            data['waktu_selesai'] ??
+            '')
+        .toString()
+        .trim();
+    if (start.isNotEmpty && end.isNotEmpty) {
+      return '$start - $end WITA';
+    }
+    final String rawWaktu = (data['waktu'] ?? '').toString().trim();
+    if (rawWaktu.isEmpty) return '-';
+    return rawWaktu.toUpperCase().contains('WITA')
+        ? rawWaktu
+        : '$rawWaktu WITA';
+  }
+
+  String _normalizeTeacherName(String raw) {
+    return raw
+        .trim()
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .replaceAll(RegExp(r'\.+$'), '')
+        .toLowerCase();
+  }
+
+  String _formatClassDisplay(String rawKelas) {
+    final String clean = rawKelas.trim();
+    if (clean.isEmpty || clean == '-') return '-';
+    return clean.toLowerCase().startsWith('kelas ') ? clean : 'Kelas $clean';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String todayName = _todayIndonesianDay();
+    final String normTeacherName = _normalizeTeacherName(widget.teacherName);
+    final String normActiveClass =
+        ClassService.normalizeClassName(widget.activeClass);
+
+    return Scaffold(
+      backgroundColor: _bgSoft,
+      appBar: AppBar(
+        backgroundColor: _navyDark,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        leading: IconButton(
+          tooltip: 'Kembali',
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        titleSpacing: 0,
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Semua Jadwal Mengajar',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            Text(
+              'SMA Negeri 2 Tondano • Senin–Jumat',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white70,
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+      body: ResponsiveContainer(
+        maxWidth: 960,
+        child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: FirebaseFirestore.instance
+              .collection('schedules')
+              .snapshots(),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData) {
+              return const Center(
+                child: CircularProgressIndicator(color: _navyDark),
+              );
+            }
+
+            final List<Map<String, dynamic>> allTeacherSchedules =
+                <Map<String, dynamic>>[];
+
+            if (snapshot.hasData) {
+              for (final doc in snapshot.data!.docs) {
+                final Map<String, dynamic> data = doc.data();
+                final String rawHari = (data['hari'] ?? '').toString().trim();
+                if (rawHari.isEmpty ||
+                    DataMigrationService.isWeekendDay(rawHari)) {
+                  continue;
+                }
+
+                final String docGuruId =
+                    (data['guruId'] ?? data['guru_id'] ?? '').toString().trim();
+                final String docGuruName = _normalizeTeacherName(
+                  (data['guruName'] ?? data['nama_guru'] ?? data['guru'] ?? '')
+                      .toString(),
+                );
+
+                final bool matchesTeacher =
+                    (widget.teacherUid.isNotEmpty &&
+                            docGuruId == widget.teacherUid) ||
+                        (normTeacherName.isNotEmpty &&
+                            docGuruName.isNotEmpty &&
+                            docGuruName == normTeacherName);
+                if (!matchesTeacher) continue;
+
+                allTeacherSchedules.add(<String, dynamic>{
+                  ...data,
+                  '_docId': doc.id,
+                });
+              }
+            }
+
+            // Urutkan salinan mutable: Senin -> Jumat, lalu jamMulai paling awal
+            allTeacherSchedules.sort((a, b) {
+              final int dayCmp = _dayOrderIndex((a['hari'] ?? '').toString())
+                  .compareTo(_dayOrderIndex((b['hari'] ?? '').toString()));
+              if (dayCmp != 0) return dayCmp;
+              return _parseStartMinutes(a).compareTo(_parseStartMinutes(b));
+            });
+
+            // Hitung jumlah jadwal per hari untuk label chip
+            final Map<String, int> countByDay = <String, int>{
+              'Semua': allTeacherSchedules.length,
+              'Senin': 0,
+              'Selasa': 0,
+              'Rabu': 0,
+              'Kamis': 0,
+              'Jumat': 0,
+            };
+            for (final item in allTeacherSchedules) {
+              final String h = (item['hari'] ?? '').toString().trim();
+              for (final day in _dayFilters.skip(1)) {
+                if (h.toLowerCase() == day.toLowerCase()) {
+                  countByDay[day] = (countByDay[day] ?? 0) + 1;
+                }
+              }
+            }
+
+            final List<Map<String, dynamic>> filteredSchedules =
+                _selectedDay == 'Semua'
+                    ? allTeacherSchedules
+                    : allTeacherSchedules.where((item) {
+                        final String h =
+                            (item['hari'] ?? '').toString().trim().toLowerCase();
+                        return h == _selectedDay.toLowerCase();
+                      }).toList();
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 1. HEADER RINGKAS + CHIP FILTER HARI HORIZONTAL
+                Container(
+                  width: double.infinity,
+                  color: Colors.white,
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(7),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEAF2FF),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              Icons.calendar_month_rounded,
+                              color: _navyDark,
+                              size: 18,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Total ${allTeacherSchedules.length} Jadwal Mengajar',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: _navyDark,
+                                  ),
+                                ),
+                                const Text(
+                                  'Ketuk salah satu jadwal untuk memilih kelas aktif di Beranda.',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: _dayFilters.map((day) {
+                            final bool isSelected = _selectedDay == day;
+                            final int count = countByDay[day] ?? 0;
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: ChoiceChip(
+                                label: Text(
+                                  count > 0 ? '$day ($count)' : day,
+                                ),
+                                selected: isSelected,
+                                showCheckmark: false,
+                                onSelected: (_) =>
+                                    setState(() => _selectedDay = day),
+                                selectedColor: _navyDark,
+                                backgroundColor: _bgSoft,
+                                labelStyle: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: isSelected ? Colors.white : _navyDark,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(20),
+                                  side: BorderSide(
+                                    color: isSelected
+                                        ? _navyDark
+                                        : const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                materialTapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+
+                // 2. DAFTAR JADWAL MENGAJAR
+                Expanded(
+                  child: allTeacherSchedules.isEmpty
+                      ? _buildEmptyState(
+                          icon: Icons.event_busy_rounded,
+                          title: 'Belum Ada Jadwal Mengajar',
+                          subtitle:
+                              'Jadwal mengajar Anda belum terdaftar pada sistem. Hubungi Administrator SMA Negeri 2 Tondano.',
+                          showResetButton: false,
+                        )
+                      : filteredSchedules.isEmpty
+                          ? _buildEmptyState(
+                              icon: Icons.event_available_rounded,
+                              title: 'Tidak Ada Jadwal Hari $_selectedDay',
+                              subtitle:
+                                  'Anda tidak memiliki sesi mengajar terjadwal pada hari $_selectedDay.',
+                              showResetButton: true,
+                            )
+                          : ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+                              itemCount: filteredSchedules.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 10),
+                              itemBuilder: (context, index) {
+                                final Map<String, dynamic> item =
+                                    filteredSchedules[index];
+                                final String hari =
+                                    (item['hari'] ?? '-').toString().trim();
+                                final String rawKelas =
+                                    (item['kelas'] ?? '-').toString().trim();
+                                final String formattedKelas =
+                                    _formatClassDisplay(rawKelas);
+                                final String mapel = (item['mataPelajaran'] ??
+                                        item['mapel'] ??
+                                        item['mata_pelajaran'] ??
+                                        'Mata Pelajaran')
+                                    .toString()
+                                    .trim();
+                                final String ruang = (item['ruangan'] ??
+                                        item['ruang'] ??
+                                        formattedKelas)
+                                    .toString()
+                                    .trim();
+                                final String waktu = _formatTimeRangeWita(item);
+
+                                final bool isToday = hari.toLowerCase() ==
+                                    todayName.toLowerCase();
+                                final bool isSelectedClass =
+                                    normActiveClass.isNotEmpty &&
+                                        ClassService.normalizeClassName(
+                                              rawKelas,
+                                            ) ==
+                                            normActiveClass;
+
+                                return _buildScheduleCard(
+                                  hari: hari,
+                                  mapel: mapel,
+                                  kelasDisplay: formattedKelas,
+                                  waktuWita: waktu,
+                                  ruangan: ruang,
+                                  isToday: isToday,
+                                  isSelectedClass: isSelectedClass,
+                                  onTap: () {
+                                    Navigator.of(context).pop(formattedKelas);
+                                  },
+                                );
+                              },
+                            ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildScheduleCard({
+    required String hari,
+    required String mapel,
+    required String kelasDisplay,
+    required String waktuWita,
+    required String ruangan,
+    required bool isToday,
+    required bool isSelectedClass,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isSelectedClass
+                  ? _brightBlue
+                  : isToday
+                      ? _greenSuccess.withValues(alpha: 0.45)
+                      : const Color(0xFFE2E8F0),
+              width: isSelectedClass ? 1.6 : 1.0,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: _navyDark.withValues(alpha: 0.03),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: 64,
+                padding: const EdgeInsets.symmetric(
+                  vertical: 10,
+                  horizontal: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: isToday ? _navyDark : const Color(0xFFEAF2FF),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.calendar_today_rounded,
+                      size: 13,
+                      color: isToday ? Colors.white70 : _brightBlue,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      hari,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold,
+                        color: isToday ? Colors.white : _navyDark,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            mapel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              color: _navyDark,
+                            ),
+                          ),
+                        ),
+                        if (isSelectedClass) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _brightBlue,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: const Text(
+                              'Dipilih',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ] else if (isToday) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _greenSuccess,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: const Text(
+                              'Hari Ini',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        _buildInfoTag(
+                          icon: Icons.class_outlined,
+                          text: kelasDisplay,
+                          color: _brightBlue,
+                          bgColor: const Color(0xFFEAF2FF),
+                        ),
+                        _buildInfoTag(
+                          icon: Icons.schedule_rounded,
+                          text: waktuWita,
+                          color: const Color(0xFF334155),
+                          bgColor: const Color(0xFFF1F5F9),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.meeting_room_outlined,
+                          size: 13,
+                          color: Color(0xFF64748B),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            'Ruang: $ruangan',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xFF64748B),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: Color(0xFF94A3B8),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInfoTag({
+    required IconData icon,
+    required String text,
+    required Color color,
+    required Color bgColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 4),
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool showResetButton,
+  }) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFEAF2FF),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, size: 32, color: _navyDark),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.bold,
+                  color: _navyDark,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFF64748B),
+                  height: 1.4,
+                ),
+              ),
+              if (showResetButton) ...[
+                const SizedBox(height: 14),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _brightBlue,
+                    side: const BorderSide(color: _brightBlue),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                  ),
+                  onPressed: () => setState(() => _selectedDay = 'Semua'),
+                  child: const Text(
+                    'Tampilkan Semua Hari',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

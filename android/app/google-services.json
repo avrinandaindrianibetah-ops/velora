@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "384685583652",
+    "project_id": "velora-a7d4e",
+    "storage_bucket": "velora-a7d4e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:384685583652:android:54d0bb96999cd4bb4e97b1",
+        "android_client_info": {
+          "package_name": "com.example.velora"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDZZCJEcPGimqBlYwCVi1xixvloYdqIJxA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

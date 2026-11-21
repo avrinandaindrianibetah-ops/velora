@@ -1,0 +1,60 @@
+name: velora
+description: "VELORA - Aplikasi Pemantauan Kehadiran Siswa SMA Negeri 2 Tondano"
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.2.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.6
+
+  # Paket Utama Firebase
+  firebase_core:
+  firebase_auth:
+  cloud_firestore:
+
+  # Paket Keamanan Perangkat (Hardware Binding UUID)
+  device_info_plus:
+  shared_preferences: ^2.3.2
+
+  # Paket Sensor Smartphone
+  camera:
+  geolocator:
+
+  # Paket Penyimpanan Lokal Offline-First
+  sqflite:
+  path:
+
+  # Paket Impor CSV & Pemilih Berkas Admin
+  file_picker:
+  csv:
+  path_provider: ^2.1.6
+  share_plus: ^13.3.1
+
+  # Paket Notifikasi Lokal Android (Heads-Up)
+  flutter_local_notifications: ^18.0.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+  flutter_launcher_icons: ^0.13.1
+
+flutter:
+  uses-material-design: true
+
+  # Daftarkan folder assets agar logo terbaca
+  assets:
+    - assets/app_logo.png
+
+# Konfigurasi generate logo aplikasi
+flutter_launcher_icons:
+  image_path: "assets/app_logo.png"
+  android: true
+  ios: true
+  remove_alpha_ios: true

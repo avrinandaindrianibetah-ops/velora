@@ -1,0 +1,479 @@
+import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import '../services/notification_service.dart';
+import '../widgets/responsive_container.dart';
+
+class StudentNotificationsScreen extends StatefulWidget {
+  final String uid;
+  final String studentKelas;
+  final double persentaseKehadiran;
+  final int totalCompletedSessions;
+
+  const StudentNotificationsScreen({
+    super.key,
+    required this.uid,
+    required this.studentKelas,
+    required this.persentaseKehadiran,
+    required this.totalCompletedSessions,
+  });
+
+  @override
+  State<StudentNotificationsScreen> createState() =>
+      _StudentNotificationsScreenState();
+}
+
+class _StudentNotificationsScreenState
+    extends State<StudentNotificationsScreen> {
+  static const Color _navyDark = Color(0xFF0B2454);
+  static const Color _brightBlue = Color(0xFF1769D2);
+  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _unreadBg = Color(0xFFEEF5FF);
+  static const Color _greenSuccess = Color(0xFF19B77A);
+  static const Color _orangeWarning = Color(0xFFD97706);
+
+  String _selectedFilter = 'Semua';
+  bool _earlyWarningDismissedRead = false;
+
+  bool get _hasEarlyWarning =>
+      widget.totalCompletedSessions >= 1 && widget.persentaseKehadiran < 75.0;
+
+  DateTime _extractTime(Map<String, dynamic> data) {
+    final dynamic ts = data['createdAt'];
+    if (ts is Timestamp) return ts.toDate();
+    return DateTime.now();
+  }
+
+  String _formatRelativeTime(dynamic rawTs) {
+    if (rawTs is! Timestamp) return 'Baru saja';
+    final DateTime dt = rawTs.toDate();
+    final Duration diff = DateTime.now().difference(dt);
+    if (diff.inMinutes >= 0 && diff.inMinutes < 1) return 'Baru saja';
+    if (diff.inMinutes >= 1 && diff.inMinutes < 60) {
+      return '${diff.inMinutes} menit lalu';
+    }
+    if (diff.inHours >= 1 && diff.inHours < 24) {
+      return '${diff.inHours} jam lalu';
+    }
+    const List<String> months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
+    ];
+    final String day = dt.day.toString().padLeft(2, '0');
+    final String month = months[dt.month - 1];
+    final String hour = dt.hour.toString().padLeft(2, '0');
+    final String minute = dt.minute.toString().padLeft(2, '0');
+    return '$day $month ${dt.year} • $hour:$minute WITA';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('notifications')
+          .orderBy('createdAt', descending: true)
+          .limit(30)
+          .snapshots(),
+      builder: (context, snapshot) {
+        final List<QueryDocumentSnapshot<Map<String, dynamic>>> matchedDocs =
+            (snapshot.data?.docs ?? const [])
+                .where(
+                  (doc) => NotificationService.matchesStudent(
+                    data: doc.data(),
+                    uid: widget.uid,
+                    studentKelas: widget.studentKelas,
+                  ),
+                )
+                .toList();
+
+        matchedDocs.sort((a, b) {
+          return _extractTime(b.data()).compareTo(_extractTime(a.data()));
+        });
+
+        final List<Map<String, dynamic>> allItems = <Map<String, dynamic>>[];
+
+        if (_hasEarlyWarning) {
+          allItems.add({
+            'id': '__early_warning__',
+            'isSynthetic': true,
+            'type': 'peringatan_kehadiran',
+            'title': 'Peringatan Dini Kehadiran',
+            'body':
+                'Persentase kehadiran Anda saat ini ${widget.persentaseKehadiran.round()}% (di bawah batas minimal 75%). Segera tingkatkan kehadiran pada pertemuan berikutnya.',
+            'isUnread': !_earlyWarningDismissedRead,
+            'timeLabel': 'Status Semester Aktif',
+          });
+        }
+
+        final List<String> unreadFirestoreDocIds = <String>[];
+        for (final doc in matchedDocs) {
+          final Map<String, dynamic> data = doc.data();
+          final bool unread = NotificationService.isUnreadBy(data, widget.uid);
+          if (unread) unreadFirestoreDocIds.add(doc.id);
+          allItems.add({
+            'id': doc.id,
+            'isSynthetic': false,
+            'type': (data['type'] ?? 'info').toString().trim(),
+            'title': (data['title'] ?? 'Notifikasi VELORA').toString().trim(),
+            'body': (data['body'] ?? '-').toString().trim(),
+            'isUnread': unread,
+            'timeLabel': _formatRelativeTime(data['createdAt']),
+          });
+        }
+
+        final int totalCount = allItems.length;
+        final int unreadCount =
+            allItems.where((item) => item['isUnread'] == true).length;
+
+        final List<Map<String, dynamic>> visibleItems =
+            _selectedFilter == 'Belum Dibaca'
+                ? allItems.where((item) => item['isUnread'] == true).toList()
+                : allItems;
+
+        return Scaffold(
+          backgroundColor: _bgSoft,
+          appBar: AppBar(
+            backgroundColor: _navyDark,
+            elevation: 0,
+            leading: IconButton(
+              tooltip: 'Kembali',
+              icon: const Icon(
+                Icons.arrow_back_rounded,
+                color: Colors.white,
+                size: 22,
+              ),
+              onPressed: () => Navigator.of(context).pop(false),
+            ),
+            title: const Text(
+              'Notifikasi',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: Colors.white,
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: unreadCount == 0
+                    ? null
+                    : () async {
+                        if (_hasEarlyWarning && !_earlyWarningDismissedRead) {
+                          setState(() => _earlyWarningDismissedRead = true);
+                        }
+                        if (unreadFirestoreDocIds.isNotEmpty) {
+                          await NotificationService.markAllAsRead(
+                            unreadFirestoreDocIds,
+                            widget.uid,
+                          );
+                        }
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            behavior: SnackBarBehavior.floating,
+                            backgroundColor: _navyDark,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            content: const Text(
+                              'Semua notifikasi telah ditandai dibaca.',
+                              style: TextStyle(color: Colors.white),
+                            ),
+                          ),
+                        );
+                      },
+                child: Text(
+                  'Tandai Dibaca',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: unreadCount == 0
+                        ? Colors.white38
+                        : Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          body: ResponsiveContainer(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+              // Filter Chip: Semua & Belum Dibaca
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _buildFilterChip(
+                        value: 'Semua',
+                        label: 'Semua ($totalCount)',
+                      ),
+                      const SizedBox(width: 8),
+                      _buildFilterChip(
+                        value: 'Belum Dibaca',
+                        label: 'Belum Dibaca ($unreadCount)',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Expanded(
+                child: snapshot.connectionState == ConnectionState.waiting &&
+                        allItems.isEmpty
+                    ? const Center(
+                        child: CircularProgressIndicator(color: _navyDark),
+                      )
+                    : visibleItems.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(24),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.notifications_none_rounded,
+                                      size: 46,
+                                      color: Colors.grey.shade400,
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      _selectedFilter == 'Belum Dibaca'
+                                          ? 'Semua notifikasi sudah dibaca.'
+                                          : 'Belum ada notifikasi masuk.',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.bold,
+                                        color: _navyDark,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    const Text(
+                                      'Pemberitahuan sesi presensi dibuka, tindak lanjut laporan kendala, dan peringatan kehadiran akan tampil di sini.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Color(0xFF64748B),
+                                        height: 1.4,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                            itemCount: visibleItems.length,
+                            itemBuilder: (context, index) {
+                              final Map<String, dynamic> item =
+                                  visibleItems[index];
+                              return _buildNotificationCard(item);
+                            },
+                          ),
+              ),
+            ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildFilterChip({required String value, required String label}) {
+    final bool isSelected = _selectedFilter == value;
+    return ChoiceChip(
+      label: Text(label),
+      selected: isSelected,
+      showCheckmark: false,
+      onSelected: (_) => setState(() => _selectedFilter = value),
+      selectedColor: _navyDark,
+      backgroundColor: Colors.white,
+      labelStyle: TextStyle(
+        color: isSelected ? Colors.white : _navyDark,
+        fontSize: 12,
+        fontWeight: FontWeight.bold,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+          color: isSelected ? _navyDark : const Color(0xFFE2E8F0),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNotificationCard(Map<String, dynamic> item) {
+    final String id = (item['id'] ?? '').toString();
+    final bool isSynthetic = item['isSynthetic'] == true;
+    final String type = (item['type'] ?? '').toString();
+    final String title = (item['title'] ?? 'Notifikasi').toString();
+    final String body = (item['body'] ?? '').toString();
+    final String timeLabel = (item['timeLabel'] ?? '').toString();
+    final bool isUnread = item['isUnread'] == true;
+
+    IconData iconData = Icons.notifications_rounded;
+    Color iconColor = _brightBlue;
+    Color iconBg = const Color(0xFFEAF2FF);
+
+    if (type == 'sesi_dibuka') {
+      iconData = Icons.play_circle_filled_rounded;
+      iconColor = _brightBlue;
+      iconBg = const Color(0xFFEAF2FF);
+    } else if (type == 'kendala_selesai') {
+      iconData = Icons.task_alt_rounded;
+      iconColor = _greenSuccess;
+      iconBg = const Color(0xFFDCFCE7);
+    } else if (type == 'peringatan_kehadiran') {
+      iconData = Icons.warning_amber_rounded;
+      iconColor = _orangeWarning;
+      iconBg = const Color(0xFFFEF3C7);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: isUnread ? _unreadBg : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () async {
+            if (isSynthetic) {
+              setState(() => _earlyWarningDismissedRead = true);
+              return;
+            }
+            if (isUnread) {
+              await NotificationService.markAsRead(id, widget.uid);
+            }
+            if (type == 'sesi_dibuka' && mounted) {
+              Navigator.of(context).pop(true);
+            }
+          },
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isUnread
+                    ? const Color(0xFFBFDBFE)
+                    : const Color(0xFFE2E8F0),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: _navyDark.withValues(alpha: 0.03),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: iconBg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(iconData, color: iconColor, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: isUnread
+                                    ? FontWeight.bold
+                                    : FontWeight.w600,
+                                color: _navyDark,
+                              ),
+                            ),
+                          ),
+                          if (isUnread) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: const BoxDecoration(
+                                color: _brightBlue,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        body,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: Color(0xFF334155),
+                          height: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              timeLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
+                          ),
+                          if (type == 'sesi_dibuka')
+                            const Text(
+                              'Buka Beranda >',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: _brightBlue,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
