@@ -12,10 +12,10 @@ import 'screens/shared/login_screen.dart';
 import 'screens/student/dashboard_screen.dart';
 import 'screens/teacher/teacher_dashboard_screen.dart';
 import 'screens/admin/admin_dashboard_screen.dart';
+import 'data/repositories/data_migration_service.dart';
 import 'services/notification_service.dart';
-import 'services/database/data_migration_service.dart';
 import 'services/device_binding_service.dart';
-import 'widgets/responsive_container.dart';
+import 'widgets/common/responsive_container.dart';
 
 class _VeloraScrollBehavior extends MaterialScrollBehavior {
   const _VeloraScrollBehavior();

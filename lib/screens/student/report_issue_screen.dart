@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../../widgets/responsive_container.dart';
+import '../../widgets/common/responsive_container.dart';
 
 class ReportIssueScreen extends StatefulWidget {
   final String role;

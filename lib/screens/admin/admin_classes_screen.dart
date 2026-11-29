@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../../services/database/class_service.dart';
-import '../../services/database/schedule_import_service.dart';
-import '../../widgets/responsive_container.dart';
+import '../../data/repositories/class_service.dart';
+import '../../data/repositories/schedule_import_service.dart';
+import '../../widgets/common/responsive_container.dart';
 
 class _WaliKelasOption {
   final String uid;

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import '../../widgets/profile_shared_widgets.dart';
-import '../../widgets/responsive_container.dart';
+import '../../widgets/common/profile_shared_widgets.dart';
+import '../../widgets/common/responsive_container.dart';
 import '../../services/notification_service.dart';
 import 'about_velora_screen.dart';
 import 'change_password_screen.dart';

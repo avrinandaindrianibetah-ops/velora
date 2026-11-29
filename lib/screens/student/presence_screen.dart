@@ -9,10 +9,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/platform_io_helper.dart';
 import '../../core/utils/schedule_format_helper.dart';
-import '../../services/database/class_service.dart';
-import '../../services/database/local_queue_service.dart';
-import '../../services/database/security_settings_service.dart';
+import '../../data/repositories/class_service.dart';
+import '../../data/repositories/security_settings_service.dart';
 import '../../services/device_binding_service.dart';
+import '../../services/local_queue_service.dart';
 
 class PresenceScreen extends StatefulWidget {
   final bool isTeacher;

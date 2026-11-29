@@ -1,38 +1,9 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../models/audit_log_models.dart';
 
-/// Ringkasan jumlah catatan pada koleksi `audit_logs` untuk pratinjau sebelum pembersihan.
-class AuditLogRetentionSummary {
-  final int olderThan30DaysCount;
-  final int totalCount;
-
-  const AuditLogRetentionSummary({
-    required this.olderThan30DaysCount,
-    required this.totalCount,
-  });
-}
-
-/// Hasil operasi pembersihan riwayat catatan audit.
-class AuditLogCleanupResult {
-  final int deletedCount;
-  final String message;
-
-  const AuditLogCleanupResult({
-    required this.deletedCount,
-    required this.message,
-  });
-}
-
-/// Exception terstruktur untuk menyampaikan pesan error pembersihan audit yang ramah ke UI.
-class AuditLogServiceException implements Exception {
-  final String message;
-
-  const AuditLogServiceException(this.message);
-
-  @override
-  String toString() => message;
-}
+export '../models/audit_log_models.dart';
 
 /// Layanan pengelolaan & pembersihan retensi koleksi Firestore `audit_logs`.
 ///
@@ -73,8 +44,7 @@ class AuditLogService {
   static Future<({String uid, String name})> _resolveCurrentAdminActor() async {
     final User? user = FirebaseAuth.instance.currentUser;
     final String uid = user?.uid ?? '';
-    final String emailPrefix =
-        (user?.email ?? '').split('@').first.trim();
+    final String emailPrefix = (user?.email ?? '').split('@').first.trim();
     String fallbackName = emailPrefix.isNotEmpty
         ? emailPrefix[0].toUpperCase() + emailPrefix.substring(1)
         : 'Admin';

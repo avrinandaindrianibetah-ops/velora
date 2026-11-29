@@ -1,68 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../master/master_classes.dart';
+import '../models/school_class.dart';
 
-/// Model data dokumen pada koleksi Firestore `classes`.
-class SchoolClass {
-  final String id;
-  final String nama;
-  final String tingkat;
-  final String waliKelasId;
-  final String waliKelasNama;
-  final Timestamp? createdAt;
-
-  const SchoolClass({
-    required this.id,
-    required this.nama,
-    required this.tingkat,
-    this.waliKelasId = '',
-    this.waliKelasNama = '',
-    this.createdAt,
-  });
-
-  factory SchoolClass.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final Map<String, dynamic> data = doc.data() ?? const <String, dynamic>{};
-    final String rawNama = (data['nama'] ?? '').toString().trim();
-    final String rawTingkat = (data['tingkat'] ?? '').toString().trim();
-    final String resolvedTingkat = rawTingkat.isNotEmpty
-        ? rawTingkat.toUpperCase()
-        : ClassService.extractTingkatFromName(rawNama);
-    return SchoolClass(
-      id: doc.id,
-      nama: rawNama,
-      tingkat: resolvedTingkat,
-      waliKelasId: (data['waliKelasId'] ?? '').toString().trim(),
-      waliKelasNama: (data['waliKelasNama'] ?? '').toString().trim(),
-      createdAt: data['createdAt'] as Timestamp?,
-    );
-  }
-}
-
-/// Hasil sinkronisasi referential integrity saat nama kelas diubah.
-class ClassCascadeUpdateResult {
-  final bool nameChanged;
-  final int updatedSchedules;
-  final int updatedStudents;
-  final int updatedTeachers;
-
-  const ClassCascadeUpdateResult({
-    required this.nameChanged,
-    required this.updatedSchedules,
-    required this.updatedStudents,
-    required this.updatedTeachers,
-  });
-}
-
-/// Hasil guard penghapusan kelas yang aman dari orphan data.
-class ClassSafeDeleteResult {
-  final bool deleted;
-  final int studentCount;
-  final int scheduleCount;
-
-  const ClassSafeDeleteResult({
-    required this.deleted,
-    required this.studentCount,
-    required this.scheduleCount,
-  });
-}
+export '../models/school_class.dart';
 
 /// Layanan terpusat untuk mengelola koleksi Firestore `classes`,
 /// referential integrity (cascading update & safe delete guard),
@@ -70,33 +10,14 @@ class ClassSafeDeleteResult {
 class ClassService {
   ClassService._();
 
-  static const List<String> tingkatOptions = <String>['X', 'XI', 'XII'];
+  static const List<String> tingkatOptions = MasterClasses.tingkatOptions;
 
   /// Daftar tepat 9 rombel simetris resmi VELORA (`X-A..C`, `XI-A..C`, `XII-A..C`).
   static const List<({String id, String nama, String tingkat})> standardClasses =
-      <({String id, String nama, String tingkat})>[
-    (id: 'kelas_x_a', nama: 'Kelas X-A', tingkat: 'X'),
-    (id: 'kelas_x_b', nama: 'Kelas X-B', tingkat: 'X'),
-    (id: 'kelas_x_c', nama: 'Kelas X-C', tingkat: 'X'),
-    (id: 'kelas_xi_a', nama: 'Kelas XI-A', tingkat: 'XI'),
-    (id: 'kelas_xi_b', nama: 'Kelas XI-B', tingkat: 'XI'),
-    (id: 'kelas_xi_c', nama: 'Kelas XI-C', tingkat: 'XI'),
-    (id: 'kelas_xii_a', nama: 'Kelas XII-A', tingkat: 'XII'),
-    (id: 'kelas_xii_b', nama: 'Kelas XII-B', tingkat: 'XII'),
-    (id: 'kelas_xii_c', nama: 'Kelas XII-C', tingkat: 'XII'),
-  ];
+      MasterClasses.standardClasses;
 
-  static const List<String> standardClassNames = <String>[
-    'Kelas X-A',
-    'Kelas X-B',
-    'Kelas X-C',
-    'Kelas XI-A',
-    'Kelas XI-B',
-    'Kelas XI-C',
-    'Kelas XII-A',
-    'Kelas XII-B',
-    'Kelas XII-C',
-  ];
+  static const List<String> standardClassNames =
+      MasterClasses.standardClassNames;
 
   static String normalizeClassName(String raw) {
     return raw
@@ -516,10 +437,9 @@ class ClassService {
             for (final dynamic item in rawKelasMengajar) {
               final String itemStr = item.toString().trim();
               if (itemStr.isEmpty) continue;
-              final String mapped =
-                  normalizeClassName(itemStr) == oldNorm
-                      ? cleanNewName
-                      : itemStr;
+              final String mapped = normalizeClassName(itemStr) == oldNorm
+                  ? cleanNewName
+                  : itemStr;
               if (mapped != itemStr) changedTeacher = true;
               if (seenNorm.add(normalizeClassName(mapped))) {
                 nextList.add(mapped);

@@ -8,15 +8,15 @@ import 'package:file_picker/file_picker.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/schedule_format_helper.dart';
+import '../../data/repositories/security_settings_service.dart';
 import '../../services/device_binding_service.dart';
-import '../../services/database/security_settings_service.dart';
 import '../../services/notification_service.dart';
-import '../../widgets/responsive_container.dart';
-import '../../widgets/subject_picker_sheet.dart';
+import '../../widgets/common/responsive_container.dart';
+import '../../widgets/pickers/subject_picker_sheet.dart';
+import 'notifications_screen.dart';
 import 'presence_screen.dart';
 import 'profile_screen.dart';
 import '../shared/settings_menu_screen.dart';
-import 'student_notifications_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});

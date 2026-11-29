@@ -9,15 +9,15 @@ import 'package:csv/csv.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/platform_io_helper.dart';
-import '../../services/database/class_service.dart';
-import '../../services/database/schedule_import_service.dart';
-import '../../services/database/subject_service.dart';
+import '../../data/repositories/class_service.dart';
+import '../../data/repositories/schedule_import_service.dart';
+import '../../data/repositories/subject_service.dart';
 import '../../services/device_binding_service.dart';
-import '../../widgets/grouped_class_picker.dart';
-import '../../widgets/multi_subject_picker_sheet.dart';
-import '../../widgets/responsive_container.dart';
-import '../../widgets/teacher_code_picker_sheet.dart';
-import '../student/widgets/student_attendance_history_widgets.dart';
+import '../../widgets/common/responsive_container.dart';
+import '../../widgets/common/student_attendance_history_widgets.dart';
+import '../../widgets/pickers/grouped_class_picker.dart';
+import '../../widgets/pickers/subject_picker_sheet.dart';
+import '../../widgets/pickers/teacher_code_picker_sheet.dart';
 
 class AdminUserFormSheet {
   static Future<String> _createAuthUserWithoutLogout(

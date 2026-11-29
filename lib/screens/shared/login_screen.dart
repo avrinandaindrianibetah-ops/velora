@@ -5,11 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../services/database/data_migration_service.dart';
+import '../../data/repositories/data_migration_service.dart';
+import '../../data/repositories/security_settings_service.dart';
 import '../../services/device_binding_service.dart';
 import '../../services/notification_service.dart';
-import '../../services/database/security_settings_service.dart';
-import '../../widgets/responsive_container.dart';
+import '../../widgets/common/responsive_container.dart';
 
 class _LoginAccessResult {
   final bool allowed;

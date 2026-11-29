@@ -7,12 +7,12 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/platform_io_helper.dart';
 import '../../core/utils/schedule_format_helper.dart';
-import '../../services/database/data_migration_service.dart';
+import '../../data/repositories/data_migration_service.dart';
+import '../../data/repositories/security_settings_service.dart';
 import '../../services/notification_service.dart';
-import '../../services/database/security_settings_service.dart';
-import '../../widgets/profile_shared_widgets.dart';
-import '../../widgets/responsive_container.dart';
-import '../student/widgets/student_attendance_history_widgets.dart';
+import '../../widgets/common/profile_shared_widgets.dart';
+import '../../widgets/common/responsive_container.dart';
+import '../../widgets/common/student_attendance_history_widgets.dart';
 import '../shared/settings_menu_screen.dart';
 import 'teacher_schedules_screen.dart';
 

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_typography.dart';
-import '../../services/database/audit_log_service.dart';
+import '../../data/repositories/audit_log_service.dart';
 
 class _ActivityStyle {
   final IconData icon;

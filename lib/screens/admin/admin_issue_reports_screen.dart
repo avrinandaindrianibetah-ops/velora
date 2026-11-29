@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../services/notification_service.dart';
-import '../../widgets/responsive_container.dart';
+import '../../widgets/common/responsive_container.dart';
 
 class AdminIssueReportsScreen extends StatefulWidget {
   const AdminIssueReportsScreen({super.key});

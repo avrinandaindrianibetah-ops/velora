@@ -4,48 +4,9 @@ import 'package:flutter/foundation.dart'
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../data/models/registered_device.dart';
 
-class RegisteredDevice {
-  final String deviceId;
-  final String deviceName;
-  final Timestamp? lastActive;
-
-  const RegisteredDevice({
-    required this.deviceId,
-    required this.deviceName,
-    this.lastActive,
-  });
-
-  RegisteredDevice copyWith({
-    String? deviceId,
-    String? deviceName,
-    Timestamp? lastActive,
-  }) {
-    return RegisteredDevice(
-      deviceId: deviceId ?? this.deviceId,
-      deviceName: deviceName ?? this.deviceName,
-      lastActive: lastActive ?? this.lastActive,
-    );
-  }
-
-  Map<String, dynamic> toMap() {
-    return {
-      'deviceId': deviceId,
-      'deviceName': deviceName,
-      'lastActive': lastActive ?? Timestamp.now(),
-    };
-  }
-}
-
-class CurrentDeviceInfo {
-  final String deviceId;
-  final String deviceName;
-
-  const CurrentDeviceInfo({
-    required this.deviceId,
-    required this.deviceName,
-  });
-}
+export '../data/models/registered_device.dart';
 
 class DeviceBindingService {
   static const int maxStudentDevices = 2;

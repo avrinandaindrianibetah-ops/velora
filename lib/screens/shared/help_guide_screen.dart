@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../widgets/responsive_container.dart';
+import '../../widgets/common/responsive_container.dart';
 
 class _GuideStep {
   final String title;

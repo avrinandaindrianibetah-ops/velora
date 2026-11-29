@@ -39,9 +39,8 @@ class DataMigrationService {
     for (final dynamic item in rawList) {
       final String s = item.toString().trim();
       if (isLegacyClassName(s)) continue;
-      final String formatted =
-          ClassService.normalizeToStandardClassName(s) ??
-              (s.toLowerCase().startsWith('kelas ') ? s : 'Kelas $s');
+      final String formatted = ClassService.normalizeToStandardClassName(s) ??
+          (s.toLowerCase().startsWith('kelas ') ? s : 'Kelas $s');
       final String key = formatted.toLowerCase();
       if (seen.add(key)) {
         cleaned.add(formatted);

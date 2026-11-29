@@ -4,10 +4,10 @@ import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_typography.dart';
-import '../../services/database/class_service.dart';
-import '../../widgets/grouped_class_picker.dart';
-import '../../widgets/responsive_container.dart';
-import '../student/widgets/student_attendance_history_widgets.dart';
+import '../../data/repositories/class_service.dart';
+import '../../widgets/pickers/grouped_class_picker.dart';
+import '../../widgets/common/responsive_container.dart';
+import '../../widgets/common/student_attendance_history_widgets.dart';
 
 /// Halaman **Pantau Presensi & Izin Admin** (read-only lintas seluruh kelas)
 /// dengan 2 tab:

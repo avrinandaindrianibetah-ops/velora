@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_typography.dart';
-import '../../widgets/profile_shared_widgets.dart';
-import '../../widgets/responsive_container.dart';
+import '../../widgets/common/profile_shared_widgets.dart';
+import '../../widgets/common/responsive_container.dart';
 
 class AboutVeloraScreen extends StatelessWidget {
   const AboutVeloraScreen({super.key});

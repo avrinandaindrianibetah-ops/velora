@@ -1,403 +1,23 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
+import '../master/master_schedules.dart';
+import '../models/teacher_code_summary.dart';
 import 'class_service.dart';
 import 'subject_service.dart';
 
-class _SlotTemplate {
-  final String hari;
-  final String jamMulai;
-  final String jamSelesai;
-  final String mapel;
-  final String kodeGuru;
-
-  const _SlotTemplate({
-    required this.hari,
-    required this.jamMulai,
-    required this.jamSelesai,
-    required this.mapel,
-    required this.kodeGuru,
-  });
-}
-
-class _OfficialScheduleSession {
-  final String kelas;
-  final String tingkat;
-  final String kategoriJadwal;
-  final String ruangan;
-  final String hari;
-  final String jamMulai;
-  final String jamSelesai;
-  final String mapel;
-  final String kodeGuru;
-
-  const _OfficialScheduleSession({
-    required this.kelas,
-    required this.tingkat,
-    required this.kategoriJadwal,
-    required this.ruangan,
-    required this.hari,
-    required this.jamMulai,
-    required this.jamSelesai,
-    required this.mapel,
-    required this.kodeGuru,
-  });
-}
-
-/// Ringkasan dinamis setiap inisial/kode guru (`kode_guru`) dari koleksi `schedules`
-/// beserta status kepemilikannya di koleksi `users` (integritas relasi 1-to-1).
-class TeacherCodeSummary {
-  final String code;
-  final List<String> subjects;
-  final List<String> classes;
-  final int sessionCount;
-  final String assignedUid;
-  final String assignedTeacherName;
-
-  const TeacherCodeSummary({
-    required this.code,
-    required this.subjects,
-    required this.classes,
-    required this.sessionCount,
-    this.assignedUid = '',
-    this.assignedTeacherName = '',
-  });
-
-  bool get isAssigned => assignedUid.isNotEmpty;
-
-  bool isAssignedToOther(String? currentUid) {
-    final String cleanCurrent = (currentUid ?? '').trim();
-    return assignedUid.isNotEmpty && assignedUid != cleanCurrent;
-  }
-}
+export '../models/teacher_code_summary.dart';
 
 /// Layanan migrasi otomatis berversi (v4) dan penautan guru berbasis `kode_guru`
 /// untuk 9 Rombel Simetris (`X-A..C`, `XI-A..C`, `XII-A..C` = 165 sesi resmi Semester Ganjil 2026/2027).
 class ScheduleImportService {
   ScheduleImportService._();
 
-  static const String semesterLabel = 'Ganjil 2026/2027';
-
-  static const String _kategoriReguler = 'Reguler';
-  static const String _kategoriMapil = 'Mapel Pilihan';
+  static const String semesterLabel = MasterSchedules.semesterLabel;
 
   /// Daftar konstanta 20 kode guru resmi dari jadwal Semester Ganjil 2026/2027.
-  static const List<String> officialTeacherCodes = <String>[
-    'DHK',
-    'FE',
-    'FFK',
-    'GR',
-    'HS',
-    'JW',
-    'JWK',
-    'MLP',
-    'MS',
-    'OCW',
-    'OM',
-    'OR',
-    'QR',
-    'RT',
-    'SAM',
-    'SL',
-    'SM',
-    'SP',
-    'SS',
-    'WE',
-  ];
-
-  // ==================== BLOK DATASET RESMI (45 MENIT/JP, ISTIRAHAT 11:00–11:30) ====================
-
-  /// 17 sesi Reguler Tingkat X
-  static const List<_SlotTemplate> _regulerX = <_SlotTemplate>[
-    _SlotTemplate(hari: 'Senin', jamMulai: '08:00', jamSelesai: '10:15', mapel: 'Bahasa Inggris', kodeGuru: 'SP'),
-    _SlotTemplate(hari: 'Senin', jamMulai: '10:15', jamSelesai: '11:00', mapel: 'Ekonomi', kodeGuru: 'QR'),
-    _SlotTemplate(hari: 'Senin', jamMulai: '11:30', jamSelesai: '12:15', mapel: 'Ekonomi', kodeGuru: 'QR'),
-    _SlotTemplate(hari: 'Senin', jamMulai: '12:15', jamSelesai: '13:45', mapel: 'Pendidikan Pancasila', kodeGuru: 'JW'),
-    _SlotTemplate(hari: 'Senin', jamMulai: '13:45', jamSelesai: '15:15', mapel: 'Koding', kodeGuru: 'DHK'),
-    _SlotTemplate(hari: 'Senin', jamMulai: '15:15', jamSelesai: '16:45', mapel: 'Geografi', kodeGuru: 'HS'),
-    _SlotTemplate(hari: 'Selasa', jamMulai: '07:15', jamSelesai: '09:30', mapel: 'Matematika', kodeGuru: 'OCW'),
-    _SlotTemplate(hari: 'Selasa', jamMulai: '09:30', jamSelesai: '11:00', mapel: 'Informatika', kodeGuru: 'DHK'),
-    _SlotTemplate(hari: 'Selasa', jamMulai: '11:30', jamSelesai: '13:00', mapel: 'Sosiologi', kodeGuru: 'GR'),
-    _SlotTemplate(hari: 'Selasa', jamMulai: '13:00', jamSelesai: '14:30', mapel: 'Kimia', kodeGuru: 'SS'),
-    _SlotTemplate(hari: 'Selasa', jamMulai: '14:30', jamSelesai: '16:00', mapel: 'Sejarah', kodeGuru: 'MS'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '07:15', jamSelesai: '08:45', mapel: 'PJOK', kodeGuru: 'RT'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '08:45', jamSelesai: '11:00', mapel: 'Bahasa Indonesia', kodeGuru: 'FE'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '11:30', jamSelesai: '13:00', mapel: 'Biologi', kodeGuru: 'WE'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '13:00', jamSelesai: '14:30', mapel: 'Seni Budaya', kodeGuru: 'FFK'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '07:15', jamSelesai: '08:45', mapel: 'Fisika', kodeGuru: 'MLP'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '08:45', jamSelesai: '10:15', mapel: 'Pendidikan Agama', kodeGuru: 'SAM'),
-  ];
-
-  /// 8 sesi Reguler Tingkat XI (berlaku untuk XI-A, XI-B, XI-C)
-  static const List<_SlotTemplate> _regulerXI = <_SlotTemplate>[
-    _SlotTemplate(hari: 'Senin', jamMulai: '08:00', jamSelesai: '09:30', mapel: 'Pendidikan Pancasila', kodeGuru: 'JW'),
-    _SlotTemplate(hari: 'Senin', jamMulai: '09:30', jamSelesai: '11:00', mapel: 'PJOK', kodeGuru: 'RT'),
-    _SlotTemplate(hari: 'Senin', jamMulai: '11:30', jamSelesai: '13:45', mapel: 'Matematika', kodeGuru: 'OCW'),
-    _SlotTemplate(hari: 'Senin', jamMulai: '13:45', jamSelesai: '15:15', mapel: 'Pendidikan Agama', kodeGuru: 'SAM'),
-    _SlotTemplate(hari: 'Senin', jamMulai: '15:15', jamSelesai: '16:45', mapel: 'Sejarah', kodeGuru: 'MS'),
-    _SlotTemplate(hari: 'Selasa', jamMulai: '07:15', jamSelesai: '09:30', mapel: 'Bahasa Indonesia', kodeGuru: 'FE'),
-    _SlotTemplate(hari: 'Selasa', jamMulai: '09:30', jamSelesai: '11:00', mapel: 'Seni Budaya', kodeGuru: 'FFK'),
-    _SlotTemplate(hari: 'Selasa', jamMulai: '11:30', jamSelesai: '13:45', mapel: 'Bahasa Inggris', kodeGuru: 'SP'),
-  ];
-
-  /// 10 sesi Mapel Pilihan R1 Tingkat XI -> Kelas XI-A
-  static const List<_SlotTemplate> _mapilR1XI = <_SlotTemplate>[
-    _SlotTemplate(hari: 'Selasa', jamMulai: '13:45', jamSelesai: '16:00', mapel: 'Bahasa Indonesia', kodeGuru: 'FE'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '07:15', jamSelesai: '09:30', mapel: 'Biologi', kodeGuru: 'WE'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '09:30', jamSelesai: '11:00', mapel: 'Matematika', kodeGuru: 'OCW'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '11:30', jamSelesai: '13:45', mapel: 'Fisika', kodeGuru: 'MLP'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '13:45', jamSelesai: '16:00', mapel: 'Antropologi', kodeGuru: 'OR'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '07:15', jamSelesai: '09:30', mapel: 'Matematika', kodeGuru: 'OCW'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '09:30', jamSelesai: '11:00', mapel: 'Fisika', kodeGuru: 'MLP'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '11:30', jamSelesai: '13:00', mapel: 'Biologi', kodeGuru: 'WE'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '13:00', jamSelesai: '14:30', mapel: 'Bahasa Indonesia', kodeGuru: 'FE'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '14:30', jamSelesai: '16:00', mapel: 'Antropologi', kodeGuru: 'OR'),
-  ];
-
-  /// 10 sesi Mapel Pilihan R2 Tingkat XI -> Kelas XI-B
-  static const List<_SlotTemplate> _mapilR2XI = <_SlotTemplate>[
-    _SlotTemplate(hari: 'Selasa', jamMulai: '13:45', jamSelesai: '16:00', mapel: 'Sosiologi', kodeGuru: 'SM'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '07:15', jamSelesai: '09:30', mapel: 'Ekonomi', kodeGuru: 'GR'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '09:30', jamSelesai: '11:00', mapel: 'Prakarya', kodeGuru: 'SL'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '11:30', jamSelesai: '13:45', mapel: 'Kimia', kodeGuru: 'SS'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '13:45', jamSelesai: '16:00', mapel: 'Geografi', kodeGuru: 'HS'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '07:15', jamSelesai: '08:45', mapel: 'Kimia', kodeGuru: 'SS'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '08:45', jamSelesai: '10:15', mapel: 'Sosiologi', kodeGuru: 'SM'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '10:15', jamSelesai: '11:00', mapel: 'Ekonomi', kodeGuru: 'GR'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '11:30', jamSelesai: '12:15', mapel: 'Ekonomi', kodeGuru: 'GR'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '12:15', jamSelesai: '13:45', mapel: 'Geografi', kodeGuru: 'HS'),
-  ];
-
-  /// 11 sesi Mapel Pilihan R3 Tingkat XI -> Kelas XI-C
-  static const List<_SlotTemplate> _mapilR3XI = <_SlotTemplate>[
-    _SlotTemplate(hari: 'Selasa', jamMulai: '13:45', jamSelesai: '16:00', mapel: 'Bahasa Jepang', kodeGuru: 'JWK'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '07:15', jamSelesai: '09:30', mapel: 'Bahasa Inggris', kodeGuru: 'SP'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '09:30', jamSelesai: '11:00', mapel: 'Sejarah', kodeGuru: 'MS'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '11:30', jamSelesai: '12:15', mapel: 'Sejarah', kodeGuru: 'MS'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '12:15', jamSelesai: '14:30', mapel: 'Bahasa Jerman', kodeGuru: 'OM'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '14:30', jamSelesai: '16:00', mapel: 'Informatika', kodeGuru: 'DHK'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '07:15', jamSelesai: '08:45', mapel: 'Bahasa Inggris', kodeGuru: 'SP'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '08:45', jamSelesai: '11:00', mapel: 'Informatika', kodeGuru: 'DHK'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '11:30', jamSelesai: '13:00', mapel: 'Bahasa Jerman', kodeGuru: 'OM'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '13:00', jamSelesai: '14:30', mapel: 'Sejarah', kodeGuru: 'MS'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '14:30', jamSelesai: '16:00', mapel: 'Bahasa Jepang', kodeGuru: 'JWK'),
-  ];
-
-  /// 9 sesi Reguler Tingkat XII (berlaku untuk XII-A, XII-B, XII-C)
-  static const List<_SlotTemplate> _regulerXII = <_SlotTemplate>[
-    _SlotTemplate(hari: 'Senin', jamMulai: '08:00', jamSelesai: '09:30', mapel: 'PJOK', kodeGuru: 'RT'),
-    _SlotTemplate(hari: 'Senin', jamMulai: '09:30', jamSelesai: '11:00', mapel: 'Bahasa Indonesia', kodeGuru: 'FE'),
-    _SlotTemplate(hari: 'Senin', jamMulai: '11:30', jamSelesai: '12:15', mapel: 'Bahasa Indonesia', kodeGuru: 'FE'),
-    _SlotTemplate(hari: 'Senin', jamMulai: '12:15', jamSelesai: '13:45', mapel: 'Pendidikan Agama', kodeGuru: 'SAM'),
-    _SlotTemplate(hari: 'Senin', jamMulai: '13:45', jamSelesai: '15:15', mapel: 'Sejarah', kodeGuru: 'MS'),
-    _SlotTemplate(hari: 'Senin', jamMulai: '15:15', jamSelesai: '16:45', mapel: 'Seni Budaya', kodeGuru: 'FFK'),
-    _SlotTemplate(hari: 'Selasa', jamMulai: '07:15', jamSelesai: '09:30', mapel: 'Bahasa Inggris', kodeGuru: 'SP'),
-    _SlotTemplate(hari: 'Selasa', jamMulai: '09:30', jamSelesai: '11:00', mapel: 'Pendidikan Pancasila', kodeGuru: 'JW'),
-    _SlotTemplate(hari: 'Selasa', jamMulai: '11:30', jamSelesai: '13:45', mapel: 'Matematika', kodeGuru: 'OCW'),
-  ];
-
-  /// 10 sesi Mapel Pilihan R1 Tingkat XII -> Kelas XII-A
-  static const List<_SlotTemplate> _mapilR1XII = <_SlotTemplate>[
-    _SlotTemplate(hari: 'Selasa', jamMulai: '13:45', jamSelesai: '16:00', mapel: 'Biologi', kodeGuru: 'WE'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '07:15', jamSelesai: '09:30', mapel: 'Fisika', kodeGuru: 'MLP'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '09:30', jamSelesai: '11:00', mapel: 'Antropologi', kodeGuru: 'OR'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '11:30', jamSelesai: '13:45', mapel: 'Matematika', kodeGuru: 'OCW'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '13:45', jamSelesai: '16:00', mapel: 'Bahasa Indonesia', kodeGuru: 'FE'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '07:15', jamSelesai: '09:30', mapel: 'Antropologi', kodeGuru: 'OR'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '09:30', jamSelesai: '11:00', mapel: 'Matematika', kodeGuru: 'OCW'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '11:30', jamSelesai: '13:00', mapel: 'Fisika', kodeGuru: 'MLP'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '13:00', jamSelesai: '14:30', mapel: 'Biologi', kodeGuru: 'WE'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '14:30', jamSelesai: '16:00', mapel: 'Bahasa Indonesia', kodeGuru: 'FE'),
-  ];
-
-  /// 11 sesi Mapel Pilihan R2 Tingkat XII -> Kelas XII-B
-  static const List<_SlotTemplate> _mapilR2XII = <_SlotTemplate>[
-    _SlotTemplate(hari: 'Selasa', jamMulai: '13:45', jamSelesai: '16:00', mapel: 'Ekonomi', kodeGuru: 'GR'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '07:15', jamSelesai: '09:30', mapel: 'Kimia', kodeGuru: 'SS'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '09:30', jamSelesai: '11:00', mapel: 'Geografi', kodeGuru: 'HS'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '11:30', jamSelesai: '12:15', mapel: 'Geografi', kodeGuru: 'HS'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '12:15', jamSelesai: '13:45', mapel: 'Prakarya', kodeGuru: 'SL'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '13:45', jamSelesai: '16:00', mapel: 'Sosiologi', kodeGuru: 'SM'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '07:15', jamSelesai: '08:45', mapel: 'Sosiologi', kodeGuru: 'SM'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '08:45', jamSelesai: '10:15', mapel: 'Geografi', kodeGuru: 'HS'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '10:15', jamSelesai: '11:00', mapel: 'Kimia', kodeGuru: 'SS'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '11:30', jamSelesai: '12:15', mapel: 'Kimia', kodeGuru: 'SS'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '12:15', jamSelesai: '13:45', mapel: 'Ekonomi', kodeGuru: 'GR'),
-  ];
-
-  /// 11 sesi Mapel Pilihan R3 Tingkat XII -> Kelas XII-C
-  static const List<_SlotTemplate> _mapilR3XII = <_SlotTemplate>[
-    _SlotTemplate(hari: 'Selasa', jamMulai: '13:45', jamSelesai: '16:00', mapel: 'Informatika', kodeGuru: 'DHK'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '07:15', jamSelesai: '09:30', mapel: 'Bahasa Jerman', kodeGuru: 'OM'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '09:30', jamSelesai: '11:00', mapel: 'Bahasa Jepang', kodeGuru: 'JWK'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '11:30', jamSelesai: '13:45', mapel: 'Bahasa Inggris', kodeGuru: 'SP'),
-    _SlotTemplate(hari: 'Rabu', jamMulai: '13:45', jamSelesai: '16:00', mapel: 'Sejarah', kodeGuru: 'MS'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '07:15', jamSelesai: '08:45', mapel: 'Sejarah', kodeGuru: 'MS'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '08:45', jamSelesai: '10:15', mapel: 'Bahasa Inggris', kodeGuru: 'SP'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '10:15', jamSelesai: '11:00', mapel: 'Bahasa Jepang', kodeGuru: 'JWK'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '11:30', jamSelesai: '13:00', mapel: 'Bahasa Jepang', kodeGuru: 'JWK'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '13:00', jamSelesai: '14:30', mapel: 'Bahasa Jerman', kodeGuru: 'OM'),
-    _SlotTemplate(hari: 'Kamis', jamMulai: '14:30', jamSelesai: '16:00', mapel: 'Informatika', kodeGuru: 'DHK'),
-  ];
-
-  /// Membentuk tepat 165 sesi jadwal resmi untuk 9 Rombel Simetris:
-  /// - Kelas X-A: 17 sesi (Reguler)
-  /// - Kelas X-B: 17 sesi (Reguler)
-  /// - Kelas X-C: 17 sesi (Reguler)
-  /// - Kelas XI-A: 18 sesi (8 Reguler + 10 Mapil R1)
-  /// - Kelas XI-B: 18 sesi (8 Reguler + 10 Mapil R2)
-  /// - Kelas XI-C: 19 sesi (8 Reguler + 11 Mapil R3)
-  /// - Kelas XII-A: 19 sesi (9 Reguler + 10 Mapil R1)
-  /// - Kelas XII-B: 20 sesi (9 Reguler + 11 Mapil R2)
-  /// - Kelas XII-C: 20 sesi (9 Reguler + 11 Mapil R3)
-  static List<_OfficialScheduleSession> _buildOfficial165Sessions() {
-    final List<_OfficialScheduleSession> sessions = <_OfficialScheduleSession>[];
-
-    void addSlots({
-      required String kelas,
-      required String tingkat,
-      required String kategoriJadwal,
-      required String ruangan,
-      required List<_SlotTemplate> slots,
-    }) {
-      for (final _SlotTemplate slot in slots) {
-        sessions.add(
-          _OfficialScheduleSession(
-            kelas: kelas,
-            tingkat: tingkat,
-            kategoriJadwal: kategoriJadwal,
-            ruangan: ruangan,
-            hari: slot.hari,
-            jamMulai: slot.jamMulai,
-            jamSelesai: slot.jamSelesai,
-            mapel: slot.mapel,
-            kodeGuru: slot.kodeGuru,
-          ),
-        );
-      }
-    }
-
-    // Kelas X-A, X-B, X-C (masing-masing 17 sesi Reguler = 51 sesi)
-    addSlots(
-      kelas: 'Kelas X-A',
-      tingkat: 'X',
-      kategoriJadwal: _kategoriReguler,
-      ruangan: 'Ruang X-A',
-      slots: _regulerX,
-    );
-    addSlots(
-      kelas: 'Kelas X-B',
-      tingkat: 'X',
-      kategoriJadwal: _kategoriReguler,
-      ruangan: 'Ruang X-B',
-      slots: _regulerX,
-    );
-    addSlots(
-      kelas: 'Kelas X-C',
-      tingkat: 'X',
-      kategoriJadwal: _kategoriReguler,
-      ruangan: 'Ruang X-C',
-      slots: _regulerX,
-    );
-
-    // Kelas XI-A (8 Reguler + 10 Mapil R1 = 18 sesi)
-    addSlots(
-      kelas: 'Kelas XI-A',
-      tingkat: 'XI',
-      kategoriJadwal: _kategoriReguler,
-      ruangan: 'Ruang XI-A',
-      slots: _regulerXI,
-    );
-    addSlots(
-      kelas: 'Kelas XI-A',
-      tingkat: 'XI',
-      kategoriJadwal: _kategoriMapil,
-      ruangan: 'Ruang R1 (XI-A)',
-      slots: _mapilR1XI,
-    );
-
-    // Kelas XI-B (8 Reguler + 10 Mapil R2 = 18 sesi)
-    addSlots(
-      kelas: 'Kelas XI-B',
-      tingkat: 'XI',
-      kategoriJadwal: _kategoriReguler,
-      ruangan: 'Ruang XI-B',
-      slots: _regulerXI,
-    );
-    addSlots(
-      kelas: 'Kelas XI-B',
-      tingkat: 'XI',
-      kategoriJadwal: _kategoriMapil,
-      ruangan: 'Ruang R2 (XI-B)',
-      slots: _mapilR2XI,
-    );
-
-    // Kelas XI-C (8 Reguler + 11 Mapil R3 = 19 sesi)
-    addSlots(
-      kelas: 'Kelas XI-C',
-      tingkat: 'XI',
-      kategoriJadwal: _kategoriReguler,
-      ruangan: 'Ruang XI-C',
-      slots: _regulerXI,
-    );
-    addSlots(
-      kelas: 'Kelas XI-C',
-      tingkat: 'XI',
-      kategoriJadwal: _kategoriMapil,
-      ruangan: 'Ruang R3 (XI-C)',
-      slots: _mapilR3XI,
-    );
-
-    // Kelas XII-A (9 Reguler + 10 Mapil R1 = 19 sesi)
-    addSlots(
-      kelas: 'Kelas XII-A',
-      tingkat: 'XII',
-      kategoriJadwal: _kategoriReguler,
-      ruangan: 'Ruang XII-A',
-      slots: _regulerXII,
-    );
-    addSlots(
-      kelas: 'Kelas XII-A',
-      tingkat: 'XII',
-      kategoriJadwal: _kategoriMapil,
-      ruangan: 'Ruang R1 (XII-A)',
-      slots: _mapilR1XII,
-    );
-
-    // Kelas XII-B (9 Reguler + 11 Mapil R2 = 20 sesi)
-    addSlots(
-      kelas: 'Kelas XII-B',
-      tingkat: 'XII',
-      kategoriJadwal: _kategoriReguler,
-      ruangan: 'Ruang XII-B',
-      slots: _regulerXII,
-    );
-    addSlots(
-      kelas: 'Kelas XII-B',
-      tingkat: 'XII',
-      kategoriJadwal: _kategoriMapil,
-      ruangan: 'Ruang R2 (XII-B)',
-      slots: _mapilR2XII,
-    );
-
-    // Kelas XII-C (9 Reguler + 11 Mapil R3 = 20 sesi)
-    addSlots(
-      kelas: 'Kelas XII-C',
-      tingkat: 'XII',
-      kategoriJadwal: _kategoriReguler,
-      ruangan: 'Ruang XII-C',
-      slots: _regulerXII,
-    );
-    addSlots(
-      kelas: 'Kelas XII-C',
-      tingkat: 'XII',
-      kategoriJadwal: _kategoriMapil,
-      ruangan: 'Ruang R3 (XII-C)',
-      slots: _mapilR3XII,
-    );
-
-    return sessions;
-  }
+  static const List<String> officialTeacherCodes =
+      MasterSchedules.officialTeacherCodes;
 
   static const String _migrationCollection = 'system_metadata';
   static const String _fallbackMigrationCollection = 'settings';
@@ -464,8 +84,8 @@ class ScheduleImportService {
       // 5. Reset jadwal lama & tulis tepat 165 sesi resmi dengan Deterministic Document ID
       //    Isolasi data master Excel: biarkan `guru_uid` dan `guru_nama` murni kosong ('')
       //    hingga Admin secara eksplisit menautkannya ke akun guru asli.
-      final List<_OfficialScheduleSession> officialSessions =
-          _buildOfficial165Sessions();
+      final List<MasterOfficialScheduleSession> officialSessions =
+          MasterSchedules.buildOfficial165Sessions();
 
       final QuerySnapshot<Map<String, dynamic>> oldSchedulesSnap = await db
           .collection('schedules')
@@ -499,7 +119,7 @@ class ScheduleImportService {
       await flushBatch();
 
       // Tulis 165 sesi resmi via batch.set (pengampu murni tanpa auto-match akun lama)
-      for (final _OfficialScheduleSession s in officialSessions) {
+      for (final MasterOfficialScheduleSession s in officialSessions) {
         final String docId = _buildDeterministicDocId(s);
 
         batch.set(
@@ -549,8 +169,7 @@ class ScheduleImportService {
       _v4VerifiedThisSession = true;
 
       // 9. Catat 1 log audit saat migrasi resmi v4 selesai
-      final String actorName =
-          currentUser.email?.split('@').first ?? 'Admin';
+      final String actorName = currentUser.email?.split('@').first ?? 'Admin';
       try {
         await db.collection('audit_logs').add(<String, dynamic>{
           'action':
@@ -920,7 +539,7 @@ class ScheduleImportService {
 
   /// Menghasilkan Deterministic Document ID dengan pola:
   /// `ganjil2627_<kelasSlug>_<hari>_<jamMulai>_<mapelSlug>` (lowercase slug).
-  static String _buildDeterministicDocId(_OfficialScheduleSession s) {
+  static String _buildDeterministicDocId(MasterOfficialScheduleSession s) {
     return 'ganjil2627_'
         '${_toSlug(s.kelas)}_'
         '${_toSlug(s.hari)}_'

@@ -1,0 +1,53 @@
+/// Model terstandar untuk satu baris riwayat kehadiran siswa (dari `attendance_records` / `izin`).
+class StudentAttendanceEntry {
+  final String docId;
+  final String status; // Hadir | Izin | Sakit | Alpa
+  final String mapel;
+  final String kelas;
+  final int? pertemuanKe;
+  final String tanggalKey;
+  final String dateDisplay;
+  final String timeDisplay;
+  final String note;
+  final bool isDailyLeave;
+  final DateTime sortTime;
+
+  const StudentAttendanceEntry({
+    required this.docId,
+    required this.status,
+    required this.mapel,
+    required this.kelas,
+    required this.pertemuanKe,
+    required this.tanggalKey,
+    required this.dateDisplay,
+    required this.timeDisplay,
+    required this.note,
+    required this.isDailyLeave,
+    required this.sortTime,
+  });
+}
+
+class StudentAttendanceSummaryData {
+  final List<StudentAttendanceEntry> entries;
+  final int hadir;
+  final int izin;
+  final int sakit;
+  final int alpa;
+
+  const StudentAttendanceSummaryData({
+    required this.entries,
+    required this.hadir,
+    required this.izin,
+    required this.sakit,
+    required this.alpa,
+  });
+
+  int get total => entries.length;
+
+  double get attendancePercent {
+    if (total <= 0) return 0.0;
+    return ((hadir / total) * 100.0).clamp(0.0, 100.0);
+  }
+
+  bool get isLowAttendance => total > 0 && attendancePercent < 75.0;
+}

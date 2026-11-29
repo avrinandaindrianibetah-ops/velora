@@ -2,9 +2,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/schedule_format_helper.dart';
-import '../../services/database/class_service.dart';
-import '../../services/database/data_migration_service.dart';
-import '../../widgets/responsive_container.dart';
+import '../../data/repositories/class_service.dart';
+import '../../data/repositories/data_migration_service.dart';
+import '../../widgets/common/responsive_container.dart';
 
 class TeacherSchedulesScreen extends StatefulWidget {
   final String teacherUid;

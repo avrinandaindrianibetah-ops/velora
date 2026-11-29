@@ -35,8 +35,9 @@ class Course {
       if (val is String && val.contains(',')) {
         final parts = val.split(',');
         final double lat = double.tryParse(parts[0].trim()) ?? 1.3094;
-        final double lng =
-            parts.length > 1 ? (double.tryParse(parts[1].trim()) ?? 124.9069) : 124.9069;
+        final double lng = parts.length > 1
+            ? (double.tryParse(parts[1].trim()) ?? 124.9069)
+            : 124.9069;
         return GeoPoint(lat, lng);
       }
       return const GeoPoint(1.3094, 124.9069);
@@ -53,7 +54,8 @@ class Course {
       namaMataKuliah:
           (data['mapel'] ?? data['mata_pelajaran'] ?? data['mata_kuliah'] ?? '')
               .toString(),
-      ruangan: (data['kelas'] ?? data['ruangan'] ?? 'Belum Ditentukan').toString(),
+      ruangan:
+          (data['kelas'] ?? data['ruangan'] ?? 'Belum Ditentukan').toString(),
       waktuMulai: parseDateTime(data['waktu_mulai'] ?? data['waktu_buka']),
       waktuTutup: parseDateTime(data['waktu_tutup']),
       lokasiPusat: parseGeoPoint(data['lokasi_pusat']),

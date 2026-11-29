@@ -3,11 +3,11 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/schedule_format_helper.dart';
-import '../../services/database/class_service.dart';
-import '../../services/database/schedule_import_service.dart';
-import '../../services/database/subject_service.dart';
-import '../../widgets/grouped_class_picker.dart';
-import '../../widgets/responsive_container.dart';
+import '../../data/repositories/class_service.dart';
+import '../../data/repositories/schedule_import_service.dart';
+import '../../data/repositories/subject_service.dart';
+import '../../widgets/pickers/grouped_class_picker.dart';
+import '../../widgets/common/responsive_container.dart';
 import 'admin_classes_screen.dart';
 
 class _TeacherOption {
