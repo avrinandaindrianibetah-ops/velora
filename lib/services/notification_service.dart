@@ -76,7 +76,7 @@ class NotificationService {
   }
 
   static Future<void> initialize() async {
-    if (_isInitialized || !isMobilePlatform) return;
+    if (kIsWeb || _isInitialized || !isMobilePlatform) return;
     try {
       const AndroidInitializationSettings androidSettings =
           AndroidInitializationSettings('@mipmap/ic_launcher');
@@ -128,7 +128,7 @@ class NotificationService {
     required String body,
     int? notificationId,
   }) async {
-    if (!isMobilePlatform) return;
+    if (kIsWeb || !isMobilePlatform) return;
     try {
       if (!_isInitialized) {
         await initialize();
@@ -264,7 +264,7 @@ class NotificationService {
     required String uid,
     required String kelas,
   }) {
-    if (uid.trim().isEmpty) return;
+    if (kIsWeb || uid.trim().isEmpty) return;
     final String normKelas = normalizeClassName(kelas);
 
     if (_studentSub != null &&
@@ -336,7 +336,9 @@ class NotificationService {
   }
 
   static void stopListening() {
-    _studentSub?.cancel();
+    try {
+      _studentSub?.cancel();
+    } catch (_) {}
     _studentSub = null;
     _listeningUid = null;
     _listeningClassNorm = null;

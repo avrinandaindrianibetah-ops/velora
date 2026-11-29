@@ -7,10 +7,17 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:csv/csv.dart';
 import '../../core/theme/app_colors.dart';
-import '../../services/class_service.dart';
+import '../../core/theme/app_typography.dart';
+import '../../core/utils/platform_io_helper.dart';
+import '../../services/database/class_service.dart';
+import '../../services/database/schedule_import_service.dart';
+import '../../services/database/subject_service.dart';
 import '../../services/device_binding_service.dart';
-import '../../services/platform_io_helper.dart';
-import '../../widgets/student_attendance_history_widgets.dart';
+import '../../widgets/grouped_class_picker.dart';
+import '../../widgets/multi_subject_picker_sheet.dart';
+import '../../widgets/responsive_container.dart';
+import '../../widgets/teacher_code_picker_sheet.dart';
+import '../student/widgets/student_attendance_history_widgets.dart';
 
 class AdminUserFormSheet {
   static Future<String> _createAuthUserWithoutLogout(
@@ -81,8 +88,16 @@ class AdminUserFormSheet {
                     'Buat akun Admin, Guru, atau Siswa baru',
                   ),
                   onTap: () {
+                    final NavigatorState rootNav = Navigator.of(
+                      context,
+                      rootNavigator: true,
+                    );
                     Navigator.pop(ctx);
-                    _showManualCreateDialog(context);
+                    rootNav.push<bool>(
+                      MaterialPageRoute<bool>(
+                        builder: (_) => const _AdminUserFormPage(),
+                      ),
+                    );
                   },
                 ),
               ),
@@ -111,14 +126,6 @@ class AdminUserFormSheet {
           ),
         ),
       ),
-    );
-  }
-
-  static void _showManualCreateDialog(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const _AdminUserFormDialog(),
     );
   }
 
@@ -160,7 +167,10 @@ class AdminUserFormSheet {
           'nisn_nip': id,
           'nis_nip': id,
           if (role == 'siswa') ...{
-            'kelas': extra,
+            'kelas': ClassService.normalizeToStandardClassName(extra) ??
+                (extra.isNotEmpty
+                    ? extra
+                    : ClassService.standardClassNames.first),
             'tahun_ajaran': '2026/2027',
             'semester': 'Ganjil',
             'status_akun': 'Aktif',
@@ -200,19 +210,25 @@ class AdminUserFormSheet {
     String docId,
     Map<String, dynamic> data,
   ) {
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _AdminUserFormDialog(
-        docId: docId,
-        initialData: data,
+    Navigator.of(context, rootNavigator: true).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => _AdminUserFormPage(
+          docId: docId,
+          initialData: data,
+        ),
       ),
     );
   }
 
-  /// Menghapus dokumen pengguna beserta subkoleksi / koleksi perangkat tertaut.
+  /// Menghapus dokumen pengguna beserta subkoleksi / koleksi perangkat tertaut,
+  /// serta menjalankan Safe Unlink agar seluruh jadwal tetap utuh.
   static Future<void> deleteUserDocAndLinkedDevices(String docId) async {
     final FirebaseFirestore db = FirebaseFirestore.instance;
+
+    // Safe Unlink: lepaskan `guru_uid` & `guru_nama` tanpa menghapus jadwal atau `kode_guru`
+    try {
+      await ScheduleImportService.unlinkTeacherFromSchedules(docId);
+    } catch (_) {}
 
     try {
       final QuerySnapshot<Map<String, dynamic>> subDevices = await db
@@ -370,49 +386,31 @@ class AdminUserFormSheet {
   }
 }
 
-class _AdminUserFormDialog extends StatefulWidget {
+class _AdminUserFormPage extends StatefulWidget {
   final String? docId;
   final Map<String, dynamic>? initialData;
 
-  const _AdminUserFormDialog({
+  const _AdminUserFormPage({
     this.docId,
     this.initialData,
   });
 
   @override
-  State<_AdminUserFormDialog> createState() => _AdminUserFormDialogState();
+  State<_AdminUserFormPage> createState() => _AdminUserFormPageState();
 }
 
-class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
-  static const Color _navyDark = Color(0xFF0B2454);
-  static const Color _brightBlue = Color(0xFF1769D2);
+class _AdminUserFormPageState extends State<_AdminUserFormPage> {
+  static const Color _navyDark = Color(0xFF0B1F4B);
+  static const Color _brightBlue = Color(0xFF1E5AA8);
   static const Color _softBg = Color(0xFFF3F6FC);
   static const Color _readOnlyBg = Color(0xFFEAF0F8);
+  static const Color _fieldBorder = Color(0xFFDCE5F2);
   static const Color _dangerRed = Color(0xFFDC2626);
 
   static const List<String> _defaultAcademicYears = <String>[
     '2025/2026',
     '2026/2027',
     '2027/2028',
-  ];
-
-  static const List<String> _defaultSubjects = <String>[
-    'Matematika Wajib',
-    'Matematika Tingkat Lanjut',
-    'Bahasa Indonesia',
-    'Bahasa Inggris',
-    'Fisika',
-    'Kimia',
-    'Biologi',
-    'Informatika',
-    'Sejarah',
-    'Pendidikan Pancasila',
-    'Ekonomi',
-    'Geografi',
-    'Sosiologi',
-    'PJOK',
-    'Seni Budaya',
-    'Pendidikan Agama',
   ];
 
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
@@ -422,7 +420,9 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
   final TextEditingController _passCtrl = TextEditingController();
 
   late List<String> _availableAcademicYears;
-  late List<String> _availableSubjects;
+  late List<SubjectItem> _availableSubjectItems;
+  List<TeacherCodeSummary> _teacherCodeSummaries = const <TeacherCodeSummary>[];
+  bool _isLoadingTeacherCodes = true;
 
   String _selectedRole = 'siswa';
   String _initialRole = 'siswa';
@@ -435,6 +435,8 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
   String _selectedAccountStatus = 'Aktif';
   final Set<String> _selectedMapel = <String>{};
   final Set<String> _selectedKelasAmpu = <String>{};
+  String _initialKodeGuru = '';
+  String _selectedKodeGuru = '';
 
   String _nextAutoAdminId = 'ADMIN-SMAN2-01';
   bool _isLoadingAdminId = true;
@@ -447,6 +449,7 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
 
   String? _emailServerError;
   String? _passwordServerError;
+  String? _kodeGuruConflictError;
   String? _generalErrorBanner;
 
   bool get _isEdit => widget.docId != null;
@@ -455,7 +458,9 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
   void initState() {
     super.initState();
     _availableAcademicYears = List<String>.from(_defaultAcademicYears);
-    _availableSubjects = List<String>.from(_defaultSubjects);
+    _availableSubjectItems = List<SubjectItem>.from(
+      SubjectService.defaultSubjects,
+    );
 
     final Map<String, dynamic>? data = widget.initialData;
     if (data != null) {
@@ -478,7 +483,9 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
 
       final String existingKelas = (data['kelas'] ?? '').toString().trim();
       if (existingKelas.isNotEmpty && existingKelas != '-') {
-        _selectedKelas = existingKelas;
+        _selectedKelas =
+            ClassService.normalizeToStandardClassName(existingKelas) ??
+                existingKelas;
       }
 
       final String existingYear =
@@ -513,7 +520,7 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
         fallbackRaw: data['mapel'] ?? data['mata_pelajaran'],
       );
       for (final String mapel in parsedMapel) {
-        final String canonical = _addUniqueOption(_availableSubjects, mapel);
+        final String canonical = _upsertSubjectItem(mapel);
         _selectedMapel.add(canonical);
       }
 
@@ -521,11 +528,22 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
         data['kelas_ampu'] ?? data['kelasMengajar'],
       );
       for (final String kelas in parsedKelasAmpu) {
-        _selectedKelasAmpu.add(kelas);
+        _selectedKelasAmpu.add(
+          ClassService.normalizeToStandardClassName(kelas) ?? kelas,
+        );
       }
+
+      final String existingKodeGuru =
+          (data['kode_guru'] ?? data['kodeGuru'] ?? '')
+              .toString()
+              .trim()
+              .toUpperCase();
+      _initialKodeGuru = existingKodeGuru;
+      _selectedKodeGuru = existingKodeGuru;
     }
 
     _loadFirestoreOptionsAndAdminId();
+    _loadTeacherCodeSummaries();
   }
 
   @override
@@ -535,6 +553,45 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
     _emailCtrl.dispose();
     _passCtrl.dispose();
     super.dispose();
+  }
+
+  String _upsertSubjectItem(String candidate, {String kategori = 'Pilihan'}) {
+    final String clean = candidate.trim();
+    if (clean.isEmpty || clean == '-') return clean;
+    final int idx = _availableSubjectItems.indexWhere(
+      (item) => item.nama.toLowerCase() == clean.toLowerCase(),
+    );
+    if (idx != -1) {
+      return _availableSubjectItems[idx].nama;
+    }
+    _availableSubjectItems.add(
+      SubjectItem(id: '', nama: clean, kategori: kategori),
+    );
+    return clean;
+  }
+
+  TeacherCodeSummary? _findSummaryForCode(String code) {
+    final String clean = code.trim().toUpperCase();
+    if (clean.isEmpty) return null;
+    for (final TeacherCodeSummary item in _teacherCodeSummaries) {
+      if (item.code == clean) return item;
+    }
+    return null;
+  }
+
+  Future<void> _loadTeacherCodeSummaries() async {
+    try {
+      final List<TeacherCodeSummary> summaries =
+          await ScheduleImportService.fetchTeacherCodeSummaries();
+      if (!mounted) return;
+      setState(() {
+        _teacherCodeSummaries = summaries;
+        _isLoadingTeacherCodes = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isLoadingTeacherCodes = false);
+    }
   }
 
   String _addUniqueOption(List<String> target, String candidate) {
@@ -584,11 +641,19 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
 
   Future<void> _loadFirestoreOptionsAndAdminId() async {
     try {
+      final List<dynamic> results = await Future.wait<dynamic>(<Future<dynamic>>[
+        FirebaseFirestore.instance
+            .collection('users')
+            .get()
+            .timeout(const Duration(seconds: 5)),
+        SubjectService.getSubjects(onlyActive: true)
+            .timeout(const Duration(seconds: 5))
+            .catchError((_) => const <SubjectItem>[]),
+      ]);
+
       final QuerySnapshot<Map<String, dynamic>> snapshot =
-          await FirebaseFirestore.instance
-              .collection('users')
-              .get()
-              .timeout(const Duration(seconds: 5));
+          results[0] as QuerySnapshot<Map<String, dynamic>>;
+      final List<SubjectItem> masterSubjects = results[1] as List<SubjectItem>;
 
       final List<String> extraSubjects = <String>[];
       final List<String> extraYears = <String>[];
@@ -648,8 +713,18 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
         _nextAutoAdminId = generatedId;
         _isLoadingAdminId = false;
 
+        for (final SubjectItem item in masterSubjects) {
+          final int idx = _availableSubjectItems.indexWhere(
+            (s) => s.nama.toLowerCase() == item.nama.toLowerCase(),
+          );
+          if (idx == -1) {
+            _availableSubjectItems.add(item);
+          } else {
+            _availableSubjectItems[idx] = item;
+          }
+        }
         for (final String s in extraSubjects) {
-          _addUniqueOption(_availableSubjects, s);
+          _upsertSubjectItem(s);
         }
         for (final String y in extraYears) {
           _addUniqueOption(_availableAcademicYears, y);
@@ -689,6 +764,7 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
 
       _emailServerError = null;
       _passwordServerError = null;
+      _kodeGuruConflictError = null;
       _generalErrorBanner = null;
       _hasAttemptedSubmit = false;
       _hasInteractedMapel = false;
@@ -847,185 +923,291 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
     );
   }
 
-  Future<void> _openMultiSelectSheet({
-    required String title,
-    required List<String> options,
-    required Set<String> currentSelected,
-    required bool allowAddCustomSubject,
-    required ValueChanged<Set<String>> onApply,
-  }) async {
-    final _MultiSelectSheetResult? result =
-        await showModalBottomSheet<_MultiSelectSheetResult>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => _MultiSelectModalSheet(
-        title: title,
-        initialOptions: List<String>.from(options),
-        initialSelected: Set<String>.from(currentSelected),
-        allowAddCustomSubject: allowAddCustomSubject,
-      ),
-    );
+  bool _isSetMatchingCaseInsensitive(
+    Iterable<String> current,
+    Iterable<String> target,
+  ) {
+    final Set<String> a = current
+        .map((e) => e.trim().toLowerCase())
+        .where((e) => e.isNotEmpty)
+        .toSet();
+    final Set<String> b = target
+        .map((e) => e.trim().toLowerCase())
+        .where((e) => e.isNotEmpty)
+        .toSet();
+    return a.length == b.length && a.containsAll(b);
+  }
 
-    if (result == null || !mounted) return;
+  bool _shouldShowSyncScheduleSuggestion(TeacherCodeSummary? summary) {
+    if (_selectedRole != 'guru' || _selectedKodeGuru.isEmpty) return false;
+    if (summary == null) return false;
+    if (summary.subjects.isEmpty && summary.classes.isEmpty) return false;
+    if (_selectedMapel.isEmpty && _selectedKelasAmpu.isEmpty) return false;
+
+    final bool mapelAligned = summary.subjects.isEmpty ||
+        _isSetMatchingCaseInsensitive(_selectedMapel, summary.subjects);
+    final bool kelasAligned = summary.classes.isEmpty ||
+        _isSetMatchingCaseInsensitive(_selectedKelasAmpu, summary.classes);
+    return !(mapelAligned && kelasAligned);
+  }
+
+  void _applyScheduleSummaryToForm(TeacherCodeSummary summary) {
     setState(() {
-      if (allowAddCustomSubject) {
-        for (final String opt in result.updatedOptions) {
-          _addUniqueOption(_availableSubjects, opt);
+      if (summary.subjects.isNotEmpty) {
+        _selectedMapel.clear();
+        for (final String mapel in summary.subjects) {
+          final String canonical = _upsertSubjectItem(mapel);
+          _selectedMapel.add(canonical);
         }
+        _hasInteractedMapel = true;
       }
-      onApply(result.selectedValues);
+      if (summary.classes.isNotEmpty) {
+        _selectedKelasAmpu
+          ..clear()
+          ..addAll(summary.classes);
+        _hasInteractedKelasAmpu = true;
+      }
       _generalErrorBanner = null;
     });
   }
 
-  Widget _buildCompactMultiSelectBox({
-    required String label,
-    required String placeholder,
-    required IconData prefixIcon,
-    required Set<String> selectedValues,
-    required String emptyErrorMessage,
-    required bool showEmptyError,
-    required VoidCallback onTap,
-    required ValueChanged<String> onRemoveItem,
-  }) {
-    final bool hasError = showEmptyError && selectedValues.isEmpty;
-    final List<String> selectedList = selectedValues.toList();
+  Future<void> _openTeacherCodePicker() async {
+    if (_isLoading) return;
+    FocusScope.of(context).unfocus();
+
+    if (_isLoadingTeacherCodes && _teacherCodeSummaries.isEmpty) {
+      await _loadTeacherCodeSummaries();
+    }
+    if (!mounted) return;
+
+    final List<TeacherCodeSummary> summaries = _teacherCodeSummaries.isNotEmpty
+        ? _teacherCodeSummaries
+        : ScheduleImportService.officialTeacherCodes
+            .map(
+              (code) => TeacherCodeSummary(
+                code: code,
+                subjects: const <String>[],
+                classes: const <String>[],
+                sessionCount: 0,
+              ),
+            )
+            .toList();
+
+    final String? picked = await showTeacherCodePickerSheet(
+      context: context,
+      summaries: summaries,
+      selectedCode: _selectedKodeGuru,
+      currentUserUid: widget.docId,
+    );
+    if (picked == null || !mounted) return;
+
+    final String cleanCode = picked.trim().toUpperCase();
+    final TeacherCodeSummary? summary = _findSummaryForCode(cleanCode);
+    final bool canAutoPrefill = cleanCode.isNotEmpty &&
+        _selectedMapel.isEmpty &&
+        _selectedKelasAmpu.isEmpty &&
+        summary != null &&
+        (summary.subjects.isNotEmpty || summary.classes.isNotEmpty);
+
+    setState(() {
+      _selectedKodeGuru = cleanCode;
+      _kodeGuruConflictError = null;
+      _generalErrorBanner = null;
+
+      if (canAutoPrefill) {
+        for (final String mapel in summary.subjects) {
+          final String canonical = _upsertSubjectItem(mapel);
+          _selectedMapel.add(canonical);
+        }
+        _selectedKelasAmpu.addAll(summary.classes);
+      }
+    });
+  }
+
+  Future<void> _openMultiSubjectPicker() async {
+    if (_isLoading) return;
+    FocusScope.of(context).unfocus();
+
+    final List<String>? picked = await showMultiSubjectPickerSheet(
+      context: context,
+      subjects: _availableSubjectItems,
+      selectedSubjects: _selectedMapel,
+      onAddNewSubject: (String nama, String kategori) async {
+        try {
+          await SubjectService.addSubject(nama: nama, kategori: kategori);
+        } catch (_) {
+          // Tetap tambahkan secara lokal jika offline atau sudah terdaftar
+        }
+        final SubjectItem item = SubjectItem(
+          id: '',
+          nama: nama,
+          kategori: kategori,
+        );
+        if (mounted) {
+          setState(() {
+            _upsertSubjectItem(nama, kategori: kategori);
+          });
+        }
+        return item;
+      },
+    );
+
+    if (picked == null || !mounted) return;
+    setState(() {
+      _hasInteractedMapel = true;
+      _selectedMapel
+        ..clear()
+        ..addAll(picked.map((m) => _upsertSubjectItem(m)));
+      _generalErrorBanner = null;
+    });
+  }
+
+  Future<void> _openMultiClassPicker(List<String> teacherClassOptions) async {
+    if (_isLoading) return;
+    FocusScope.of(context).unfocus();
+
+    final List<String>? picked = await showMultiGroupedClassPicker(
+      context: context,
+      classes: teacherClassOptions,
+      selectedClasses: _selectedKelasAmpu,
+      title: 'Kelas Mengajar',
+      subtitle: 'Dikelompokkan berdasarkan tingkat',
+    );
+
+    if (picked == null || !mounted) return;
+    setState(() {
+      _hasInteractedKelasAmpu = true;
+      _selectedKelasAmpu
+        ..clear()
+        ..addAll(picked);
+      _generalErrorBanner = null;
+    });
+  }
+
+  Widget _buildTeacherCodeField() {
+    final TeacherCodeSummary? summary = _findSummaryForCode(_selectedKodeGuru);
+    final bool hasCode = _selectedKodeGuru.isNotEmpty;
+    final bool hasError = _kodeGuruConflictError != null;
+    final bool showSyncAction = _shouldShowSyncScheduleSuggestion(summary);
+
+    final String summaryLine = summary != null && summary.subjects.isNotEmpty
+        ? '${summary.subjects.join(', ')} • ${summary.sessionCount} sesi'
+        : (summary != null ? '${summary.sessionCount} sesi' : '');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 2, bottom: 5),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: hasError ? _dangerRed : const Color(0xFF475569),
-                  ),
-                ),
-              ),
-              if (selectedList.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEAF2FF),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '${selectedList.length} dipilih',
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      color: _brightBlue,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
         Material(
           color: _softBg,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: _isLoading ? null : onTap,
+            borderRadius: BorderRadius.circular(14),
+            onTap: _isLoading ? null : _openTeacherCodePicker,
             child: Container(
               width: double.infinity,
-              constraints: const BoxConstraints(minHeight: 46),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: hasError ? _dangerRed : const Color(0xFFCBD5E1),
+                  color: hasError ? _dangerRed : _fieldBorder,
                   width: hasError ? 1.4 : 1.0,
                 ),
               ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    prefixIcon,
-                    size: 18,
-                    color: hasError ? _dangerRed : _navyDark,
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.badge_outlined,
+                        size: 17,
+                        color: hasError ? _dangerRed : _navyDark,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Inisial Jadwal',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.headingStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: hasError ? _dangerRed : _navyDark,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        'Opsional',
+                        style: AppTypography.bodyStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: AppTypography.inkMuted,
+                          height: 1.2,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: selectedList.isEmpty
-                        ? Text(
-                            placeholder,
+                  const SizedBox(height: 9),
+                  Row(
+                    children: [
+                      if (!hasCode)
+                        Expanded(
+                          child: Text(
+                            'Belum ditautkan',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: Color(0xFF94A3B8),
+                            style: AppTypography.bodyStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500,
+                              color: AppTypography.inkHint,
+                              height: 1.3,
                             ),
-                          )
-                        : Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: selectedList.map((item) {
-                              return Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFEAF2FF),
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: _brightBlue.withValues(alpha: 0.28),
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        item,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.bold,
-                                          color: _navyDark,
-                                        ),
-                                      ),
-                                    ),
-                                    if (!_isLoading) ...[
-                                      const SizedBox(width: 4),
-                                      GestureDetector(
-                                        onTap: () => onRemoveItem(item),
-                                        child: const Icon(
-                                          Icons.close_rounded,
-                                          size: 14,
-                                          color: _brightBlue,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              );
-                            }).toList(),
                           ),
-                  ),
-                  const SizedBox(width: 6),
-                  Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 20,
-                    color: hasError ? _dangerRed : const Color(0xFF64748B),
+                        )
+                      else ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _navyDark,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            _selectedKodeGuru,
+                            style: AppTypography.headingStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            summaryLine.isNotEmpty
+                                ? summaryLine
+                                : 'Inisial $_selectedKodeGuru',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.tabularNumStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: AppTypography.inkBody,
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: 6),
+                      const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 20,
+                        color: _navyDark,
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1036,11 +1218,196 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
           Padding(
             padding: const EdgeInsets.only(top: 5, left: 10),
             child: Text(
-              emptyErrorMessage,
-              style: const TextStyle(
-                color: _dangerRed,
+              _kodeGuruConflictError!,
+              style: AppTypography.bodyStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w500,
+                color: _dangerRed,
+                height: 1.3,
+              ),
+            ),
+          ),
+        if (showSyncAction && summary != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6, left: 4),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: _isLoading
+                  ? null
+                  : () => _applyScheduleSummaryToForm(summary),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.sync_rounded,
+                      size: 14,
+                      color: _brightBlue,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'Sesuaikan mapel & kelas dengan jadwal $_selectedKodeGuru',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.bodyStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: _brightBlue,
+                          height: 1.25,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildCompactMultiSelectField({
+    required String label,
+    required IconData icon,
+    required String placeholder,
+    required List<String> selectedItems,
+    required String emptyErrorMessage,
+    required bool showEmptyError,
+    required VoidCallback onOpenPicker,
+    required ValueChanged<String> onRemoveItem,
+  }) {
+    final bool hasError = showEmptyError && selectedItems.isEmpty;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Material(
+          color: _softBg,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: _isLoading ? null : onOpenPicker,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: hasError ? _dangerRed : _fieldBorder,
+                  width: hasError ? 1.4 : 1.0,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        icon,
+                        size: 17,
+                        color: hasError ? _dangerRed : _navyDark,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.headingStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: hasError ? _dangerRed : _navyDark,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        'Ubah',
+                        style: AppTypography.headingStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: _brightBlue,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 9),
+                  if (selectedItems.isEmpty)
+                    Text(
+                      placeholder,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.bodyStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w500,
+                        color: AppTypography.inkHint,
+                        height: 1.3,
+                      ),
+                    )
+                  else
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: selectedItems.map((String item) {
+                        return Container(
+                          padding: const EdgeInsets.fromLTRB(10, 5, 6, 5),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF0F5FF),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: _fieldBorder),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  item,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.bodyStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: _navyDark,
+                                    height: 1.2,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: _isLoading
+                                    ? null
+                                    : () => onRemoveItem(item),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(2),
+                                  child: Icon(
+                                    Icons.close_rounded,
+                                    size: 14,
+                                    color: _navyDark,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (hasError)
+          Padding(
+            padding: const EdgeInsets.only(top: 5, left: 10),
+            child: Text(
+              emptyErrorMessage,
+              style: AppTypography.bodyStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                color: _dangerRed,
+                height: 1.3,
               ),
             ),
           ),
@@ -1149,6 +1516,7 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
     setState(() {
       _emailServerError = null;
       _passwordServerError = null;
+      _kodeGuruConflictError = null;
       _generalErrorBanner = null;
       _hasAttemptedSubmit = true;
     });
@@ -1181,6 +1549,27 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
     setState(() => _isLoading = true);
 
     try {
+      // Validasi integritas 1-to-1 `kode_guru` sebelum membuat/menyimpan akun
+      if (_selectedRole == 'guru' && _selectedKodeGuru.isNotEmpty) {
+        final ({String uid, String nama})? conflict =
+            await ScheduleImportService.findTeacherCodeConflict(
+          kodeGuru: _selectedKodeGuru,
+          excludeUid: widget.docId,
+        );
+        if (conflict != null) {
+          _loadTeacherCodeSummaries();
+          if (!mounted) return;
+          final String msg =
+              'Inisial $_selectedKodeGuru sudah digunakan oleh ${conflict.nama}';
+          setState(() {
+            _isLoading = false;
+            _kodeGuruConflictError = msg;
+            _generalErrorBanner = msg;
+          });
+          return;
+        }
+      }
+
       final String idValue = _selectedRole == 'admin' &&
               _idCtrl.text.trim().isEmpty
           ? _nextAutoAdminId
@@ -1208,7 +1597,8 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
         };
 
         if (_selectedRole == 'siswa') {
-          payload['kelas'] = _selectedKelas ?? 'Kelas X-A';
+          payload['kelas'] =
+              _selectedKelas ?? ClassService.standardClassNames.first;
           payload['tahun_ajaran'] = _selectedTahunAjaran;
           payload['semester'] = _selectedSemester;
           payload['status_akun'] = 'Aktif';
@@ -1218,13 +1608,16 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
           payload['saved_uuid'] = null;
           payload['device_uuid'] = null;
         } else if (_selectedRole == 'guru') {
-          final List<String> mapelList = _selectedMapel.toList();
-          final List<String> kelasList = _selectedKelasAmpu.toList();
+          final List<String> mapelList = _selectedMapel.toList()
+            ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+          final List<String> kelasList = _selectedKelasAmpu.toList()
+            ..sort(ClassService.compareClassNames);
           payload['mapel'] = mapelList.first;
           payload['mata_pelajaran'] = mapelList.first;
           payload['mapel_ampu'] = mapelList;
           payload['kelas_ampu'] = kelasList;
           payload['kelasMengajar'] = kelasList;
+          payload['kode_guru'] = _selectedKodeGuru;
         }
 
         await FirebaseFirestore.instance
@@ -1232,8 +1625,20 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
             .doc(uid)
             .set(payload);
 
+        int linkedScheduleCount = 0;
+        if (_selectedRole == 'guru' && _selectedKodeGuru.isNotEmpty) {
+          linkedScheduleCount =
+              await ScheduleImportService.syncTeacherToSchedules(
+            guruUid: uid,
+            guruNama: nama,
+            kodeGuru: _selectedKodeGuru,
+          );
+        }
+
         await FirebaseFirestore.instance.collection('audit_logs').add({
-          'action': 'Menambahkan pengguna baru ($nama)',
+          'action': linkedScheduleCount > 0
+              ? 'Menambahkan guru $nama (inisial $_selectedKodeGuru, tertaut ke $linkedScheduleCount jadwal)'
+              : 'Menambahkan pengguna baru ($nama)',
           'actor_name': actorName,
           'category': 'Kelola Data',
           'badge': 'Pengguna',
@@ -1242,15 +1647,22 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
 
         if (!mounted) return;
         final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-        Navigator.of(context).pop();
+        Navigator.of(context).pop(true);
         messenger.showSnackBar(
-          const SnackBar(
+          SnackBar(
             behavior: SnackBarBehavior.floating,
-            content: Text('Akun berhasil dibuat!'),
+            content: Text(
+              linkedScheduleCount > 0
+                  ? 'Akun guru tersimpan dan ditautkan ke $linkedScheduleCount sesi jadwal $_selectedKodeGuru'
+                  : 'Akun berhasil dibuat',
+            ),
             backgroundColor: AppColors.success,
           ),
         );
       } else {
+        final bool changedFromGuruToOther =
+            _initialRole == 'guru' && _selectedRole != 'guru';
+
         final Map<String, dynamic> updatePayload = <String, dynamic>{
           'nama_lengkap': nama,
           'nisn_nip': idValue,
@@ -1259,8 +1671,13 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
           'jurusan': FieldValue.delete(),
         };
 
+        if (changedFromGuruToOther) {
+          updatePayload['kode_guru'] = '';
+        }
+
         if (_selectedRole == 'siswa') {
-          updatePayload['kelas'] = _selectedKelas ?? 'Kelas X-A';
+          updatePayload['kelas'] =
+              _selectedKelas ?? ClassService.standardClassNames.first;
           updatePayload['tahun_ajaran'] = _selectedTahunAjaran;
           updatePayload['semester'] = _selectedSemester;
           updatePayload['status_akun'] = _selectedAccountStatus;
@@ -1276,19 +1693,43 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
             );
           }
         } else if (_selectedRole == 'guru') {
-          final List<String> mapelList = _selectedMapel.toList();
-          final List<String> kelasList = _selectedKelasAmpu.toList();
+          final List<String> mapelList = _selectedMapel.toList()
+            ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+          final List<String> kelasList = _selectedKelasAmpu.toList()
+            ..sort(ClassService.compareClassNames);
           updatePayload['mapel'] = mapelList.first;
           updatePayload['mata_pelajaran'] = mapelList.first;
           updatePayload['mapel_ampu'] = mapelList;
           updatePayload['kelas_ampu'] = kelasList;
           updatePayload['kelasMengajar'] = kelasList;
+          updatePayload['kode_guru'] = _selectedKodeGuru;
         }
 
         await FirebaseFirestore.instance
             .collection('users')
             .doc(widget.docId!)
             .set(updatePayload, SetOptions(merge: true));
+
+        int linkedScheduleCount = 0;
+        int unlinkedScheduleCount = 0;
+        final String effectiveNewCode =
+            _selectedRole == 'guru' ? _selectedKodeGuru : '';
+
+        if (changedFromGuruToOther) {
+          // Safe Unlink wajib saat peran diubah dari guru ke siswa/admin
+          unlinkedScheduleCount =
+              await ScheduleImportService.unlinkTeacherFromSchedules(
+            widget.docId!,
+          );
+        } else if (_selectedRole == 'guru') {
+          linkedScheduleCount =
+              await ScheduleImportService.syncTeacherToSchedules(
+            guruUid: widget.docId!,
+            guruNama: nama,
+            kodeGuru: effectiveNewCode,
+            previousKodeGuru: _initialKodeGuru,
+          );
+        }
 
         try {
           if (isDeactivatingStudent) {
@@ -1302,7 +1743,9 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
             });
           } else {
             await FirebaseFirestore.instance.collection('audit_logs').add({
-              'action': 'Memperbarui data $_selectedRole ($nama)',
+              'action': linkedScheduleCount > 0
+                  ? 'Memperbarui guru $nama (inisial $effectiveNewCode, tertaut ke $linkedScheduleCount jadwal)'
+                  : 'Memperbarui data $_selectedRole ($nama)',
               'actor_name': actorName,
               'category': 'Kelola Data',
               'badge': 'Data',
@@ -1313,19 +1756,41 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
 
         if (!mounted) return;
         final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-        Navigator.of(context).pop();
+        Navigator.of(context).pop(true);
+        final String successMsg;
+        if (isDeactivatingStudent) {
+          successMsg =
+              'Status $nama diubah menjadi $_selectedAccountStatus dan perangkat dilepas.';
+        } else if (changedFromGuruToOther && unlinkedScheduleCount > 0) {
+          successMsg =
+              'Peran diperbarui dan tautan $unlinkedScheduleCount jadwal telah dilepas.';
+        } else if (_selectedRole == 'guru' &&
+            effectiveNewCode.isNotEmpty &&
+            linkedScheduleCount > 0) {
+          successMsg =
+              'Akun guru tersimpan dan ditautkan ke $linkedScheduleCount sesi jadwal $effectiveNewCode';
+        } else if (_initialKodeGuru.isNotEmpty && effectiveNewCode.isEmpty) {
+          successMsg =
+              'Akun guru tersimpan dan tautan jadwal $_initialKodeGuru telah dilepas.';
+        } else {
+          successMsg = 'Data pengguna berhasil diperbarui';
+        }
         messenger.showSnackBar(
           SnackBar(
             behavior: SnackBarBehavior.floating,
-            content: Text(
-              isDeactivatingStudent
-                  ? 'Status $nama diubah menjadi $_selectedAccountStatus & seluruh perangkat dilepas.'
-                  : 'Data pengguna berhasil diperbarui!',
-            ),
+            content: Text(successMsg),
             backgroundColor: AppColors.success,
           ),
         );
       }
+    } on StateError catch (e) {
+      if (!mounted) return;
+      final String msg = e.message.toString();
+      setState(() {
+        _isLoading = false;
+        _kodeGuruConflictError = msg;
+        _generalErrorBanner = msg;
+      });
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
       String? emailErr;
@@ -1385,7 +1850,7 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
             ? 'ID Admin'
             : 'NISN';
     final String idHint = _selectedRole == 'guru'
-        ? 'Masukkan NIP (opsional)'
+        ? 'Masukkan NIP (8–18 digit)'
         : isAdminRole
             ? (_isLoadingAdminId
                 ? 'Menyiapkan ID Admin otomatis...'
@@ -1405,43 +1870,47 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
     final TextInputType idKeyboardType =
         isAdminRole ? TextInputType.text : TextInputType.number;
 
-    return AlertDialog(
-      backgroundColor: Colors.white,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-      ),
-      title: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(
-              color: const Color(0xFFEAF2FF),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              _isEdit ? Icons.edit_rounded : Icons.person_add_alt_1_rounded,
-              color: _navyDark,
-              size: 19,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              _isEdit ? 'Ubah Data Pengguna' : 'Buat Akun Pengguna Baru',
+    return Scaffold(
+      backgroundColor: _softBg,
+      appBar: AppBar(
+        backgroundColor: _navyDark,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        leading: IconButton(
+          tooltip: 'Kembali',
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
+        ),
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _isEdit ? 'Edit Pengguna' : 'Tambah Pengguna',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: _navyDark,
+              style: AppTypography.headingStyle(
+                color: Colors.white,
+                fontSize: 16.5,
+                fontWeight: FontWeight.w700,
               ),
             ),
-          ),
-        ],
+            Text(
+              'SMA Negeri 2 Tondano',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.bodyStyle(
+                color: Colors.white70,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                height: 1.25,
+              ),
+            ),
+          ],
+        ),
       ),
-      content: SizedBox(
-        width: double.maxFinite,
+      body: ResponsiveContainer(
+        maxWidth: 760,
         child: StreamBuilder<List<SchoolClass>>(
           stream: ClassService.streamClasses(),
           builder: (context, classesSnapshot) {
@@ -1450,21 +1919,69 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
                 .toList();
             final List<String> studentClassOptions =
                 List<String>.from(liveClasses);
-            if (_selectedKelas != null &&
-                _selectedKelas!.trim().isNotEmpty &&
-                !studentClassOptions.contains(_selectedKelas)) {
-              studentClassOptions.insert(0, _selectedKelas!);
+
+            // Pengaman fallback otomatis ke rombel valid pertama (`Kelas X-A`) bila state lama tidak ada di Firestore
+            String? effectiveSelectedKelas;
+            if (studentClassOptions.isNotEmpty) {
+              if (_selectedKelas != null &&
+                  studentClassOptions.contains(_selectedKelas)) {
+                effectiveSelectedKelas = _selectedKelas;
+              } else if (_selectedKelas != null &&
+                  _selectedKelas!.trim().isNotEmpty) {
+                final String? normalized =
+                    ClassService.normalizeToStandardClassName(_selectedKelas!);
+                if (normalized != null &&
+                    studentClassOptions.contains(normalized)) {
+                  effectiveSelectedKelas = normalized;
+                } else {
+                  effectiveSelectedKelas = studentClassOptions.first;
+                }
+                if (effectiveSelectedKelas != _selectedKelas) {
+                  final String fallbackValue = effectiveSelectedKelas;
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (!mounted) return;
+                    if (_selectedKelas != fallbackValue) {
+                      setState(() => _selectedKelas = fallbackValue);
+                    }
+                  });
+                }
+              }
+            }
+
+            final List<String> teacherClassOptions =
+                List<String>.from(liveClasses);
+            for (final String k in _selectedKelasAmpu) {
+              final String? normalized =
+                  ClassService.normalizeToStandardClassName(k);
+              final String resolved =
+                  (normalized != null && teacherClassOptions.contains(normalized))
+                      ? normalized
+                      : k;
+              if (!teacherClassOptions.contains(resolved)) {
+                teacherClassOptions.add(resolved);
+              }
             }
 
             return SingleChildScrollView(
-              padding: const EdgeInsets.only(top: 12),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
               child: Form(
                 key: _formKey,
                 autovalidateMode: AutovalidateMode.onUserInteraction,
                 child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                 if (_generalErrorBanner != null) ...[
                   Container(
                     width: double.infinity,
@@ -1713,53 +2230,34 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
                       ),
                     )
                   else
-                    DropdownButtonFormField<String>(
-                      key: ValueKey<String>(
-                        'siswa_kelas_${studentClassOptions.length}_${_selectedKelas ?? ''}',
-                      ),
-                      initialValue: (_selectedKelas != null &&
-                              studentClassOptions.contains(_selectedKelas))
-                          ? _selectedKelas
+                    GroupedClassSelectorField(
+                      classes: studentClassOptions,
+                      selectedClass: (effectiveSelectedKelas != null &&
+                              studentClassOptions
+                                  .contains(effectiveSelectedKelas))
+                          ? effectiveSelectedKelas
                           : null,
-                      isExpanded: true,
-                      hint: const Text(
-                        'Pilih kelas siswa',
-                        style:
-                            TextStyle(fontSize: 14, color: Color(0xFF94A3B8)),
+                      labelText: 'Kelas',
+                      hintText: 'Pilih kelas siswa',
+                      enabled: !_isLoading,
+                      fillColor: _softBg,
+                      borderRadius: 14,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 13,
                       ),
-                      decoration: _buildInputDecoration(
-                        label: 'Kelas',
-                        prefixIcon: const Icon(
-                          Icons.class_outlined,
-                          size: 18,
-                          color: _navyDark,
-                        ),
-                      ),
-                      items: studentClassOptions
-                          .map(
-                            (kelas) => DropdownMenuItem<String>(
-                              value: kelas,
-                              child: Text(
-                                kelas,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
                           return 'Pilih kelas siswa terlebih dahulu';
                         }
                         return null;
                       },
-                      onChanged: _isLoading
-                          ? null
-                          : (value) {
-                              setState(() {
-                                _selectedKelas = value;
-                                _generalErrorBanner = null;
-                              });
-                            },
+                      onChanged: (value) {
+                        setState(() {
+                          _selectedKelas = value;
+                          _generalErrorBanner = null;
+                        });
+                      },
                     ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
@@ -1917,37 +2415,32 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
                   ],
                 ]
 
-                // 6. KOLOM KHUSUS ROLE GURU (Kotak Pemilih Ringkas -> Multi-Select Modal)
+                // 6. KOLOM KHUSUS ROLE GURU (Inisial Jadwal + Field Ringkas Mapel & Kelas)
                 else if (_selectedRole == 'guru') ...[
-                  _buildCompactMultiSelectBox(
+                  _buildTeacherCodeField(),
+                  const SizedBox(height: 12),
+                  _buildCompactMultiSelectField(
                     label: 'Mata Pelajaran',
-                    placeholder: 'Pilih mata pelajaran...',
-                    prefixIcon: Icons.menu_book_outlined,
-                    selectedValues: _selectedMapel,
+                    icon: Icons.menu_book_outlined,
+                    placeholder: 'Pilih mata pelajaran',
+                    selectedItems: _selectedMapel.toList()
+                      ..sort(
+                        (a, b) => a.toLowerCase().compareTo(b.toLowerCase()),
+                      ),
                     emptyErrorMessage: 'Pilih minimal 1 mata pelajaran',
                     showEmptyError:
                         _hasAttemptedSubmit || _hasInteractedMapel,
-                    onTap: () => _openMultiSelectSheet(
-                      title: 'Pilih Mata Pelajaran',
-                      options: _availableSubjects,
-                      currentSelected: _selectedMapel,
-                      allowAddCustomSubject: true,
-                      onApply: (chosen) {
-                        _hasInteractedMapel = true;
-                        _selectedMapel
-                          ..clear()
-                          ..addAll(chosen);
-                      },
-                    ),
-                    onRemoveItem: (item) {
+                    onOpenPicker: _openMultiSubjectPicker,
+                    onRemoveItem: (String item) {
                       setState(() {
                         _hasInteractedMapel = true;
                         _selectedMapel.remove(item);
+                        _generalErrorBanner = null;
                       });
                     },
                   ),
                   const SizedBox(height: 12),
-                  if (liveClasses.isEmpty && _selectedKelasAmpu.isEmpty)
+                  if (teacherClassOptions.isEmpty)
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(12),
@@ -1980,39 +2473,22 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
                       ),
                     )
                   else
-                    _buildCompactMultiSelectBox(
+                    _buildCompactMultiSelectField(
                       label: 'Kelas Mengajar',
-                      placeholder: 'Pilih kelas mengajar...',
-                      prefixIcon: Icons.class_outlined,
-                      selectedValues: _selectedKelasAmpu,
+                      icon: Icons.class_outlined,
+                      placeholder: 'Pilih kelas mengajar',
+                      selectedItems: _selectedKelasAmpu.toList()
+                        ..sort(ClassService.compareClassNames),
                       emptyErrorMessage: 'Pilih minimal 1 kelas mengajar',
                       showEmptyError:
                           _hasAttemptedSubmit || _hasInteractedKelasAmpu,
-                      onTap: () {
-                        final List<String> teacherClassOptions =
-                            List<String>.from(liveClasses);
-                        for (final String k in _selectedKelasAmpu) {
-                          if (!teacherClassOptions.contains(k)) {
-                            teacherClassOptions.add(k);
-                          }
-                        }
-                        _openMultiSelectSheet(
-                          title: 'Pilih Kelas Mengajar',
-                          options: teacherClassOptions,
-                          currentSelected: _selectedKelasAmpu,
-                          allowAddCustomSubject: false,
-                          onApply: (chosen) {
-                            _hasInteractedKelasAmpu = true;
-                            _selectedKelasAmpu
-                              ..clear()
-                              ..addAll(chosen);
-                          },
-                        );
-                      },
-                      onRemoveItem: (item) {
+                      onOpenPicker: () =>
+                          _openMultiClassPicker(teacherClassOptions),
+                      onRemoveItem: (String item) {
                         setState(() {
                           _hasInteractedKelasAmpu = true;
                           _selectedKelasAmpu.remove(item);
+                          _generalErrorBanner = null;
                         });
                       },
                     ),
@@ -2055,7 +2531,7 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
                               );
                               if (!mounted) return;
                               if (deleted) {
-                                navigator.pop();
+                                navigator.pop(true);
                               } else {
                                 setState(() => _isLoading = false);
                               }
@@ -2074,409 +2550,64 @@ class _AdminUserFormDialogState extends State<_AdminUserFormDialog> {
                     ),
                   ),
                 ],
-              ],
-            ),
-          ),
-        );
-          },
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
-          child: const Text('Batal'),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: _navyDark,
-            foregroundColor: Colors.white,
-            minimumSize: const Size(120, 42),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-          onPressed: _isLoading ? null : _handleSubmit,
-          child: _isLoading
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    color: Colors.white,
-                    strokeWidth: 2,
-                  ),
-                )
-              : Text(
-                  _isEdit ? 'Simpan' : 'Simpan Akun',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-        ),
-      ],
-    );
-  }
-}
-
-class _MultiSelectSheetResult {
-  final Set<String> selectedValues;
-  final List<String> updatedOptions;
-
-  const _MultiSelectSheetResult({
-    required this.selectedValues,
-    required this.updatedOptions,
-  });
-}
-
-class _MultiSelectModalSheet extends StatefulWidget {
-  final String title;
-  final List<String> initialOptions;
-  final Set<String> initialSelected;
-  final bool allowAddCustomSubject;
-
-  const _MultiSelectModalSheet({
-    required this.title,
-    required this.initialOptions,
-    required this.initialSelected,
-    required this.allowAddCustomSubject,
-  });
-
-  @override
-  State<_MultiSelectModalSheet> createState() => _MultiSelectModalSheetState();
-}
-
-class _MultiSelectModalSheetState extends State<_MultiSelectModalSheet> {
-  static const Color _navyDark = Color(0xFF0B2454);
-  static const Color _brightBlue = Color(0xFF1769D2);
-
-  late final List<String> _options;
-  late final Set<String> _selected;
-
-  @override
-  void initState() {
-    super.initState();
-    _options = List<String>.from(widget.initialOptions);
-    _selected = Set<String>.from(widget.initialSelected);
-  }
-
-  Future<void> _addCustomSubject() async {
-    final String? added = await showDialog<String>(
-      context: context,
-      builder: (_) => const _AddCustomSubjectDialog(),
-    );
-    if (added == null || added.trim().isEmpty || !mounted) return;
-    final String clean = added.trim();
-    setState(() {
-      final int existingIdx = _options.indexWhere(
-        (item) => item.toLowerCase() == clean.toLowerCase(),
-      );
-      if (existingIdx != -1) {
-        _selected.add(_options[existingIdx]);
-      } else {
-        _options.add(clean);
-        _selected.add(clean);
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final double maxSheetHeight = MediaQuery.of(context).size.height * 0.72;
-
-    return SafeArea(
-      top: false,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: maxSheetHeight),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: const Color(0xFFCBD5E1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 10, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: _navyDark,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${_selected.length} pilihan dicentang',
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: Color(0xFF64748B),
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
                       ],
                     ),
                   ),
-                  if (widget.allowAddCustomSubject)
-                    TextButton.icon(
-                      style: TextButton.styleFrom(
-                        foregroundColor: _brightBlue,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        minimumSize: const Size(0, 34),
-                      ),
-                      onPressed: _addCustomSubject,
-                      icon: const Icon(Icons.add_circle_outline, size: 16),
-                      label: const Text(
-                        'Tambah Mapel',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  IconButton(
-                    tooltip: 'Tutup',
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      color: Color(0xFF64748B),
-                    ),
-                  ),
                 ],
               ),
             ),
-            const Divider(height: 1, color: Color(0xFFE2E8F0)),
-            Flexible(
-              child: ListView.separated(
-                shrinkWrap: true,
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                itemCount: _options.length,
-                separatorBuilder: (_, __) => const Divider(
-                  height: 1,
-                  indent: 16,
-                  endIndent: 16,
-                  color: Color(0xFFF1F5F9),
-                ),
-                itemBuilder: (context, index) {
-                  final String option = _options[index];
-                  final bool isChecked = _selected.contains(option);
-                  return CheckboxListTile(
-                    value: isChecked,
-                    activeColor: _navyDark,
-                    checkColor: Colors.white,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    dense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 0,
-                    ),
-                    title: Text(
-                      option,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight:
-                            isChecked ? FontWeight.bold : FontWeight.w500,
-                        color: isChecked ? _navyDark : const Color(0xFF334155),
-                      ),
-                    ),
-                    onChanged: (checked) {
-                      setState(() {
-                        if (checked == true) {
-                          _selected.add(option);
-                        } else {
-                          _selected.remove(option);
-                        }
-                      });
-                    },
-                  );
-                },
-              ),
-            ),
-            const Divider(height: 1, color: Color(0xFFE2E8F0)),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: _navyDark,
-                        side: const BorderSide(color: Color(0xFFCBD5E1)),
-                        minimumSize: const Size(0, 44),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Text(
-                        'Batal',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
+          );
+          },
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+          ),
+          child: ResponsiveContainer(
+            maxWidth: 760,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _navyDark,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _navyDark,
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size(0, 44),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      onPressed: () {
-                        Navigator.of(context).pop(
-                          _MultiSelectSheetResult(
-                            selectedValues: _selected,
-                            updatedOptions: _options,
+                  onPressed: _isLoading ? null : _handleSubmit,
+                  icon: _isLoading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2,
                           ),
-                        );
-                      },
-                      child: const Text(
-                        'Terapkan Pilihan',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
+                        )
+                      : const Icon(Icons.save_outlined, size: 19),
+                  label: Text(
+                    _isEdit ? 'Simpan Perubahan' : 'Simpan Pengguna',
+                    style: AppTypography.headingStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
                     ),
                   ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AddCustomSubjectDialog extends StatefulWidget {
-  const _AddCustomSubjectDialog();
-
-  @override
-  State<_AddCustomSubjectDialog> createState() =>
-      _AddCustomSubjectDialogState();
-}
-
-class _AddCustomSubjectDialogState extends State<_AddCustomSubjectDialog> {
-  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
-  final TextEditingController _mapelCtrl = TextEditingController();
-
-  @override
-  void dispose() {
-    _mapelCtrl.dispose();
-    super.dispose();
-  }
-
-  void _confirm() {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
-    Navigator.of(context).pop(_mapelCtrl.text.trim());
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-      ),
-      title: const Text(
-        'Tambah Mata Pelajaran',
-        style: TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.bold,
-          color: Color(0xFF0B2454),
-        ),
-      ),
-      content: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          autovalidateMode: AutovalidateMode.onUserInteraction,
-          child: TextFormField(
-            controller: _mapelCtrl,
-            autofocus: true,
-            textCapitalization: TextCapitalization.words,
-            decoration: InputDecoration(
-              labelText: 'Nama Mata Pelajaran',
-              hintText: 'Masukkan nama mata pelajaran',
-              hintStyle:
-                  const TextStyle(fontSize: 14, color: Color(0xFF94A3B8)),
-              labelStyle: const TextStyle(
-                fontSize: 13.5,
-                color: Color(0xFF475569),
-                fontWeight: FontWeight.w600,
-              ),
-              floatingLabelStyle: const TextStyle(
-                fontSize: 13.5,
-                color: Color(0xFF0B2454),
-                fontWeight: FontWeight.bold,
-              ),
-              filled: true,
-              fillColor: const Color(0xFFF3F6FC),
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 13,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(
-                  color: Color(0xFF0B2454),
-                  width: 1.6,
                 ),
               ),
             ),
-            validator: (value) {
-              final String text = (value ?? '').trim();
-              if (text.length < 2) {
-                return 'Nama mata pelajaran minimal 2 karakter';
-              }
-              return null;
-            },
-            onFieldSubmitted: (_) => _confirm(),
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Batal'),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF0B2454),
-            foregroundColor: Colors.white,
-            minimumSize: const Size(96, 40),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-          onPressed: _confirm,
-          child: const Text('Tambah'),
-        ),
-      ],
     );
   }
 }

@@ -6,13 +6,14 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'core/theme/app_colors.dart';
+import 'core/theme/app_typography.dart';
 import 'firebase_options.dart';
-import 'screens/login_screen.dart';
-import 'screens/dashboard_screen.dart';
-import 'screens/teacher_dashboard_screen.dart';
+import 'screens/shared/login_screen.dart';
+import 'screens/student/dashboard_screen.dart';
+import 'screens/teacher/teacher_dashboard_screen.dart';
 import 'screens/admin/admin_dashboard_screen.dart';
 import 'services/notification_service.dart';
-import 'services/data_migration_service.dart';
+import 'services/database/data_migration_service.dart';
 import 'services/device_binding_service.dart';
 import 'widgets/responsive_container.dart';
 
@@ -43,7 +44,11 @@ void main() async {
   } catch (_) {
     // Mencegah error [core/duplicate-app] jika sudah diinisialisasi oleh native Android
   }
-  await NotificationService.initialize();
+  if (!kIsWeb) {
+    try {
+      await NotificationService.initialize();
+    } catch (_) {}
+  }
   runApp(const VeloraApp());
 }
 
@@ -64,26 +69,7 @@ class VeloraApp extends StatelessWidget {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      theme: ThemeData(
-        useMaterial3: true,
-        scaffoldBackgroundColor: AppColors.background,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: AppColors.primary,
-          primary: AppColors.primary,
-          secondary: AppColors.secondary,
-        ),
-        fontFamily: 'Poppins',
-        elevatedButtonTheme: ElevatedButtonThemeData(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primary,
-            foregroundColor: Colors.white,
-            minimumSize: const Size(0, AppColors.buttonHeight),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppColors.borderRadius),
-            ),
-          ),
-        ),
-      ),
+      theme: AppTypography.buildTheme(),
       home: const AuthGate(),
     );
   }
@@ -127,7 +113,7 @@ class AuthGate extends StatelessWidget {
           return const LoginScreen(key: ValueKey<String>('login_screen'));
         }
 
-        return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+       return StreamBuilder<DocumentSnapshot>(
           stream: FirebaseFirestore.instance
               .collection('users')
               .doc(currentUser.uid)
@@ -140,9 +126,8 @@ class AuthGate extends StatelessWidget {
                 ),
               );
             }
-
             // Jika dokumen pengguna sudah dihapus dari Firestore, langsung keluarkan akun
-            if (!userSnapshot.hasError &&
+if (!userSnapshot.hasError &&
                 (!userSnapshot.hasData || !userSnapshot.data!.exists)) {
               return _RevokedAccountSignOutGate(
                 key: ValueKey<String>('revoked_${currentUser.uid}'),
@@ -154,7 +139,8 @@ class AuthGate extends StatelessWidget {
             String role = _detectFallbackRole(currentUser.email ?? '');
 
             if (userSnapshot.hasData && userSnapshot.data!.exists) {
-              final Map<String, dynamic>? rawData = userSnapshot.data!.data();
+              final Map<String, dynamic>? rawData =
+                  userSnapshot.data!.data() as Map<String, dynamic>?;
               if (rawData != null) {
                 final String accountStatus =
                     (rawData['status_akun'] ?? rawData['status'] ?? 'Aktif')
@@ -180,8 +166,17 @@ class AuthGate extends StatelessWidget {
               }
             }
 
+            // Blokir & keluarkan otomatis sesi role `siswa` di browser (Web)
+            if (kIsWeb && role == 'siswa') {
+              return _RevokedAccountSignOutGate(
+                key: ValueKey<String>('web_siswa_blocked_${currentUser.uid}'),
+                message:
+                    'Akun Siswa tidak dapat diakses melalui browser. Silakan masuk menggunakan aplikasi mobile VELORA di ponsel Anda.',
+              );
+            }
+
             // Jalankan penyelarasan data Kurikulum Merdeka, jadwal Senin–Jumat, & pembersihan akun uji coba
-            DataMigrationService.runOnceIfNeeded();
+            DataMigrationService.runOnceIfNeeded().catchError((_) {});
 
             if (role == 'admin' || role == 'operator') {
               return AdminDashboardScreen(

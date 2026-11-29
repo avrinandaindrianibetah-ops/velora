@@ -4,15 +4,17 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:csv/csv.dart';
 import 'package:share_plus/share_plus.dart';
-import '../services/data_migration_service.dart';
-import '../services/notification_service.dart';
-import '../services/platform_io_helper.dart';
-import '../services/security_settings_service.dart';
-import '../widgets/profile_shared_widgets.dart';
-import '../widgets/responsive_container.dart';
-import '../widgets/student_attendance_history_widgets.dart';
-import 'settings_menu_screen.dart';
-import 'teacher/teacher_schedules_screen.dart';
+import '../../core/theme/app_typography.dart';
+import '../../core/utils/platform_io_helper.dart';
+import '../../core/utils/schedule_format_helper.dart';
+import '../../services/database/data_migration_service.dart';
+import '../../services/notification_service.dart';
+import '../../services/database/security_settings_service.dart';
+import '../../widgets/profile_shared_widgets.dart';
+import '../../widgets/responsive_container.dart';
+import '../student/widgets/student_attendance_history_widgets.dart';
+import '../shared/settings_menu_screen.dart';
+import 'teacher_schedules_screen.dart';
 
 class TeacherDashboardScreen extends StatefulWidget {
   const TeacherDashboardScreen({super.key});
@@ -294,12 +296,17 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     for (final doc in scheduleDocs) {
       final Map<String, dynamic> data = doc.data();
       final String docGuruId =
-          (data['guruId'] ?? data['guru_id'] ?? '').toString().trim();
-      final String docGuruName =
-          (data['guruName'] ?? data['nama_guru'] ?? data['guru'] ?? '')
+          (data['guruId'] ?? data['guru_id'] ?? data['guru_uid'] ?? '')
               .toString()
-              .trim()
-              .toLowerCase();
+              .trim();
+      final String docGuruName = (data['guruName'] ??
+              data['nama_guru'] ??
+              data['guru'] ??
+              data['guru_nama'] ??
+              '')
+          .toString()
+          .trim()
+          .toLowerCase();
 
       final String rawHari = (data['hari'] ?? '').toString().trim();
       if (DataMigrationService.isWeekendDay(rawHari)) continue;
@@ -543,6 +550,21 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
         );
         if (lClass != targetNormClass) continue;
 
+        final bool isFullDayLeave = lData['pengajuan_harian'] != false;
+        if (!isFullDayLeave) {
+          final String leaveMapel = (lData['mataPelajaran'] ??
+                  lData['mata_pelajaran'] ??
+                  lData['mapel'] ??
+                  '')
+              .toString()
+              .trim()
+              .toLowerCase();
+          if (leaveMapel.isNotEmpty &&
+              leaveMapel != teacherMapel.trim().toLowerCase()) {
+            continue;
+          }
+        }
+
         final String studentUid =
             (lData['userId'] ?? lData['siswa_id'] ?? '').toString().trim();
         if (studentUid.isEmpty) continue;
@@ -683,6 +705,21 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           (lData['kelas'] ?? lData['kelasNormalized'] ?? '').toString(),
         );
         if (lClass != targetNormClass) continue;
+
+        final bool isFullDayLeave = lData['pengajuan_harian'] != false;
+        if (!isFullDayLeave) {
+          final String leaveMapel = (lData['mataPelajaran'] ??
+                  lData['mata_pelajaran'] ??
+                  lData['mapel'] ??
+                  '')
+              .toString()
+              .trim()
+              .toLowerCase();
+          if (leaveMapel.isNotEmpty &&
+              leaveMapel != teacherMapel.trim().toLowerCase()) {
+            continue;
+          }
+        }
         final String lUid =
             (lData['userId'] ?? lData['siswa_id'] ?? '').toString().trim();
         final String lNisn =
@@ -1101,200 +1138,41 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     String activeClass,
   ) async {
     final String nama = (item['nama'] ?? 'Siswa').toString();
+    final String nisn = (item['nisn'] ?? '-').toString();
     final String kelas = (item['kelas'] ?? activeClass).toString();
-    String selectedStatus = _normalizeStatusDisplay(
+    String initialStatus = _normalizeStatusDisplay(
       (item['status'] ?? 'Hadir').toString(),
     );
-    if (selectedStatus != 'Hadir' &&
-        selectedStatus != 'Izin' &&
-        selectedStatus != 'Sakit' &&
-        selectedStatus != 'Alpa') {
-      selectedStatus = 'Hadir';
+    if (initialStatus != 'Hadir' &&
+        initialStatus != 'Izin' &&
+        initialStatus != 'Sakit' &&
+        initialStatus != 'Alpa') {
+      initialStatus = 'Hadir';
     }
 
-    final TextEditingController noteController = TextEditingController(
-      text: (item['catatan'] ?? '').toString(),
-    );
-
-    final bool? isSaved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+    final ({String status, String note})? result =
+        await Navigator.of(context, rootNavigator: true)
+            .push<({String status, String note})>(
+      MaterialPageRoute<({String status, String note})>(
+        builder: (_) => _ManualAttendanceOverridePage(
+          studentName: nama,
+          studentNisn: nisn,
+          studentClass: kelas,
+          teacherMapel: teacherMapel,
+          initialStatus: initialStatus,
+          initialNote: (item['catatan'] ?? '').toString(),
+        ),
       ),
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            final double bottomInset =
-                MediaQuery.of(context).viewInsets.bottom;
-            return Padding(
-              padding: EdgeInsets.fromLTRB(20, 20, 20, bottomInset + 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Koreksi / Ubah Presensi Siswa',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: navyDark,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.of(sheetContext).pop(false),
-                        icon: const Icon(Icons.close, color: Colors.grey),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    '$nama • $kelas ($teacherMapel)',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: brightBlue,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Pilih Status Kehadiran:',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF475569),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: ['Hadir', 'Izin', 'Sakit', 'Alpa'].map((status) {
-                      final bool isSelected = selectedStatus == status;
-                      Color chipColor = greenSuccess;
-                      if (status == 'Izin') {
-                        chipColor = brightBlue;
-                      } else if (status == 'Sakit') {
-                        chipColor = orangeWarning;
-                      } else if (status == 'Alpa') {
-                        chipColor = redDanger;
-                      }
-
-                      return ChoiceChip(
-                        label: Text(
-                          status,
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: isSelected ? Colors.white : navyDark,
-                          ),
-                        ),
-                        selected: isSelected,
-                        selectedColor: chipColor,
-                        backgroundColor: bgSoft,
-                        onSelected: (_) {
-                          setModalState(() {
-                            selectedStatus = status;
-                          });
-                        },
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: noteController,
-                    maxLines: 3,
-                    minLines: 2,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      labelText: 'Catatan Guru / Keterangan Surat Izin',
-                      hintText: 'Tambahkan catatan kehadiran (opsional)...',
-                      alignLabelWithHint: true,
-                      hintStyle: const TextStyle(
-                        fontSize: 14,
-                        color: Color(0xFF94A3B8),
-                      ),
-                      labelStyle: const TextStyle(
-                        fontSize: 13.5,
-                        color: Color(0xFF475569),
-                        fontWeight: FontWeight.w600,
-                      ),
-                      floatingLabelStyle: const TextStyle(
-                        fontSize: 13.5,
-                        color: navyDark,
-                        fontWeight: FontWeight.bold,
-                      ),
-                      filled: true,
-                      fillColor: bgSoft,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 14,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: const BorderSide(
-                          color: navyDark,
-                          width: 1.6,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: navyDark,
-                        minimumSize: const Size(0, 48),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      onPressed: () => Navigator.of(sheetContext).pop(true),
-                      icon:
-                          const Icon(Icons.save_outlined, color: Colors.white),
-                      label: const Text(
-                        'SIMPAN PERUBAHAN',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
     );
 
-    final String catatanText = noteController.text.trim();
-    noteController.dispose();
-
-    if (isSaved != true) return;
+    if (result == null) return;
 
     await _updateStudentStatusQuickly(
       item: item,
-      newStatus: selectedStatus,
+      newStatus: result.status,
       teacherMapel: teacherMapel,
       activeClass: activeClass,
-      customNote: catatanText,
+      customNote: result.note,
     );
   }
 
@@ -1541,13 +1419,20 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
             final List<String> scheduleDerivedSubjects = <String>[];
             for (final doc in allScheduleDocs) {
               final Map<String, dynamic> sData = doc.data();
-              final String docGuruId =
-                  (sData['guruId'] ?? sData['guru_id'] ?? '').toString().trim();
-              final String docGuruName =
-                  (sData['guruName'] ?? sData['nama_guru'] ?? sData['guru'] ?? '')
-                      .toString()
-                      .trim()
-                      .toLowerCase();
+              final String docGuruId = (sData['guruId'] ??
+                      sData['guru_id'] ??
+                      sData['guru_uid'] ??
+                      '')
+                  .toString()
+                  .trim();
+              final String docGuruName = (sData['guruName'] ??
+                      sData['nama_guru'] ??
+                      sData['guru'] ??
+                      sData['guru_nama'] ??
+                      '')
+                  .toString()
+                  .trim()
+                  .toLowerCase();
               final bool owned =
                   (teacherUid.isNotEmpty && docGuruId == teacherUid) ||
                       (lowerTeacherName.isNotEmpty &&
@@ -2569,6 +2454,20 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
             activeClass)
         .toString()
         .trim();
+    final String todayKategoriRaw = (todayClassSchedule?['kategori_jadwal'] ??
+            todayClassSchedule?['kategoriJadwal'] ??
+            '')
+        .toString()
+        .trim();
+    final String todayCategoryLabel = ScheduleFormatHelper.resolveCategoryLabel(
+      kategoriJadwal: todayKategoriRaw,
+      ruangan: todayRuang,
+    );
+    final bool isTodayMapil = todayCategoryLabel == 'Mapel Pilihan';
+    final String todayCleanRoom = ScheduleFormatHelper.formatCleanRoomName(
+      todayRuang,
+      fallbackKelas: activeClass,
+    );
     final String nextHari = (nextClassSchedule?['hari'] ?? '').toString().trim();
     final String nextRange = nextClassSchedule != null
         ? _formatScheduleRangeText(nextClassSchedule)
@@ -2727,10 +2626,10 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                           '$todayName, ${_formatHHmm(effectiveStartTime)} - ${_formatHHmm(effectiveEndTime)} WITA',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: AppTypography.tabularNumStyle(
                             fontSize: 11.5,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF475569),
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF475569),
                           ),
                         ),
                       ),
@@ -2802,16 +2701,63 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                                 height: 1.25,
                               ),
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '$activeClass • Ruang $todayRuang',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
-                                color: Color(0xFF64748B),
-                              ),
+                            const SizedBox(height: 5),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEAF2FF),
+                                    borderRadius: BorderRadius.circular(7),
+                                  ),
+                                  child: Text(
+                                    activeClass,
+                                    style: const TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: brightBlue,
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isTodayMapil
+                                        ? const Color(0xFFEEF2FF)
+                                        : const Color(0xFFECFDF5),
+                                    borderRadius: BorderRadius.circular(7),
+                                  ),
+                                  child: Text(
+                                    todayCategoryLabel,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: isTodayMapil
+                                          ? const Color(0xFF4338CA)
+                                          : const Color(0xFF0F766E),
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  todayCleanRoom,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -4465,6 +4411,326 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           const SizedBox(height: 12),
           ProfileSharedWidgets.buildCopyrightFooter(),
         ],
+      ),
+    );
+  }
+}
+
+class _ManualAttendanceOverridePage extends StatefulWidget {
+  final String studentName;
+  final String studentNisn;
+  final String studentClass;
+  final String teacherMapel;
+  final String initialStatus;
+  final String initialNote;
+
+  const _ManualAttendanceOverridePage({
+    required this.studentName,
+    required this.studentNisn,
+    required this.studentClass,
+    required this.teacherMapel,
+    required this.initialStatus,
+    required this.initialNote,
+  });
+
+  @override
+  State<_ManualAttendanceOverridePage> createState() =>
+      _ManualAttendanceOverridePageState();
+}
+
+class _ManualAttendanceOverridePageState
+    extends State<_ManualAttendanceOverridePage> {
+  static const Color _navyDark = Color(0xFF0B2454);
+  static const Color _brightBlue = Color(0xFF1769D2);
+  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _greenSuccess = Color(0xFF19B77A);
+  static const Color _orangeWarning = Color(0xFFF59E0B);
+  static const Color _redDanger = Color(0xFFDC2626);
+
+  late String _selectedStatus;
+  late final TextEditingController _noteController;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedStatus = widget.initialStatus;
+    _noteController = TextEditingController(text: widget.initialNote);
+  }
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String initialChar = widget.studentName.trim().isNotEmpty
+        ? widget.studentName.trim()[0].toUpperCase()
+        : 'S';
+
+    return Scaffold(
+      backgroundColor: _bgSoft,
+      appBar: AppBar(
+        backgroundColor: _navyDark,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        leading: IconButton(
+          tooltip: 'Kembali',
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Ubah Status Kehadiran',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            Text(
+              '${widget.studentClass} • ${widget.teacherMapel}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+      body: ResponsiveContainer(
+        maxWidth: 720,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // KARTU IDENTITAS SISWA
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 22,
+                      backgroundColor: const Color(0xFFEAF2FF),
+                      child: Text(
+                        initialChar,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: _navyDark,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.studentName,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.bold,
+                              color: _navyDark,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'NISN: ${widget.studentNisn} • ${widget.studentClass}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // KARTU PILIHAN STATUS & CATATAN GURU
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Pilih Status Kehadiran',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: _navyDark,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children:
+                          const ['Hadir', 'Izin', 'Sakit', 'Alpa'].map((status) {
+                        final bool isSelected = _selectedStatus == status;
+                        Color chipColor = _greenSuccess;
+                        if (status == 'Izin') {
+                          chipColor = _brightBlue;
+                        } else if (status == 'Sakit') {
+                          chipColor = _orangeWarning;
+                        } else if (status == 'Alpa') {
+                          chipColor = _redDanger;
+                        }
+
+                        return ChoiceChip(
+                          label: Text(
+                            status,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: isSelected ? Colors.white : _navyDark,
+                            ),
+                          ),
+                          selected: isSelected,
+                          showCheckmark: false,
+                          selectedColor: chipColor,
+                          backgroundColor: _bgSoft,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(
+                              color: isSelected
+                                  ? chipColor
+                                  : const Color(0xFFCBD5E1),
+                            ),
+                          ),
+                          onSelected: (_) {
+                            setState(() => _selectedStatus = status);
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 18),
+                    TextField(
+                      controller: _noteController,
+                      maxLines: 4,
+                      minLines: 4,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                        labelText: 'Catatan Guru / Keterangan Surat Izin',
+                        hintText: 'Tambahkan catatan kehadiran (opsional)...',
+                        alignLabelWithHint: true,
+                        hintStyle: const TextStyle(
+                          fontSize: 14,
+                          color: Color(0xFF94A3B8),
+                        ),
+                        labelStyle: const TextStyle(
+                          fontSize: 13.5,
+                          color: Color(0xFF475569),
+                          fontWeight: FontWeight.w600,
+                        ),
+                        floatingLabelStyle: const TextStyle(
+                          fontSize: 13.5,
+                          color: _navyDark,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        filled: true,
+                        fillColor: _bgSoft,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide:
+                              const BorderSide(color: Color(0xFFCBD5E1)),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide:
+                              const BorderSide(color: Color(0xFFCBD5E1)),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: const BorderSide(
+                            color: _navyDark,
+                            width: 1.6,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+          ),
+          child: ResponsiveContainer(
+            maxWidth: 720,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _navyDark,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: () {
+                    FocusScope.of(context).unfocus();
+                    Navigator.of(context).pop((
+                      status: _selectedStatus,
+                      note: _noteController.text.trim(),
+                    ));
+                  },
+                  icon: const Icon(Icons.save_outlined, size: 19),
+                  label: const Text(
+                    'Simpan Perubahan',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

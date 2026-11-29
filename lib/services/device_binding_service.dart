@@ -61,6 +61,13 @@ class DeviceBindingService {
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
 
+  /// Penguncian perangkat hanya berlaku ketat untuk role `siswa`.
+  /// Role `admin`, `guru`, dan `operator` dibebaskan multi-perangkat (Mobile & Web).
+  static bool shouldEnforceForRole(String role) {
+    final String normalized = role.trim().toLowerCase();
+    return normalized == 'siswa';
+  }
+
   /// Membersihkan nilai metadata perangkat yang kosong atau bernilai placeholder ('unknown', 'null', dll.).
   static String _sanitizeToken(String? raw) {
     final String trimmed = (raw ?? '').trim();
@@ -382,16 +389,20 @@ class DeviceBindingService {
     } catch (_) {
       final CurrentDeviceInfo? cached = await _readCachedDeviceInfo();
       if (cached != null) return cached;
-      final String prefix = defaultTargetPlatform == TargetPlatform.android
-          ? 'VELORA-ANDROID'
-          : (defaultTargetPlatform == TargetPlatform.iOS
-              ? 'VELORA-IOS'
-              : 'VELORA-DEVICE');
+      final String prefix = kIsWeb
+          ? 'VELORA-WEB'
+          : (defaultTargetPlatform == TargetPlatform.android
+              ? 'VELORA-ANDROID'
+              : (defaultTargetPlatform == TargetPlatform.iOS
+                  ? 'VELORA-IOS'
+                  : 'VELORA-DEVICE'));
       final CurrentDeviceInfo fallback = CurrentDeviceInfo(
         deviceId: '$prefix-${_stableHashHex('FALLBACK|$installId')}',
-        deviceName: defaultTargetPlatform == TargetPlatform.android
-            ? 'Ponsel Android'
-            : 'Perangkat Terdaftar',
+        deviceName: kIsWeb
+            ? 'Peramban Web'
+            : (defaultTargetPlatform == TargetPlatform.android
+                ? 'Ponsel Android'
+                : 'Perangkat Terdaftar'),
       );
       await _saveCachedDeviceInfo(fallback);
       return fallback;

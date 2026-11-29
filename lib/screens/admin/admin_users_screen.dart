@@ -155,9 +155,24 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     final String currentAdminUid =
         FirebaseAuth.instance.currentUser?.uid ?? '';
 
-    return Container(
-      color: const Color(0xFFF3F6FC),
-      child: StreamBuilder<QuerySnapshot>(
+    return Scaffold(
+      backgroundColor: const Color(0xFFF3F6FC),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => AdminUserFormSheet.showAddOptions(context),
+        backgroundColor: const Color(0xFF1D6CE0),
+        foregroundColor: Colors.white,
+        elevation: 3,
+        shape: const StadiumBorder(),
+        icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
+        label: const Text(
+          'Tambah',
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 14,
+          ),
+        ),
+      ),
+      body: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance.collection('users').snapshots(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
@@ -549,7 +564,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                           ),
                         )
                       : ListView.builder(
-                          padding: const EdgeInsets.only(bottom: 16),
+                          padding: const EdgeInsets.only(bottom: 88),
                           itemCount: filteredDocs.length,
                           itemBuilder: (context, index) {
                             final doc = filteredDocs[index];

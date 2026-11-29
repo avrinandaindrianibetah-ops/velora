@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../widgets/responsive_container.dart';
+import '../../widgets/responsive_container.dart';
 
 class _GuideStep {
   final String title;
@@ -146,7 +146,7 @@ class HelpGuideScreen extends StatelessWidget {
             icon: Icons.note_add_outlined,
             title: 'Ajukan Izin atau Sakit',
             description:
-                'Jika berhalangan hadir, buka tab Riwayat lalu tekan tombol "+ Ajukan Izin" untuk mengirimkan keterangan izin atau sakit kepada Guru pengampu.',
+                'Jika berhalangan hadir, buka tab Riwayat lalu tekan tombol "Izin / Sakit" di pojok kanan bawah untuk mengirimkan keterangan izin atau sakit kepada Guru pengampu.',
           ),
           _GuideStep(
             icon: Icons.support_agent_rounded,

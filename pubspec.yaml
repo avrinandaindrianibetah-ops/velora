@@ -12,6 +12,7 @@ dependencies:
     sdk: flutter
 
   cupertino_icons: ^1.0.6
+  google_fonts: ^6.2.1
 
   # Paket Utama Firebase
   firebase_core:
@@ -48,9 +49,10 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-  # Daftarkan folder assets agar logo terbaca
+  # Daftarkan folder assets agar logo dan latar login terbaca
   assets:
     - assets/app_logo.png
+    - assets/login_bg_school.png
 
 # Konfigurasi generate logo aplikasi
 flutter_launcher_icons:

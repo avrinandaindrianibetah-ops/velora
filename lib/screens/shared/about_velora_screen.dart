@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
-import '../widgets/profile_shared_widgets.dart';
-import '../widgets/responsive_container.dart';
+import '../../core/theme/app_typography.dart';
+import '../../widgets/profile_shared_widgets.dart';
+import '../../widgets/responsive_container.dart';
 
 class AboutVeloraScreen extends StatelessWidget {
   const AboutVeloraScreen({super.key});
@@ -153,53 +154,61 @@ class AboutVeloraScreen extends StatelessWidget {
   Widget _buildTeamMemberRow({
     required String name,
     required String role,
+    bool isLead = false,
   }) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: const Color(0xFFEAF2FF),
-            borderRadius: BorderRadius.circular(10),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 11),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: isLead
+                  ? const Color(0xFFE8F0FE)
+                  : const Color(0xFFF0F5FF),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              isLead ? Icons.person_rounded : Icons.person_outline_rounded,
+              size: 20,
+              color: isLead ? AppTypography.inkPrimary : _brightBlue,
+            ),
           ),
-          child: const Icon(
-            Icons.person_outline_rounded,
-            size: 20,
-            color: _brightBlue,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.bold,
-                  color: _navyDark,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.headingStyle(
+                    fontSize: 13.5,
+                    fontWeight: isLead ? FontWeight.w700 : FontWeight.w600,
+                    color: AppTypography.inkPrimary,
+                    height: 1.25,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                role,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Color(0xFF64748B),
-                  fontWeight: FontWeight.w500,
+                const SizedBox(height: 2),
+                Text(
+                  role,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.bodyStyle(
+                    fontSize: 12,
+                    fontWeight: isLead ? FontWeight.w500 : FontWeight.w400,
+                    color: AppTypography.inkMuted,
+                    height: 1.3,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -498,132 +507,68 @@ class AboutVeloraScreen extends StatelessWidget {
               ),
               const SizedBox(height: 14),
 
-              // KARTU 4: PENGEMBANG
+              // KARTU 4: KONTRIBUTOR (Clean List Terpadu)
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(16.0),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
                 decoration: _cardDecoration(),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Row(
-                      children: [
-                        Icon(
-                          Icons.code_rounded,
-                          size: 19,
-                          color: _brightBlue,
-                        ),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Pengembang',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              color: _navyDark,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
                     Row(
                       children: [
-                        Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEAF2FF),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(
-                            Icons.person_rounded,
-                            size: 22,
-                            color: _brightBlue,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Avrinanda Betah',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                  color: _navyDark,
-                                ),
-                              ),
-                              SizedBox(height: 2),
-                              Text(
-                                'Perancang & Pengembang Utama',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Color(0xFF64748B),
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // KARTU 5: TIM PENDUKUNG
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16.0),
-                decoration: _cardDecoration(),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(
-                          Icons.groups_rounded,
+                        const Icon(
+                          Icons.groups_outlined,
                           size: 19,
                           color: _brightBlue,
                         ),
-                        SizedBox(width: 8),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Tim Pendukung',
+                            'Kontributor',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
+                            style: AppTypography.headingStyle(
                               fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              color: _navyDark,
+                              fontWeight: FontWeight.w700,
+                              color: AppTypography.inkPrimary,
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 6),
+                    _buildTeamMemberRow(
+                      name: 'Avrinanda Betah',
+                      role: 'Lead Application Developer',
+                      isLead: true,
+                    ),
+                    const Divider(
+                      height: 1,
+                      thickness: 0.8,
+                      color: Color(0xFFE8EEF5),
+                    ),
                     _buildTeamMemberRow(
                       name: 'Chersy Moningka',
-                      role: 'Pendukung Pengembangan',
+                      role: 'App Data Curator',
                     ),
-                    const Divider(height: 16, color: Color(0xFFE2E8F0)),
+                    const Divider(
+                      height: 1,
+                      thickness: 0.8,
+                      color: Color(0xFFE8EEF5),
+                    ),
                     _buildTeamMemberRow(
                       name: 'Eirene Sumeke',
-                      role: 'Pendukung Pengembangan',
+                      role: 'System Documentation',
                     ),
-                    const Divider(height: 16, color: Color(0xFFE2E8F0)),
+                    const Divider(
+                      height: 1,
+                      thickness: 0.8,
+                      color: Color(0xFFE8EEF5),
+                    ),
                     _buildTeamMemberRow(
                       name: 'Christian Rambing',
-                      role: 'Pendukung Pengembangan',
+                      role: 'Project Documentation',
                     ),
                   ],
                 ),

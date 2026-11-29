@@ -1,7 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import '../../services/class_service.dart';
-import '../../services/data_migration_service.dart';
+import '../../core/theme/app_typography.dart';
+import '../../core/utils/schedule_format_helper.dart';
+import '../../services/database/class_service.dart';
+import '../../services/database/data_migration_service.dart';
 import '../../widgets/responsive_container.dart';
 
 class TeacherSchedulesScreen extends StatefulWidget {
@@ -200,10 +202,18 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                   continue;
                 }
 
-                final String docGuruId =
-                    (data['guruId'] ?? data['guru_id'] ?? '').toString().trim();
+                final String docGuruId = (data['guruId'] ??
+                        data['guru_id'] ??
+                        data['guru_uid'] ??
+                        '')
+                    .toString()
+                    .trim();
                 final String docGuruName = _normalizeTeacherName(
-                  (data['guruName'] ?? data['nama_guru'] ?? data['guru'] ?? '')
+                  (data['guruName'] ??
+                          data['nama_guru'] ??
+                          data['guru'] ??
+                          data['guru_nama'] ??
+                          '')
                       .toString(),
                 );
 
@@ -410,10 +420,36 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                                             ) ==
                                             normActiveClass;
 
+                                final String guruNama = (item['guruName'] ??
+                                        item['nama_guru'] ??
+                                        item['guru'] ??
+                                        item['guru_nama'] ??
+                                        widget.teacherName)
+                                    .toString()
+                                    .trim();
+                                final String kodeGuru = (item['kode_guru'] ??
+                                        item['kodeGuru'] ??
+                                        '')
+                                    .toString()
+                                    .trim();
+                                final String kategoriJadwal =
+                                    (item['kategori_jadwal'] ??
+                                            item['kategoriJadwal'] ??
+                                            '')
+                                        .toString()
+                                        .trim();
+                                final ScheduleTeacherDisplay teacherInfo =
+                                    ScheduleFormatHelper.formatTeacherInfo(
+                                  guruNama,
+                                  kodeGuru,
+                                );
+
                                 return _buildScheduleCard(
                                   hari: hari,
                                   mapel: mapel,
+                                  teacherInfo: teacherInfo,
                                   kelasDisplay: formattedKelas,
+                                  kategoriJadwal: kategoriJadwal,
                                   waktuWita: waktu,
                                   ruangan: ruang,
                                   isToday: isToday,
@@ -436,13 +472,24 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
   Widget _buildScheduleCard({
     required String hari,
     required String mapel,
+    required ScheduleTeacherDisplay teacherInfo,
     required String kelasDisplay,
+    required String kategoriJadwal,
     required String waktuWita,
     required String ruangan,
     required bool isToday,
     required bool isSelectedClass,
     required VoidCallback onTap,
   }) {
+    final String categoryLabel = ScheduleFormatHelper.resolveCategoryLabel(
+      kategoriJadwal: kategoriJadwal,
+      ruangan: ruangan,
+    );
+    final bool isMapil = categoryLabel == 'Mapel Pilihan';
+    final String cleanRoomDisplay = ScheduleFormatHelper.formatCleanRoomName(
+      ruangan,
+      fallbackKelas: kelasDisplay,
+    );
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(16),
@@ -569,7 +616,7 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                     ),
                     const SizedBox(height: 5),
                     Wrap(
-                      spacing: 8,
+                      spacing: 6,
                       runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
@@ -580,6 +627,18 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                           bgColor: const Color(0xFFEAF2FF),
                         ),
                         _buildInfoTag(
+                          icon: isMapil
+                              ? Icons.auto_awesome_mosaic_outlined
+                              : Icons.layers_outlined,
+                          text: categoryLabel,
+                          color: isMapil
+                              ? const Color(0xFF4338CA)
+                              : const Color(0xFF0F766E),
+                          bgColor: isMapil
+                              ? const Color(0xFFEEF2FF)
+                              : const Color(0xFFECFDF5),
+                        ),
+                        _buildInfoTag(
                           icon: Icons.schedule_rounded,
                           text: waktuWita,
                           color: const Color(0xFF334155),
@@ -588,6 +647,21 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                       ],
                     ),
                     const SizedBox(height: 5),
+                    Text(
+                      teacherInfo.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: teacherInfo.isLinked
+                            ? const Color(0xFF475569)
+                            : const Color(0xFF64748B),
+                        fontWeight: teacherInfo.isLinked
+                            ? FontWeight.w500
+                            : FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
                     Row(
                       children: [
                         const Icon(
@@ -598,7 +672,7 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                         const SizedBox(width: 4),
                         Expanded(
                           child: Text(
-                            'Ruang: $ruangan',
+                            cleanRoomDisplay,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -648,6 +722,7 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
               fontSize: 11,
               fontWeight: FontWeight.w600,
               color: color,
+              fontFeatures: AppTypography.tabularFeatures,
             ),
           ),
         ],

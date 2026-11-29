@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../../services/class_service.dart';
+import '../../services/database/class_service.dart';
+import '../../services/database/schedule_import_service.dart';
 import '../../widgets/responsive_container.dart';
 
 class _WaliKelasOption {
@@ -41,6 +42,7 @@ class _AdminClassesScreenState extends State<AdminClassesScreen> {
   @override
   void initState() {
     super.initState();
+    ScheduleImportService.runOfficialScheduleMigrationV4();
     ClassService.bootstrapFromActiveUsersIfEmpty();
   }
 
@@ -56,13 +58,82 @@ class _AdminClassesScreenState extends State<AdminClassesScreen> {
     required List<SchoolClass> existingClasses,
     required List<_WaliKelasOption> activeTeachers,
   }) {
-    showDialog<void>(
+    Navigator.of(context, rootNavigator: true).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => _ClassFormPage(
+          editingClass: editingClass,
+          existingClasses: existingClasses,
+          activeTeachers: activeTeachers,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showCannotDeleteDialog({
+    required String className,
+    required int studentCount,
+    required int scheduleCount,
+  }) async {
+    final List<String> reasons = <String>[];
+    if (studentCount > 0) {
+      reasons.add('$studentCount siswa');
+    }
+    if (scheduleCount > 0) {
+      reasons.add('$scheduleCount jadwal aktif');
+    }
+
+    await showDialog<void>(
       context: context,
-      barrierDismissible: false,
-      builder: (_) => _ClassFormDialog(
-        editingClass: editingClass,
-        existingClasses: existingClasses,
-        activeTeachers: activeTeachers,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+        title: const Row(
+          children: [
+            Icon(
+              Icons.warning_amber_rounded,
+              color: Color(0xFFF59E0B),
+              size: 24,
+            ),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Kelas Tidak Dapat Dihapus',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: _navyDark,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          '$className tidak dapat dihapus karena masih digunakan oleh ${reasons.join(' dan ')}. Pindahkan siswa atau hapus jadwal terkait terlebih dahulu.',
+          style: const TextStyle(
+            fontSize: 13,
+            color: Color(0xFF334155),
+            height: 1.45,
+          ),
+        ),
+        actions: [
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _navyDark,
+              foregroundColor: Colors.white,
+              minimumSize: const Size(96, 40),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text(
+              'Mengerti',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -74,67 +145,10 @@ class _AdminClassesScreenState extends State<AdminClassesScreen> {
       if (!mounted) return;
 
       if (linked.activeStudentCount > 0 || linked.scheduleCount > 0) {
-        final List<String> reasons = <String>[];
-        if (linked.activeStudentCount > 0) {
-          reasons.add('${linked.activeStudentCount} siswa aktif');
-        }
-        if (linked.scheduleCount > 0) {
-          reasons.add('${linked.scheduleCount} jadwal pelajaran');
-        }
-
-        await showDialog<void>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            backgroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-            title: const Row(
-              children: [
-                Icon(
-                  Icons.warning_amber_rounded,
-                  color: Color(0xFFF59E0B),
-                  size: 24,
-                ),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Kelas Tidak Dapat Dihapus',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: _navyDark,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            content: Text(
-              '${schoolClass.nama} masih tertaut dengan ${reasons.join(' dan ')}. Pindahkan siswa atau hapus jadwal terkait terlebih dahulu sebelum menghapus kelas ini.',
-              style: const TextStyle(
-                fontSize: 13,
-                color: Color(0xFF334155),
-                height: 1.45,
-              ),
-            ),
-            actions: [
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _navyDark,
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(96, 40),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text(
-                  'Mengerti',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
+        await _showCannotDeleteDialog(
+          className: schoolClass.nama,
+          studentCount: linked.activeStudentCount,
+          scheduleCount: linked.scheduleCount,
         );
         return;
       }
@@ -196,26 +210,24 @@ class _AdminClassesScreenState extends State<AdminClassesScreen> {
 
       if (confirmed != true || !mounted) return;
 
-      await FirebaseFirestore.instance
-          .collection('classes')
-          .doc(schoolClass.id)
-          .delete();
-
       final String actorName =
           FirebaseAuth.instance.currentUser?.email?.split('@').first ?? 'Admin';
-      try {
-        await FirebaseFirestore.instance.collection('audit_logs').add({
-          'action': 'Menghapus kelas ${schoolClass.nama}',
-          'actor_name': actorName,
-          'actor_role': 'Administrator',
-          'kelas': schoolClass.nama,
-          'category': 'Hapus',
-          'badge': 'Hapus',
-          'timestamp': FieldValue.serverTimestamp(),
-        });
-      } catch (_) {}
+      final ClassSafeDeleteResult deleteResult =
+          await ClassService.deleteClassSafely(
+        schoolClass: schoolClass,
+        actorName: actorName,
+      );
 
       if (!mounted) return;
+      if (!deleteResult.deleted) {
+        await _showCannotDeleteDialog(
+          className: schoolClass.nama,
+          studentCount: deleteResult.studentCount,
+          scheduleCount: deleteResult.scheduleCount,
+        );
+        return;
+      }
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           behavior: SnackBarBehavior.floating,
@@ -353,19 +365,20 @@ class _AdminClassesScreenState extends State<AdminClassesScreen> {
                 ),
               ),
               floatingActionButton: FloatingActionButton.extended(
-                backgroundColor: _navyDark,
+                backgroundColor: const Color(0xFF1D6CE0),
                 foregroundColor: Colors.white,
                 elevation: 3,
+                shape: const StadiumBorder(),
                 onPressed: () => _openClassFormDialog(
                   existingClasses: allClasses,
                   activeTeachers: activeTeachers,
                 ),
-                icon: const Icon(Icons.add_rounded, size: 20),
+                icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
                 label: const Text(
                   'Tambah Kelas',
                   style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
                   ),
                 ),
               ),
@@ -729,22 +742,22 @@ class _AdminClassesScreenState extends State<AdminClassesScreen> {
   }
 }
 
-class _ClassFormDialog extends StatefulWidget {
+class _ClassFormPage extends StatefulWidget {
   final SchoolClass? editingClass;
   final List<SchoolClass> existingClasses;
   final List<_WaliKelasOption> activeTeachers;
 
-  const _ClassFormDialog({
+  const _ClassFormPage({
     this.editingClass,
     required this.existingClasses,
     required this.activeTeachers,
   });
 
   @override
-  State<_ClassFormDialog> createState() => _ClassFormDialogState();
+  State<_ClassFormPage> createState() => _ClassFormPageState();
 }
 
-class _ClassFormDialogState extends State<_ClassFormDialog> {
+class _ClassFormPageState extends State<_ClassFormPage> {
   static const Color _navyDark = Color(0xFF0B2454);
   static const Color _bgSoft = Color(0xFFF3F6FC);
   static const Color _greenSuccess = Color(0xFF19B77A);
@@ -845,11 +858,13 @@ class _ClassFormDialogState extends State<_ClassFormDialog> {
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
+    final String cleanRombel =
+        ClassService.normalizeRombelInput(_selectedTingkat, _rombelCtrl.text);
     final String formattedName =
-        ClassService.formatClassName(_selectedTingkat, _rombelCtrl.text);
-    if (formattedName.isEmpty) {
+        ClassService.formatClassName(_selectedTingkat, cleanRombel);
+    if (cleanRombel.isEmpty || formattedName.isEmpty) {
       setState(() {
-        _bannerError = 'Kode rombel kelas wajib diisi.';
+        _bannerError = 'Kode rombel kelas wajib diisi (contoh: A, B, C, atau 1).';
       });
       return;
     }
@@ -864,11 +879,11 @@ class _ClassFormDialogState extends State<_ClassFormDialog> {
     }
 
     final String normCandidate = ClassService.normalizeClassName(formattedName);
-    final bool isDuplicate = widget.existingClasses.any((c) {
+    final bool isDuplicateLocal = widget.existingClasses.any((c) {
       if (_isEdit && c.id == widget.editingClass!.id) return false;
       return ClassService.normalizeClassName(c.nama) == normCandidate;
     });
-    if (isDuplicate) {
+    if (isDuplicateLocal) {
       setState(() {
         _bannerError = '$formattedName sudah terdaftar di sistem.';
       });
@@ -893,16 +908,37 @@ class _ClassFormDialogState extends State<_ClassFormDialog> {
         }
       }
 
-      final FirebaseFirestore db = FirebaseFirestore.instance;
+      final String actorName =
+          FirebaseAuth.instance.currentUser?.email?.split('@').first ?? 'Admin';
+      String successMessage;
+
       if (_isEdit) {
-        await db.collection('classes').doc(widget.editingClass!.id).set({
-          'nama': formattedName,
-          'tingkat': _selectedTingkat,
-          'waliKelasId': waliId,
-          'waliKelasNama': waliNama,
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
+        final ClassCascadeUpdateResult cascadeResult =
+            await ClassService.updateClassWithCascade(
+          docId: widget.editingClass!.id,
+          oldName: widget.editingClass!.nama,
+          newName: formattedName,
+          newTingkat: _selectedTingkat,
+          waliKelasId: waliId,
+          waliKelasNama: waliNama,
+          actorName: actorName,
+        );
+        successMessage = cascadeResult.nameChanged
+            ? 'Kelas berhasil diperbarui menjadi $formattedName. ${cascadeResult.updatedSchedules} jadwal dan ${cascadeResult.updatedStudents} data siswa terkait telah disinkronkan.'
+            : '$formattedName berhasil diperbarui.';
       } else {
+        final bool isDuplicateRemote =
+            await ClassService.isClassNameDuplicate(formattedName);
+        if (isDuplicateRemote) {
+          if (!mounted) return;
+          setState(() {
+            _isSaving = false;
+            _bannerError = '$formattedName sudah terdaftar di sistem.';
+          });
+          return;
+        }
+
+        final FirebaseFirestore db = FirebaseFirestore.instance;
         final String docId =
             'kelas_${normCandidate.replaceAll(RegExp(r'[^a-z0-9]'), '_')}';
         await db.collection('classes').doc(docId).set({
@@ -912,27 +948,25 @@ class _ClassFormDialogState extends State<_ClassFormDialog> {
           'waliKelasNama': waliNama,
           'createdAt': FieldValue.serverTimestamp(),
         });
-      }
 
-      final String actorName =
-          FirebaseAuth.instance.currentUser?.email?.split('@').first ?? 'Admin';
-      try {
-        await db.collection('audit_logs').add({
-          'action': _isEdit
-              ? 'Memperbarui data kelas $formattedName'
-              : 'Menambahkan kelas $formattedName',
-          'actor_name': actorName,
-          'actor_role': 'Administrator',
-          'kelas': formattedName,
-          'category': 'Kelola Data',
-          'badge': 'Kelas',
-          'timestamp': FieldValue.serverTimestamp(),
-        });
-      } catch (_) {}
+        try {
+          await db.collection('audit_logs').add({
+            'action': 'Menambahkan kelas $formattedName',
+            'actor_name': actorName,
+            'actor_role': 'Administrator',
+            'kelas': formattedName,
+            'category': 'Kelola Data',
+            'badge': 'Kelas',
+            'timestamp': FieldValue.serverTimestamp(),
+          });
+        } catch (_) {}
+
+        successMessage = '$formattedName berhasil ditambahkan.';
+      }
 
       if (!mounted) return;
       final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-      Navigator.of(context).pop();
+      Navigator.of(context).pop(true);
       messenger.showSnackBar(
         SnackBar(
           behavior: SnackBarBehavior.floating,
@@ -940,13 +974,15 @@ class _ClassFormDialogState extends State<_ClassFormDialog> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
-          content: Text(
-            _isEdit
-                ? '$formattedName berhasil diperbarui.'
-                : '$formattedName berhasil ditambahkan.',
-          ),
+          content: Text(successMessage),
         ),
       );
+    } on StateError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _bannerError = e.message;
+      });
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -962,50 +998,52 @@ class _ClassFormDialogState extends State<_ClassFormDialog> {
     final String previewName =
         ClassService.formatClassName(_selectedTingkat, _rombelCtrl.text);
 
-    return AlertDialog(
-      backgroundColor: Colors.white,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-      ),
-      title: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(
-              color: const Color(0xFFEAF2FF),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(
-              Icons.class_rounded,
-              color: _navyDark,
-              size: 19,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
+    return Scaffold(
+      backgroundColor: _bgSoft,
+      appBar: AppBar(
+        backgroundColor: _navyDark,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        leading: IconButton(
+          tooltip: 'Kembali',
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
+        ),
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
               _isEdit ? 'Edit Kelas' : 'Tambah Kelas',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
+                color: Colors.white,
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
-                color: _navyDark,
               ),
             ),
-          ),
-        ],
+            const Text(
+              'SMA Negeri 2 Tondano',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white70,
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
       ),
-      content: SizedBox(
-        width: double.maxFinite,
+      body: ResponsiveContainer(
+        maxWidth: 720,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.only(top: 12),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           child: Form(
             key: _formKey,
             autovalidateMode: AutovalidateMode.onUserInteraction,
             child: Column(
-              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (_bannerError != null) ...[
@@ -1017,7 +1055,7 @@ class _ClassFormDialogState extends State<_ClassFormDialog> {
                     ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFEF2F2),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: const Color(0xFFFCA5A5)),
                     ),
                     child: Row(
@@ -1042,149 +1080,270 @@ class _ClassFormDialogState extends State<_ClassFormDialog> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                 ],
-
-                // 1. TINGKAT KELAS
-                DropdownButtonFormField<String>(
-                  initialValue: _selectedTingkat,
-                  isExpanded: true,
-                  decoration: _inputDecoration(
-                    label: 'Tingkat',
-                    icon: Icons.layers_outlined,
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
                   ),
-                  items: ClassService.tingkatOptions
-                      .map(
-                        (t) => DropdownMenuItem<String>(
-                          value: t,
-                          child: Text('Kelas $t'),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(
+                            Icons.class_rounded,
+                            size: 18,
+                            color: _navyDark,
+                          ),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Informasi Kelas',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.bold,
+                                color: _navyDark,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+
+                      // 1. TINGKAT KELAS
+                      DropdownButtonFormField<String>(
+                        initialValue: ClassService.tingkatOptions
+                                .contains(_selectedTingkat)
+                            ? _selectedTingkat
+                            : ClassService.tingkatOptions.first,
+                        isExpanded: true,
+                        decoration: _inputDecoration(
+                          label: 'Tingkat',
+                          icon: Icons.layers_outlined,
                         ),
-                      )
-                      .toList(),
-                  onChanged: _isSaving
-                      ? null
-                      : (value) {
-                          if (value != null) {
-                            setState(() {
-                              _selectedTingkat = value;
-                              _bannerError = null;
-                            });
+                        items: ClassService.tingkatOptions
+                            .map(
+                              (t) => DropdownMenuItem<String>(
+                                value: t,
+                                child: Text('Kelas $t'),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: _isSaving
+                            ? null
+                            : (value) {
+                                if (value != null) {
+                                  setState(() {
+                                    _selectedTingkat = value;
+                                    _bannerError = null;
+                                  });
+                                }
+                              },
+                      ),
+                      const SizedBox(height: 14),
+
+                      // 2. KODE ROMBEL / NAMA KELAS (WAJIB & UNIK)
+                      TextFormField(
+                        controller: _rombelCtrl,
+                        enabled: !_isSaving,
+                        textCapitalization: TextCapitalization.characters,
+                        decoration: _inputDecoration(
+                          label: 'Kode Rombel',
+                          hint: 'Masukkan kode rombel (A, B, C, atau 1)',
+                          icon: Icons.tag_rounded,
+                        ),
+                        validator: (value) {
+                          final String text = (value ?? '').trim();
+                          if (text.isEmpty) {
+                            return 'Kode rombel wajib diisi (contoh: A, B, C)';
                           }
-                        },
-                ),
-                const SizedBox(height: 12),
-
-                // 2. KODE ROMBEL / NAMA KELAS
-                TextFormField(
-                  controller: _rombelCtrl,
-                  enabled: !_isSaving,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: _inputDecoration(
-                    label: 'Kode Rombel',
-                    hint: 'Masukkan kode rombel (A, B, atau C)',
-                    icon: Icons.tag_rounded,
-                  ),
-                  validator: (value) {
-                    final String text = (value ?? '').trim();
-                    if (text.isEmpty) {
-                      return 'Kode rombel wajib diisi';
-                    }
-                    if (!RegExp(r'^[A-Za-z0-9\-\s]+$').hasMatch(text)) {
-                      return 'Gunakan huruf atau angka saja';
-                    }
-                    return null;
-                  },
-                  onChanged: (_) => setState(() => _bannerError = null),
-                ),
-                if (previewName.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Padding(
-                    padding: const EdgeInsets.only(left: 4),
-                    child: Text(
-                      'Format tersimpan: $previewName',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF1769D2),
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-
-                // 3. WALI KELAS (Opsional, guru aktif dari users)
-                DropdownButtonFormField<String>(
-                  initialValue: _selectedWaliKelasId ?? '',
-                  isExpanded: true,
-                  decoration: _inputDecoration(
-                    label: 'Wali Kelas (Opsional)',
-                    icon: Icons.co_present_outlined,
-                  ),
-                  items: [
-                    const DropdownMenuItem<String>(
-                      value: '',
-                      child: Text(
-                        'Belum diatur',
-                        style: TextStyle(color: Color(0xFF64748B)),
-                      ),
-                    ),
-                    ...widget.activeTeachers.map(
-                      (t) => DropdownMenuItem<String>(
-                        value: t.uid,
-                        child: Text(
-                          t.mapelInfo.isNotEmpty
-                              ? '${t.name} (${t.mapelInfo})'
-                              : t.name,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                  ],
-                  onChanged: _isSaving
-                      ? null
-                      : (value) {
-                          setState(() {
-                            _selectedWaliKelasId =
-                                (value == null || value.isEmpty) ? null : value;
-                            _bannerError = null;
+                          if (!RegExp(r'^[A-Za-z0-9\-\s]+$').hasMatch(text)) {
+                            return 'Gunakan huruf atau angka saja';
+                          }
+                          final String rombelClean =
+                              ClassService.normalizeRombelInput(
+                            _selectedTingkat,
+                            text,
+                          );
+                          if (rombelClean.isEmpty) {
+                            return 'Kode rombel wajib diisi (contoh: A, B, C)';
+                          }
+                          final String candidate = ClassService.formatClassName(
+                            _selectedTingkat,
+                            rombelClean,
+                          );
+                          final String normCandidate =
+                              ClassService.normalizeClassName(candidate);
+                          final bool duplicate = widget.existingClasses.any((c) {
+                            if (_isEdit && c.id == widget.editingClass!.id) {
+                              return false;
+                            }
+                            return ClassService.normalizeClassName(c.nama) ==
+                                normCandidate;
                           });
+                          if (duplicate) {
+                            return '$candidate sudah terdaftar di sistem';
+                          }
+                          return null;
                         },
+                        onChanged: (_) => setState(() => _bannerError = null),
+                      ),
+                      if (previewName.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEAF2FF),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.check_circle_outline_rounded,
+                                size: 15,
+                                color: Color(0xFF1769D2),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Format tersimpan: $previewName',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF1769D2),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (_isEdit) ...[
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Mengubah nama kelas akan otomatis menyinkronkan seluruh jadwal pelajaran dan data siswa terkait.',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: Color(0xFF64748B),
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+
+                      // 3. WALI KELAS (Opsional, guru aktif dari users)
+                      DropdownButtonFormField<String>(
+                        initialValue: (_selectedWaliKelasId != null &&
+                                widget.activeTeachers.any(
+                                  (t) => t.uid == _selectedWaliKelasId,
+                                ))
+                            ? _selectedWaliKelasId
+                            : '',
+                        isExpanded: true,
+                        decoration: _inputDecoration(
+                          label: 'Wali Kelas (Opsional)',
+                          icon: Icons.co_present_outlined,
+                        ),
+                        items: [
+                          const DropdownMenuItem<String>(
+                            value: '',
+                            child: Text(
+                              'Belum diatur',
+                              style: TextStyle(color: Color(0xFF64748B)),
+                            ),
+                          ),
+                          ...widget.activeTeachers.map(
+                            (t) => DropdownMenuItem<String>(
+                              value: t.uid,
+                              child: Text(
+                                t.mapelInfo.isNotEmpty
+                                    ? '${t.name} (${t.mapelInfo})'
+                                    : t.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ],
+                        onChanged: _isSaving
+                            ? null
+                            : (value) {
+                                setState(() {
+                                  _selectedWaliKelasId =
+                                      (value == null || value.isEmpty)
+                                          ? null
+                                          : value;
+                                  _bannerError = null;
+                                });
+                              },
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
-          child: const Text('Batal'),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: _navyDark,
-            foregroundColor: Colors.white,
-            minimumSize: const Size(120, 42),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+          ),
+          child: ResponsiveContainer(
+            maxWidth: 720,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _navyDark,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: _isSaving ? null : _handleSave,
+                  icon: _isSaving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2,
+                          ),
+                        )
+                      : const Icon(Icons.save_outlined, size: 19),
+                  label: Text(
+                    _isEdit ? 'Simpan Perubahan' : 'Simpan Kelas',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
-          onPressed: _isSaving ? null : _handleSave,
-          child: _isSaving
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    color: Colors.white,
-                    strokeWidth: 2,
-                  ),
-                )
-              : Text(
-                  _isEdit ? 'Simpan' : 'Simpan Kelas',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
         ),
-      ],
+      ),
     );
   }
 }

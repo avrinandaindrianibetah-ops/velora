@@ -448,7 +448,7 @@ class ProfileSharedWidgets {
       child: const SizedBox(
         width: double.infinity,
         child: Text(
-          'Copyright © 2026 VELORA',
+          '© 2026 VELORA',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 12,

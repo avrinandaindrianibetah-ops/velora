@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../widgets/profile_shared_widgets.dart';
+import '../../widgets/profile_shared_widgets.dart';
 
 class ProfileScreen extends StatefulWidget {
   final bool? isTeacher;

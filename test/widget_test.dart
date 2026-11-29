@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // Import layar login VELORA
-import 'package:velora/screens/login_screen.dart';
+import 'package:velora/screens/shared/login_screen.dart';
 
 void main() {
   testWidgets('Login Screen UI smoke test', (WidgetTester tester) async {

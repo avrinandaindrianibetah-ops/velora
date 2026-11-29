@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import '../../core/theme/app_typography.dart';
+import '../../services/database/audit_log_service.dart';
 
 class _ActivityStyle {
   final IconData icon;
@@ -14,50 +16,223 @@ class _ActivityStyle {
   });
 }
 
+class _AuditEntry {
+  final String action;
+  final String actor;
+  final String actorRole;
+  final DateTime sortTime;
+  final String fullTimeWita;
+  final String clockWita;
+  final String rawCategory;
+  final String primaryCategory;
+  final String badge;
+  final Map<String, String> extras;
+
+  const _AuditEntry({
+    required this.action,
+    required this.actor,
+    required this.actorRole,
+    required this.sortTime,
+    required this.fullTimeWita,
+    required this.clockWita,
+    required this.rawCategory,
+    required this.primaryCategory,
+    required this.badge,
+    required this.extras,
+  });
+}
+
+class _DateAuditGroup {
+  final String headerLabel;
+  final List<_AuditEntry> entries;
+
+  const _DateAuditGroup({
+    required this.headerLabel,
+    required this.entries,
+  });
+}
+
 class AdminActivityScreen extends StatefulWidget {
   const AdminActivityScreen({super.key});
+
+  /// Membuka Modal Bottom Sheet **Kelola Riwayat Audit** dari tombol `⋮` pada AppBar.
+  static Future<void> showManageAuditHistorySheet(BuildContext context) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      constraints: const BoxConstraints(maxWidth: 520),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (BuildContext sheetContext) {
+        return const _ManageAuditHistorySheet();
+      },
+    );
+  }
 
   @override
   State<AdminActivityScreen> createState() => _AdminActivityScreenState();
 }
 
 class _AdminActivityScreenState extends State<AdminActivityScreen> {
-  static const Color _navyDark = Color(0xFF0B2454);
-  static const Color _brightBlue = Color(0xFF1769D2);
+  static const Color _navyPrimary = Color(0xFF0B1F4B);
+  static const Color _accentBlue = Color(0xFF1E5AA8);
   static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _borderSoft = Color(0xFFE2E8F0);
+  static const Color _dividerColor = Color(0xFFE8EEF5);
 
-  String _selectedFilter = 'Semua';
   static const List<String> _filters = <String>[
     'Semua',
     'Sesi',
     'Kelola Data',
     'Perangkat',
+    'Kendala',
     'Keamanan',
     'Hapus',
-    'Masuk',
   ];
 
-  String _formatDateTimeWita(DateTime date) {
-    const List<String> months = <String>[
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'Mei',
-      'Jun',
-      'Jul',
-      'Agu',
-      'Sep',
-      'Okt',
-      'Nov',
-      'Des',
-    ];
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _auditSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _trailSub;
+
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> _auditDocs =
+      const <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> _trailDocs =
+      const <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+  bool _isLoading = true;
+  String _selectedFilter = 'Semua';
+
+  @override
+  void initState() {
+    super.initState();
+    _bindStreams();
+  }
+
+  @override
+  void dispose() {
+    _auditSub?.cancel();
+    _trailSub?.cancel();
+    super.dispose();
+  }
+
+  void _bindStreams() {
+    _auditSub = _db
+        .collection('audit_logs')
+        .orderBy('timestamp', descending: true)
+        .limit(100)
+        .snapshots()
+        .listen(
+      (QuerySnapshot<Map<String, dynamic>> snap) {
+        if (!mounted) return;
+        setState(() {
+          _auditDocs = snap.docs;
+          _isLoading = false;
+        });
+      },
+      onError: (_) {
+        if (mounted) setState(() => _isLoading = false);
+      },
+    );
+
+    _trailSub = _db
+        .collection('audit_trail')
+        .orderBy('waktu', descending: true)
+        .limit(30)
+        .snapshots()
+        .listen(
+      (QuerySnapshot<Map<String, dynamic>> snap) {
+        if (!mounted) return;
+        setState(() {
+          _trailDocs = snap.docs;
+        });
+      },
+      onError: (_) {},
+    );
+  }
+
+  Future<void> _handleRefresh() async {
+    const Duration timeout = Duration(seconds: 6);
+    QuerySnapshot<Map<String, dynamic>>? freshAudit;
+    QuerySnapshot<Map<String, dynamic>>? freshTrail;
+
+    Future<void> safeRun(Future<void> Function() task) async {
+      try {
+        await task();
+      } catch (_) {}
+    }
+
+    await Future.wait<void>(<Future<void>>[
+      safeRun(() async {
+        freshAudit = await _db
+            .collection('audit_logs')
+            .orderBy('timestamp', descending: true)
+            .limit(100)
+            .get()
+            .timeout(timeout);
+      }),
+      safeRun(() async {
+        freshTrail = await _db
+            .collection('audit_trail')
+            .orderBy('waktu', descending: true)
+            .limit(30)
+            .get()
+            .timeout(timeout);
+      }),
+    ]);
+
+    if (!mounted) return;
+    setState(() {
+      if (freshAudit != null) _auditDocs = freshAudit!.docs;
+      if (freshTrail != null) _trailDocs = freshTrail!.docs;
+      _isLoading = false;
+    });
+  }
+
+  // ==================== FORMATTERS & CLASSIFIERS ====================
+
+  static const List<String> _monthsShort = <String>[
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ];
+
+  String _formatFullDateTimeWita(DateTime date) {
     final String day = date.day.toString().padLeft(2, '0');
-    final String month = months[date.month - 1];
-    final int year = date.year;
+    final String month = _monthsShort[(date.month - 1).clamp(0, 11)];
     final String hour = date.hour.toString().padLeft(2, '0');
     final String minute = date.minute.toString().padLeft(2, '0');
-    return '$day $month $year • $hour:$minute WITA';
+    return '$day $month ${date.year} • $hour:$minute WITA';
+  }
+
+  String _formatClockWita(DateTime date) {
+    final String hour = date.hour.toString().padLeft(2, '0');
+    final String minute = date.minute.toString().padLeft(2, '0');
+    return '$hour:$minute WITA';
+  }
+
+  String _formatDateGroupHeader(DateTime dt, DateTime now) {
+    final DateTime today = DateTime(now.year, now.month, now.day);
+    final DateTime yesterday = today.subtract(const Duration(days: 1));
+    final DateTime target = DateTime(dt.year, dt.month, dt.day);
+
+    if (target == today) return 'HARI INI';
+    if (target == yesterday) return 'KEMARIN';
+
+    final String day = dt.day.toString().padLeft(2, '0');
+    final String month =
+        _monthsShort[(dt.month - 1).clamp(0, 11)].toUpperCase();
+    return '$day $month ${dt.year}';
   }
 
   DateTime _extractDateTime(dynamic raw) {
@@ -93,31 +268,30 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
         act.contains('tautan')) {
       return 'Perangkat';
     }
-    if (cat == 'login' || cat == 'masuk' || act.startsWith('masuk')) {
-      return 'Masuk';
+    if (cat == 'kendala' ||
+        badge == 'kendala' ||
+        act.contains('laporan') ||
+        act.contains('kendala')) {
+      return 'Kendala';
     }
     if (cat == 'keamanan' ||
         badge == 'keamanan' ||
-        badge == 'kendala' ||
         badge == 'sistem' ||
         act.contains('keamanan') ||
         act.contains('pengaturan sistem') ||
-        act.contains('laporan') ||
         act.contains('pelanggaran')) {
       return 'Keamanan';
     }
     return 'Kelola Data';
   }
 
-  bool _matchesSelectedFilter(Map<String, dynamic> entry) {
+  bool _matchesSelectedFilter(_AuditEntry entry) {
     if (_selectedFilter == 'Semua') return true;
-    final String primaryCat = (entry['primaryCategory'] ?? '').toString();
-    if (primaryCat == _selectedFilter) return true;
+    if (entry.primaryCategory == _selectedFilter) return true;
 
-    final String rawCat =
-        (entry['rawCategory'] ?? '').toString().toLowerCase().trim();
-    final String badge = (entry['badge'] ?? '').toString().toLowerCase().trim();
-    final String act = (entry['action'] ?? '').toString().toLowerCase().trim();
+    final String rawCat = entry.rawCategory.toLowerCase().trim();
+    final String badge = entry.badge.toLowerCase().trim();
+    final String act = entry.action.toLowerCase().trim();
 
     switch (_selectedFilter) {
       case 'Sesi':
@@ -135,20 +309,19 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
             badge == 'perangkat' ||
             act.contains('perangkat') ||
             act.contains('tautan');
+      case 'Kendala':
+        return rawCat == 'kendala' ||
+            badge == 'kendala' ||
+            act.contains('laporan') ||
+            act.contains('kendala');
       case 'Keamanan':
         return rawCat == 'keamanan' ||
             badge == 'keamanan' ||
-            badge == 'kendala' ||
             badge == 'sistem' ||
-            act.contains('laporan') ||
             act.contains('pengaturan') ||
             act.contains('pelanggaran');
-      case 'Masuk':
-        return rawCat == 'login' ||
-            rawCat == 'masuk' ||
-            act.startsWith('masuk');
       case 'Kelola Data':
-        return rawCat == 'kelola data' && primaryCat != 'Sesi';
+        return rawCat == 'kelola data' || rawCat == 'migrasi sistem';
       default:
         return true;
     }
@@ -163,7 +336,7 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
         actionLower.contains('membuka sesi') ||
         actionLower.contains('menutup sesi')) {
       return const _ActivityStyle(
-        icon: Icons.fact_check_rounded,
+        icon: Icons.fact_check_outlined,
         color: Color(0xFF0284C7),
         bgColor: Color(0xFFE0F2FE),
       );
@@ -177,24 +350,32 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
         bgColor: Color(0xFFFEF2F2),
       );
     }
+    if (actionLower.contains('direset') ||
+        actionLower.contains('catatan audit')) {
+      return const _ActivityStyle(
+        icon: Icons.auto_delete_outlined,
+        color: _navyPrimary,
+        bgColor: Color(0xFFEFF6FF),
+      );
+    }
     if (actionLower.contains('pengaturan') ||
         actionLower.contains('keamanan sistem')) {
       return const _ActivityStyle(
         icon: Icons.tune_rounded,
-        color: _navyDark,
-        bgColor: Color(0xFFEAF2FF),
+        color: _navyPrimary,
+        bgColor: Color(0xFFEFF6FF),
       );
     }
     if (actionLower.contains('kelas')) {
       return const _ActivityStyle(
-        icon: Icons.class_rounded,
-        color: _brightBlue,
-        bgColor: Color(0xFFEAF2FF),
+        icon: Icons.class_outlined,
+        color: _accentBlue,
+        bgColor: Color(0xFFEFF6FF),
       );
     }
     if (actionLower.contains('jadwal')) {
       return const _ActivityStyle(
-        icon: Icons.calendar_today_rounded,
+        icon: Icons.calendar_today_outlined,
         color: Color(0xFF0284C7),
         bgColor: Color(0xFFE0F2FE),
       );
@@ -203,263 +384,347 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
         actionLower.contains('perangkat') ||
         actionLower.contains('tautan')) {
       return const _ActivityStyle(
-        icon: Icons.devices_rounded,
+        icon: Icons.devices_outlined,
         color: Color(0xFF7C3AED),
         bgColor: Color(0xFFF3E8FF),
-      );
-    }
-    if (actionLower.contains('tambah') ||
-        actionLower.contains('pengguna baru')) {
-      return const _ActivityStyle(
-        icon: Icons.person_add_alt_1_rounded,
-        color: _brightBlue,
-        bgColor: Color(0xFFEAF2FF),
       );
     }
     if (actionLower.contains('menyelesaikan laporan')) {
       return const _ActivityStyle(
         icon: Icons.task_alt_rounded,
-        color: Color(0xFF19B77A),
-        bgColor: Color(0xFFE1F7EE),
+        color: Color(0xFF15803D),
+        bgColor: Color(0xFFECFDF5),
       );
     }
-    if (actionLower.contains('laporan')) {
+    if (primaryCategory == 'Kendala' || actionLower.contains('laporan')) {
       return const _ActivityStyle(
         icon: Icons.report_problem_outlined,
-        color: Color(0xFFF59E0B),
-        bgColor: Color(0xFFFFF3E0),
-      );
-    }
-    if (primaryCategory == 'Masuk') {
-      return const _ActivityStyle(
-        icon: Icons.check_circle_rounded,
-        color: Color(0xFF19B77A),
-        bgColor: Color(0xFFE1F7EE),
+        color: Color(0xFFB45309),
+        bgColor: Color(0xFFFFFBEB),
       );
     }
     if (primaryCategory == 'Keamanan') {
       return const _ActivityStyle(
         icon: Icons.shield_outlined,
-        color: Color(0xFFF59E0B),
-        bgColor: Color(0xFFFFF3E0),
+        color: Color(0xFFB45309),
+        bgColor: Color(0xFFFFFBEB),
+      );
+    }
+    if (actionLower.contains('tambah') ||
+        actionLower.contains('pengguna baru')) {
+      return const _ActivityStyle(
+        icon: Icons.person_add_alt_outlined,
+        color: _accentBlue,
+        bgColor: Color(0xFFEFF6FF),
       );
     }
     return const _ActivityStyle(
       icon: Icons.edit_note_rounded,
-      color: _brightBlue,
-      bgColor: Color(0xFFEAF2FF),
+      color: _accentBlue,
+      bgColor: Color(0xFFEFF6FF),
     );
   }
 
-  void _showActivityDetailSheet(
-    BuildContext context,
-    Map<String, dynamic> item,
-  ) {
-    final String action = (item['action'] ?? 'Aktivitas Sistem').toString();
-    final String actor = (item['actor'] ?? 'Admin').toString();
-    final String actorRole = (item['actorRole'] ?? '').toString().trim();
-    final String timeStr = (item['timeStr'] ?? '-').toString();
-    final String primaryCategory =
-        (item['primaryCategory'] ?? 'Kelola Data').toString();
-    final String badge = (item['badge'] ?? primaryCategory).toString();
-    final Map<String, String> extras =
-        (item['extras'] as Map<String, String>?) ?? const <String, String>{};
+  List<_AuditEntry> _buildEntries() {
+    final List<_AuditEntry> entries = <_AuditEntry>[];
+
+    for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in _auditDocs) {
+      final Map<String, dynamic> data = doc.data();
+      final String action =
+          (data['action'] ?? 'Aktivitas Sistem').toString().trim();
+      final String rawCategory =
+          (data['category'] ?? 'Kelola Data').toString().trim();
+      final String rawBadge = (data['badge'] ?? '').toString().trim();
+      final String primaryCategory = _resolvePrimaryCategory(
+        rawCategory: rawCategory,
+        rawBadge: rawBadge,
+        action: action,
+      );
+      final String badge =
+          rawBadge.isNotEmpty ? rawBadge : primaryCategory;
+      final DateTime dt = _extractDateTime(data['timestamp']);
+
+      final Map<String, String> extras = <String, String>{};
+      final String kelas = (data['kelas'] ?? '').toString().trim();
+      final String mapel =
+          (data['mataPelajaran'] ?? data['mapel'] ?? '').toString().trim();
+      final String pertemuan =
+          (data['pertemuan'] ?? data['pertemuanKe'] ?? '').toString().trim();
+      final String deviceName =
+          (data['device_name'] ?? data['nama_perangkat'] ?? '')
+              .toString()
+              .trim();
+      final String nisnNip = (data['nisn_nip'] ?? '').toString().trim();
+
+      if (kelas.isNotEmpty && kelas != '-') extras['Kelas'] = kelas;
+      if (mapel.isNotEmpty && mapel != '-') extras['Mata Pelajaran'] = mapel;
+      if (pertemuan.isNotEmpty && pertemuan != '0') {
+        extras['Pertemuan'] = 'Pertemuan $pertemuan';
+      }
+      if (deviceName.isNotEmpty && deviceName != '-') {
+        extras['Perangkat'] = deviceName;
+      }
+      if (nisnNip.isNotEmpty && nisnNip != '-') extras['NISN / NIP'] = nisnNip;
+
+      final String rawActorName = (data['actor_name'] ?? 'Admin').toString().trim();
+      final String actorName = rawActorName.isNotEmpty ? rawActorName : 'Admin';
+      final String explicitRole = (data['actor_role'] ?? '').toString().trim();
+      final String actorRole = explicitRole.isNotEmpty
+          ? explicitRole
+          : (primaryCategory == 'Sesi'
+              ? 'Guru'
+              : (actorName.toLowerCase() == 'sistem'
+                  ? 'Sistem'
+                  : 'Administrator'));
+
+      entries.add(
+        _AuditEntry(
+          action: action,
+          actor: actorName,
+          actorRole: actorRole,
+          sortTime: dt,
+          fullTimeWita: _formatFullDateTimeWita(dt),
+          clockWita: _formatClockWita(dt),
+          rawCategory: rawCategory,
+          primaryCategory: primaryCategory,
+          badge: badge,
+          extras: extras,
+        ),
+      );
+    }
+
+    for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in _trailDocs) {
+      final Map<String, dynamic> data = doc.data();
+      final DateTime dt = _extractDateTime(data['waktu']);
+      final Map<String, String> extras = <String, String>{};
+      final String devTry =
+          (data['nama_perangkat_percobaan'] ?? '').toString().trim();
+      final String uuidTry = (data['uuid_percobaan'] ?? '').toString().trim();
+      final String uuidReg = (data['uuid_terdaftar'] ?? '').toString().trim();
+      if (devTry.isNotEmpty) extras['Perangkat Percobaan'] = devTry;
+      if (uuidTry.isNotEmpty) extras['ID Perangkat Percobaan'] = uuidTry;
+      if (uuidReg.isNotEmpty) extras['Perangkat Terdaftar'] = uuidReg;
+
+      entries.add(
+        _AuditEntry(
+          action: (data['jenis_pelanggaran'] ?? 'Peringatan Keamanan Perangkat')
+              .toString()
+              .trim(),
+          actor: (data['identifier'] ?? 'Pengguna').toString().trim(),
+          actorRole: 'Siswa',
+          sortTime: dt,
+          fullTimeWita: _formatFullDateTimeWita(dt),
+          clockWita: _formatClockWita(dt),
+          rawCategory: 'Keamanan',
+          primaryCategory: 'Keamanan',
+          badge: 'Keamanan',
+          extras: extras,
+        ),
+      );
+    }
+
+    entries.sort((a, b) => b.sortTime.compareTo(a.sortTime));
+    return entries;
+  }
+
+  List<_DateAuditGroup> _groupByDate(List<_AuditEntry> entries) {
+    final DateTime now = DateTime.now();
+    final List<_DateAuditGroup> groups = <_DateAuditGroup>[];
+    final Map<String, List<_AuditEntry>> bucketByKey =
+        <String, List<_AuditEntry>>{};
+    final Map<String, String> labelByKey = <String, String>{};
+    final List<String> orderedKeys = <String>[];
+
+    for (final _AuditEntry entry in entries) {
+      final String dateKey =
+          '${entry.sortTime.year}-${entry.sortTime.month.toString().padLeft(2, '0')}-${entry.sortTime.day.toString().padLeft(2, '0')}';
+      if (!bucketByKey.containsKey(dateKey)) {
+        bucketByKey[dateKey] = <_AuditEntry>[];
+        labelByKey[dateKey] = _formatDateGroupHeader(entry.sortTime, now);
+        orderedKeys.add(dateKey);
+      }
+      bucketByKey[dateKey]!.add(entry);
+    }
+
+    for (final String key in orderedKeys) {
+      groups.add(
+        _DateAuditGroup(
+          headerLabel: labelByKey[key]!,
+          entries: bucketByKey[key]!,
+        ),
+      );
+    }
+    return groups;
+  }
+
+  // ==================== DETAIL BOTTOM SHEET (READ-ONLY) ====================
+
+  void _showAuditDetailSheet(_AuditEntry item) {
     final _ActivityStyle style = _resolveStyle(
-      action: action,
-      primaryCategory: primaryCategory,
+      action: item.action,
+      primaryCategory: item.primaryCategory,
     );
 
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: Colors.white,
       isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      constraints: const BoxConstraints(maxWidth: 520),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (sheetContext) {
-        return SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+      builder: (BuildContext sheetContext) {
+        final double maxHeight = MediaQuery.sizeOf(sheetContext).height * 0.80;
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: SafeArea(
+            top: false,
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Center(
                   child: Container(
+                    margin: const EdgeInsets.only(top: 10, bottom: 8),
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
                       color: const Color(0xFFCBD5E1),
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(999),
                     ),
                   ),
                 ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 22,
-                      backgroundColor: style.bgColor,
-                      child: Icon(style.icon, color: style.color, size: 22),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Detail Aktivitas',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: _navyDark,
-                            ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 2, 12, 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Detail Catatan Audit',
+                          style: AppTypography.headingStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w700,
+                            color: _navyPrimary,
                           ),
-                          const SizedBox(height: 3),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: style.bgColor,
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Text(
-                                  primaryCategory,
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: style.color,
-                                  ),
-                                ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Tutup',
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                        style: IconButton.styleFrom(
+                          backgroundColor: const Color(0xFFF4F7FB),
+                          foregroundColor: _navyPrimary,
+                          minimumSize: const Size(36, 36),
+                          padding: const EdgeInsets.all(6),
+                        ),
+                        icon: const Icon(Icons.close_rounded, size: 20),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1, thickness: 0.8, color: _dividerColor),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: style.bgColor,
+                                borderRadius: BorderRadius.circular(11),
                               ),
-                              if (badge.toLowerCase() !=
-                                  primaryCategory.toLowerCase())
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 9,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFF1F5F9),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Text(
-                                    badge,
-                                    style: const TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: Color(0xFF475569),
+                              child: Icon(
+                                style.icon,
+                                size: 20,
+                                color: style.color,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: style.bgColor,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      item.primaryCategory,
+                                      style: AppTypography.headingStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: style.color,
+                                        letterSpacing: 0,
+                                      ),
                                     ),
                                   ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    item.action,
+                                    style: AppTypography.headingStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: _navyPrimary,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        Container(
+                          decoration: BoxDecoration(
+                            color: _bgSoft,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: _borderSoft),
+                          ),
+                          child: Column(
+                            children: <Widget>[
+                              _buildDetailRow(
+                                'Pelaku',
+                                item.actorRole.isNotEmpty
+                                    ? '${item.actor} (${item.actorRole})'
+                                    : item.actor,
+                              ),
+                              const Divider(
+                                height: 1,
+                                thickness: 0.8,
+                                color: _dividerColor,
+                              ),
+                              _buildDetailRow('Kategori', item.primaryCategory),
+                              const Divider(
+                                height: 1,
+                                thickness: 0.8,
+                                color: _dividerColor,
+                              ),
+                              _buildDetailRow('Waktu', item.fullTimeWita),
+                              for (final MapEntry<String, String> extra
+                                  in item.extras.entries) ...[
+                                const Divider(
+                                  height: 1,
+                                  thickness: 0.8,
+                                  color: _dividerColor,
                                 ),
+                                _buildDetailRow(extra.key, extra.value),
+                              ],
                             ],
                           ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Tutup',
-                      onPressed: () => Navigator.of(sheetContext).pop(),
-                      icon: const Icon(
-                        Icons.close_rounded,
-                        color: Color(0xFF64748B),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: _bgSoft,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Keterangan Aktivitas',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        action,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: _navyDark,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Column(
-                    children: [
-                      _buildDetailInfoRow(
-                        icon: Icons.person_outline_rounded,
-                        label: 'Pelaku',
-                        value: actorRole.isNotEmpty
-                            ? '$actor ($actorRole)'
-                            : actor,
-                      ),
-                      const Divider(height: 18, color: Color(0xFFF1F5F9)),
-                      _buildDetailInfoRow(
-                        icon: Icons.schedule_rounded,
-                        label: 'Waktu Tercatat',
-                        value: timeStr,
-                      ),
-                      for (final MapEntry<String, String> extra
-                          in extras.entries) ...[
-                        const Divider(height: 18, color: Color(0xFFF1F5F9)),
-                        _buildDetailInfoRow(
-                          icon: Icons.info_outline_rounded,
-                          label: extra.key,
-                          value: extra.value,
                         ),
                       ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  height: 44,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _navyDark,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: () => Navigator.of(sheetContext).pop(),
-                    child: const Text(
-                      'Tutup',
-                      style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                   ),
                 ),
@@ -471,320 +736,35 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
     );
   }
 
-  Widget _buildDetailInfoRow({
-    required IconData icon,
-    required String label,
-    required String value,
-  }) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 17, color: _brightBlue),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF64748B),
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: _navyDark,
-                  height: 1.35,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final User? currentUser = FirebaseAuth.instance.currentUser;
-
-    return Container(
-      color: _bgSoft,
-      padding: const EdgeInsets.all(16.0),
-      child: Column(
+  Widget _buildDetailRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. FILTER KATEGORI AKTIVITAS INTERAKTIF (7 CHIP LENGKAP)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: _filters.map((filter) {
-                final bool isSelected = _selectedFilter == filter;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(filter),
-                    selected: isSelected,
-                    showCheckmark: false,
-                    onSelected: (_) => setState(() => _selectedFilter = filter),
-                    selectedColor: _navyDark,
-                    backgroundColor: Colors.white,
-                    labelStyle: TextStyle(
-                      color: isSelected ? Colors.white : _navyDark,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20),
-                      side: BorderSide(
-                        color: isSelected
-                            ? _navyDark
-                            : const Color(0xFFE2E8F0),
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
+          SizedBox(
+            width: 112,
+            child: Text(
+              label,
+              style: AppTypography.bodyStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                color: AppTypography.inkMuted,
+                height: 1.35,
+              ),
             ),
           ),
-          const SizedBox(height: 14),
-
-          // 2. DAFTAR TIMELINE AKTIVITAS REAL-TIME DARI FIRESTORE
+          const SizedBox(width: 10),
           Expanded(
-            child: StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection('audit_logs')
-                  .orderBy('timestamp', descending: true)
-                  .limit(50)
-                  .snapshots(),
-              builder: (context, auditSnapshot) {
-                return StreamBuilder<QuerySnapshot>(
-                  stream: FirebaseFirestore.instance
-                      .collection('audit_trail')
-                      .orderBy('waktu', descending: true)
-                      .limit(20)
-                      .snapshots(),
-                  builder: (context, trailSnapshot) {
-                    if (auditSnapshot.connectionState ==
-                        ConnectionState.waiting) {
-                      return const Center(
-                        child: CircularProgressIndicator(color: _navyDark),
-                      );
-                    }
-
-                    final List<Map<String, dynamic>> allEntries =
-                        <Map<String, dynamic>>[];
-
-                    // 1. Muat log dari koleksi audit_logs
-                    final auditDocs = auditSnapshot.data?.docs ?? [];
-                    for (final doc in auditDocs) {
-                      final Map<String, dynamic> data =
-                          doc.data() as Map<String, dynamic>;
-                      final String action =
-                          (data['action'] ?? 'Aktivitas Sistem').toString();
-                      final String rawCategory =
-                          (data['category'] ?? 'Kelola Data').toString();
-                      final String rawBadge = (data['badge'] ?? '').toString();
-                      final String primaryCategory = _resolvePrimaryCategory(
-                        rawCategory: rawCategory,
-                        rawBadge: rawBadge,
-                        action: action,
-                      );
-                      final String badge = rawBadge.trim().isNotEmpty
-                          ? rawBadge.trim()
-                          : primaryCategory;
-                      final DateTime dt = _extractDateTime(data['timestamp']);
-
-                      final Map<String, String> extras = <String, String>{};
-                      final String kelas =
-                          (data['kelas'] ?? '').toString().trim();
-                      final String mapel = (data['mataPelajaran'] ??
-                              data['mapel'] ??
-                              '')
-                          .toString()
-                          .trim();
-                      final String pertemuan =
-                          (data['pertemuan'] ?? data['pertemuanKe'] ?? '')
-                              .toString()
-                              .trim();
-                      final String deviceName = (data['device_name'] ??
-                              data['nama_perangkat'] ??
-                              '')
-                          .toString()
-                          .trim();
-                      final String nisnNip =
-                          (data['nisn_nip'] ?? '').toString().trim();
-
-                      if (kelas.isNotEmpty && kelas != '-') {
-                        extras['Kelas'] = kelas;
-                      }
-                      if (mapel.isNotEmpty && mapel != '-') {
-                        extras['Mata Pelajaran'] = mapel;
-                      }
-                      if (pertemuan.isNotEmpty && pertemuan != '0') {
-                        extras['Pertemuan'] = 'Pertemuan $pertemuan';
-                      }
-                      if (deviceName.isNotEmpty && deviceName != '-') {
-                        extras['Perangkat'] = deviceName;
-                      }
-                      if (nisnNip.isNotEmpty && nisnNip != '-') {
-                        extras['NISN / NIP'] = nisnNip;
-                      }
-
-                      final String inferredRole =
-                          (data['actor_role'] ?? '').toString().trim().isNotEmpty
-                              ? data['actor_role'].toString().trim()
-                              : (primaryCategory == 'Sesi'
-                                  ? 'Guru'
-                                  : (data['actor_name'] ?? '')
-                                              .toString()
-                                              .toLowerCase() ==
-                                          'sistem'
-                                      ? 'Sistem'
-                                      : 'Administrator');
-
-                      allEntries.add(<String, dynamic>{
-                        'action': action,
-                        'actor': (data['actor_name'] ?? 'Admin').toString(),
-                        'actorRole': inferredRole,
-                        'sortTime': dt,
-                        'timeStr': _formatDateTimeWita(dt),
-                        'rawCategory': rawCategory,
-                        'primaryCategory': primaryCategory,
-                        'badge': badge,
-                        'extras': extras,
-                      });
-                    }
-
-                    // 2. Muat log keamanan perangkat dari koleksi audit_trail
-                    final trailDocs = trailSnapshot.data?.docs ?? [];
-                    for (final doc in trailDocs) {
-                      final Map<String, dynamic> data =
-                          doc.data() as Map<String, dynamic>;
-                      final DateTime dt = _extractDateTime(data['waktu']);
-                      final Map<String, String> extras = <String, String>{};
-                      final String devTry =
-                          (data['nama_perangkat_percobaan'] ?? '')
-                              .toString()
-                              .trim();
-                      final String uuidTry =
-                          (data['uuid_percobaan'] ?? '').toString().trim();
-                      final String uuidReg =
-                          (data['uuid_terdaftar'] ?? '').toString().trim();
-                      if (devTry.isNotEmpty) {
-                        extras['Perangkat Percobaan'] = devTry;
-                      }
-                      if (uuidTry.isNotEmpty) {
-                        extras['ID Perangkat Percobaan'] = uuidTry;
-                      }
-                      if (uuidReg.isNotEmpty) {
-                        extras['Perangkat Terdaftar'] = uuidReg;
-                      }
-
-                      allEntries.add(<String, dynamic>{
-                        'action': (data['jenis_pelanggaran'] ??
-                                'Peringatan Keamanan Perangkat')
-                            .toString(),
-                        'actor':
-                            (data['identifier'] ?? 'Pengguna').toString(),
-                        'actorRole': 'Siswa',
-                        'sortTime': dt,
-                        'timeStr': _formatDateTimeWita(dt),
-                        'rawCategory': 'Keamanan',
-                        'primaryCategory': 'Keamanan',
-                        'badge': 'Keamanan',
-                        'extras': extras,
-                      });
-                    }
-
-                    // 3. Tambahkan informasi sesi login aktif Admin saat ini
-                    if (currentUser != null) {
-                      final DateTime lastSignIn =
-                          currentUser.metadata.lastSignInTime ?? DateTime.now();
-                      final String actorEmailName =
-                          currentUser.email?.split('@').first ?? 'Admin';
-                      final String displayActor = actorEmailName.isNotEmpty
-                          ? actorEmailName[0].toUpperCase() +
-                              actorEmailName.substring(1)
-                          : 'Admin';
-                      allEntries.add(<String, dynamic>{
-                        'action': 'Masuk Administrator',
-                        'actor': displayActor,
-                        'actorRole': 'Administrator',
-                        'sortTime': lastSignIn,
-                        'timeStr': _formatDateTimeWita(lastSignIn),
-                        'rawCategory': 'Masuk',
-                        'primaryCategory': 'Masuk',
-                        'badge': 'Sukses',
-                        'extras': <String, String>{
-                          if ((currentUser.email ?? '').isNotEmpty)
-                            'Email': currentUser.email!,
-                        },
-                      });
-                    }
-
-                    allEntries.sort((a, b) {
-                      final DateTime dtA = a['sortTime'] as DateTime;
-                      final DateTime dtB = b['sortTime'] as DateTime;
-                      return dtB.compareTo(dtA);
-                    });
-
-                    final List<Map<String, dynamic>> filteredEntries =
-                        allEntries.where(_matchesSelectedFilter).toList();
-
-                    if (filteredEntries.isEmpty) {
-                      return Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(24),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.history_rounded,
-                              size: 44,
-                              color: Colors.grey.shade400,
-                            ),
-                            const SizedBox(height: 10),
-                            const Text(
-                              'Belum ada riwayat aktivitas pada kategori ini.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: _navyDark,
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }
-
-                    return ListView.builder(
-                      itemCount: filteredEntries.length,
-                      itemBuilder: (context, index) {
-                        final Map<String, dynamic> item =
-                            filteredEntries[index];
-                        return _buildTimelineItem(
-                          context: context,
-                          item: item,
-                          isLast: index == filteredEntries.length - 1,
-                        );
-                      },
-                    );
-                  },
-                );
-              },
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: AppTypography.tabularNumStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: AppTypography.inkBody,
+                height: 1.35,
+              ),
             ),
           ),
         ],
@@ -792,164 +772,872 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
     );
   }
 
-  Widget _buildTimelineItem({
-    required BuildContext context,
-    required Map<String, dynamic> item,
-    required bool isLast,
-  }) {
-    final String action = (item['action'] ?? 'Aktivitas Sistem').toString();
-    final String actor = (item['actor'] ?? 'Admin').toString();
-    final String timeStr = (item['timeStr'] ?? '-').toString();
-    final String primaryCategory =
-        (item['primaryCategory'] ?? 'Kelola Data').toString();
-    final String badge = (item['badge'] ?? primaryCategory).toString();
+  // ==================== BUILD ====================
 
+  @override
+  Widget build(BuildContext context) {
+    final List<_AuditEntry> allEntries = _buildEntries();
+    final List<_AuditEntry> filteredEntries =
+        allEntries.where(_matchesSelectedFilter).toList();
+    final List<_DateAuditGroup> dateGroups = _groupByDate(filteredEntries);
+
+    return Column(
+      children: [
+        // 1. FILTER KATEGORI RINGKAS (Sticky Bar)
+        Container(
+          width: double.infinity,
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(
+              bottom: BorderSide(color: _dividerColor, width: 1),
+            ),
+          ),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: _filters.map((String filter) {
+                final bool isSelected = _selectedFilter == filter;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Material(
+                    color: isSelected ? _navyPrimary : _bgSoft,
+                    borderRadius: BorderRadius.circular(999),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => setState(() => _selectedFilter = filter),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: isSelected ? _navyPrimary : _borderSoft,
+                          ),
+                        ),
+                        child: Text(
+                          filter,
+                          style: AppTypography.bodyStyle(
+                            fontSize: 12,
+                            fontWeight:
+                                isSelected ? FontWeight.w600 : FontWeight.w500,
+                            color: isSelected
+                                ? Colors.white
+                                : AppTypography.inkBody,
+                            height: 1.2,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+
+        // 2. DAFTAR CLEAN LIST TERKELOMPOK TANGGAL
+        Expanded(
+          child: RefreshIndicator(
+            color: _navyPrimary,
+            backgroundColor: Colors.white,
+            onRefresh: _handleRefresh,
+            child: _isLoading
+                ? const Center(
+                    child: CircularProgressIndicator(color: _navyPrimary),
+                  )
+                : dateGroups.isEmpty
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 20, 16, 28),
+                        children: <Widget>[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 28,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: _borderSoft),
+                            ),
+                            child: Text(
+                              _selectedFilter == 'Semua'
+                                  ? 'Belum ada catatan audit tersimpan.'
+                                  : 'Belum ada catatan audit pada kategori $_selectedFilter.',
+                              textAlign: TextAlign.center,
+                              style: AppTypography.bodyStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: AppTypography.inkMuted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                        itemCount: dateGroups.length,
+                        itemBuilder: (BuildContext context, int groupIdx) {
+                          final _DateAuditGroup group = dateGroups[groupIdx];
+                          return Padding(
+                            padding: EdgeInsets.only(
+                              bottom: groupIdx < dateGroups.length - 1 ? 18 : 0,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                    left: 2,
+                                    bottom: 8,
+                                  ),
+                                  child: Text(
+                                    group.headerLabel,
+                                    style: AppTypography.tabularNumStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTypography.inkMuted,
+                                      letterSpacing: 0.5,
+                                      useDisplayFont: true,
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  width: double.infinity,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(color: _borderSoft),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: Column(
+                                    children: <Widget>[
+                                      for (int i = 0;
+                                          i < group.entries.length;
+                                          i++) ...[
+                                        _buildAuditCleanRow(group.entries[i]),
+                                        if (i < group.entries.length - 1)
+                                          const Divider(
+                                            height: 1,
+                                            thickness: 0.8,
+                                            color: _dividerColor,
+                                            indent: 56,
+                                            endIndent: 16,
+                                          ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAuditCleanRow(_AuditEntry item) {
     final _ActivityStyle style = _resolveStyle(
-      action: action,
-      primaryCategory: primaryCategory,
+      action: item.action,
+      primaryCategory: item.primaryCategory,
     );
 
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Garis Timeline Kiri
-          Column(
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _showAuditDetailSheet(item),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
+              // Kiri: Kotak ikon lembut 38x38
               Container(
-                width: 11,
-                height: 11,
-                margin: const EdgeInsets.only(top: 22),
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(
+                  color: style.bgColor,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(
+                  style.icon,
+                  size: 19,
                   color: style.color,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: style.bgColor, width: 2.5),
                 ),
               ),
-              if (!isLast)
-                Expanded(
-                  child: Container(
-                    width: 2,
-                    color: const Color(0xFFCBD5E1),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(width: 12),
+              const SizedBox(width: 10),
 
-          // Kartu Konten Timeline Interaktif
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Material(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () => _showActivityDetailSheet(context, item),
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
+              // Tengah: Judul 2 baris penuh + meta ringkas (aktor • HH:mm WITA + tag kategori)
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      item.action,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.headingStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: _navyPrimary,
+                        height: 1.32,
+                      ),
                     ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    const SizedBox(height: 4),
+                    Row(
                       children: [
-                        CircleAvatar(
-                          radius: 20,
-                          backgroundColor: style.bgColor,
-                          child: Icon(style.icon, color: style.color, size: 20),
+                        Flexible(
+                          child: Text(
+                            '${item.actor} • ${item.clockWita}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.tabularNumStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w400,
+                              color: AppTypography.inkMuted,
+                              height: 1.25,
+                            ),
+                          ),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      action,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13,
-                                        color: _navyDark,
-                                        height: 1.25,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 9,
-                                      vertical: 3.5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: style.bgColor,
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Text(
-                                      badge,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: style.color,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 5),
-                              Text(
-                                actor,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xFF475569),
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Row(
-                                children: [
-                                  const Icon(
-                                    Icons.schedule_rounded,
-                                    size: 12,
-                                    color: Color(0xFF94A3B8),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Expanded(
-                                    child: Text(
-                                      timeStr,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: Color(0xFF64748B),
-                                      ),
-                                    ),
-                                  ),
-                                  const Icon(
-                                    Icons.chevron_right_rounded,
-                                    size: 16,
-                                    color: Color(0xFF94A3B8),
-                                  ),
-                                ],
-                              ),
-                            ],
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: style.bgColor,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            item.primaryCategory,
+                            maxLines: 1,
+                            style: AppTypography.bodyStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: style.color,
+                              height: 1.2,
+                            ),
                           ),
                         ),
                       ],
                     ),
-                  ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+
+              // Kanan: Chevron halus
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 19,
+                color: AppTypography.inkHint,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ======================================================
+// MODAL BOTTOM SHEET: KELOLA RIWAYAT AUDIT
+// ======================================================
+class _ManageAuditHistorySheet extends StatefulWidget {
+  const _ManageAuditHistorySheet();
+
+  @override
+  State<_ManageAuditHistorySheet> createState() =>
+      _ManageAuditHistorySheetState();
+}
+
+class _ManageAuditHistorySheetState extends State<_ManageAuditHistorySheet> {
+  static const Color _navyPrimary = Color(0xFF0B1F4B);
+  static const Color _accentBlue = Color(0xFF1E5AA8);
+  static const Color _dangerRed = Color(0xFFDC2626);
+  static const Color _surfaceSoft = Color(0xFFF4F7FB);
+  static const Color _dividerColor = Color(0xFFE8EEF5);
+
+  AuditLogRetentionSummary? _summary;
+  String? _loadError;
+  bool _isLoadingSummary = true;
+  bool _isProcessing = false;
+  String _processingMessage = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSummary();
+  }
+
+  Future<void> _loadSummary() async {
+    setState(() {
+      _isLoadingSummary = true;
+      _loadError = null;
+    });
+    try {
+      final AuditLogRetentionSummary summary =
+          await AuditLogService.getAuditLogRetentionSummary();
+      if (!mounted) return;
+      setState(() {
+        _summary = summary;
+        _isLoadingSummary = false;
+      });
+    } on AuditLogServiceException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = e.message;
+        _isLoadingSummary = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = 'Gagal memuat ringkasan catatan audit.';
+        _isLoadingSummary = false;
+      });
+    }
+  }
+
+  Future<void> _handlePruneOlderThan30Days() async {
+    final int olderCount = _summary?.olderThan30DaysCount ?? 0;
+    if (olderCount <= 0 || _isProcessing) return;
+
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogCtx) {
+        return AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          title: Text(
+            'Hapus Catatan > 30 Hari',
+            style: AppTypography.headingStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: _navyPrimary,
+            ),
+          ),
+          content: Text(
+            'Hapus $olderCount catatan audit yang lebih lama dari 30 hari? Tindakan ini tidak dapat dibatalkan.',
+            style: AppTypography.bodyStyle(
+              fontSize: 13,
+              color: AppTypography.inkSecondary,
+              height: 1.45,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: Text(
+                'Batal',
+                style: AppTypography.headingStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppTypography.inkMuted,
                 ),
               ),
             ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _navyPrimary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              child: Text(
+                'Hapus',
+                style: AppTypography.headingStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _isProcessing = true;
+      _processingMessage = 'Menghapus catatan lebih lama dari 30 hari...';
+    });
+
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    final NavigatorState navigator = Navigator.of(context);
+
+    try {
+      final AuditLogCleanupResult result =
+          await AuditLogService.pruneAuditLogsOlderThan30Days();
+      if (!mounted) return;
+      navigator.pop();
+      messenger.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: const Color(0xFF15803D),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          content: Text(result.message),
+        ),
+      );
+    } on AuditLogServiceException catch (e) {
+      if (!mounted) return;
+      setState(() => _isProcessing = false);
+      messenger.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: _dangerRed,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          content: Text(e.message),
+        ),
+      );
+    }
+  }
+
+  Future<void> _handleClearAllAuditLogs() async {
+    final int totalCount = _summary?.totalCount ?? 0;
+    if (totalCount <= 0 || _isProcessing) return;
+
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    final NavigatorState navigator = Navigator.of(context);
+
+    final ({AuditLogCleanupResult? result, String? errorMessage})? outcome =
+        await showDialog<
+            ({AuditLogCleanupResult? result, String? errorMessage})>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext dialogCtx) {
+        return _ClearAllAuditConfirmDialog(totalCount: totalCount);
+      },
+    );
+
+    if (outcome == null || !mounted) return;
+
+    if (outcome.result != null) {
+      navigator.pop();
+      messenger.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: const Color(0xFF15803D),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          content: Text(outcome.result!.message),
+        ),
+      );
+    } else if (outcome.errorMessage != null) {
+      messenger.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: _dangerRed,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          content: Text(outcome.errorMessage!),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final int olderCount = _summary?.olderThan30DaysCount ?? 0;
+    final int totalCount = _summary?.totalCount ?? 0;
+    final bool canPrune30 = !_isLoadingSummary && !_isProcessing && olderCount > 0;
+    final bool canClearAll = !_isLoadingSummary && !_isProcessing && totalCount > 0;
+
+    return PopScope(
+      canPop: !_isProcessing,
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Drag handle
+            Center(
+              child: Container(
+                margin: const EdgeInsets.only(top: 10, bottom: 8),
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFCBD5E1),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+
+            // Header
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 2, 12, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Kelola Riwayat Audit',
+                      style: AppTypography.headingStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w700,
+                        color: _navyPrimary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Tutup',
+                    onPressed: _isProcessing
+                        ? null
+                        : () => Navigator.of(context).pop(),
+                    style: IconButton.styleFrom(
+                      backgroundColor: _surfaceSoft,
+                      foregroundColor: _navyPrimary,
+                      minimumSize: const Size(36, 36),
+                      padding: const EdgeInsets.all(6),
+                    ),
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, thickness: 0.8, color: _dividerColor),
+
+            if (_isProcessing)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 28,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(
+                      width: 26,
+                      height: 26,
+                      child: CircularProgressIndicator(
+                        color: _navyPrimary,
+                        strokeWidth: 2.5,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      _processingMessage,
+                      textAlign: TextAlign.center,
+                      style: AppTypography.bodyStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: AppTypography.inkSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else if (_isLoadingSummary)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 28,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        color: _navyPrimary,
+                        strokeWidth: 2.2,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Menghitung catatan audit...',
+                      style: AppTypography.bodyStyle(
+                        fontSize: 13,
+                        color: AppTypography.inkMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else if (_loadError != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _loadError!,
+                      textAlign: TextAlign.center,
+                      style: AppTypography.bodyStyle(
+                        fontSize: 13,
+                        color: _dangerRed,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextButton(
+                      onPressed: _loadSummary,
+                      child: Text(
+                        'Coba lagi',
+                        style: AppTypography.headingStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: _accentBlue,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildActionRow(
+                      icon: Icons.auto_delete_outlined,
+                      iconColor: canPrune30 ? _accentBlue : AppTypography.inkHint,
+                      iconBg: canPrune30
+                          ? const Color(0xFFEFF6FF)
+                          : const Color(0xFFF1F5F9),
+                      title: 'Hapus Catatan > 30 Hari',
+                      titleColor:
+                          canPrune30 ? _navyPrimary : AppTypography.inkHint,
+                      subtitle: olderCount > 0
+                          ? '$olderCount catatan ditemukan'
+                          : 'Tidak ada catatan lebih lama dari 30 hari',
+                      enabled: canPrune30,
+                      onTap: _handlePruneOlderThan30Days,
+                    ),
+                    const Divider(
+                      height: 1,
+                      thickness: 0.8,
+                      color: _dividerColor,
+                      indent: 66,
+                      endIndent: 16,
+                    ),
+                    _buildActionRow(
+                      icon: Icons.delete_sweep_outlined,
+                      iconColor: canClearAll ? _dangerRed : AppTypography.inkHint,
+                      iconBg: canClearAll
+                          ? const Color(0xFFFEF2F2)
+                          : const Color(0xFFF1F5F9),
+                      title: 'Bersihkan Semua Catatan',
+                      titleColor:
+                          canClearAll ? _dangerRed : AppTypography.inkHint,
+                      subtitle: 'Hapus seluruh riwayat ($totalCount catatan)',
+                      enabled: canClearAll,
+                      onTap: _handleClearAllAuditLogs,
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActionRow({
+    required IconData icon,
+    required Color iconColor,
+    required Color iconBg,
+    required String title,
+    required Color titleColor,
+    required String subtitle,
+    required bool enabled,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(icon, size: 20, color: iconColor),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: AppTypography.headingStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: titleColor,
+                        height: 1.25,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: AppTypography.tabularNumStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w400,
+                        color: enabled
+                            ? AppTypography.inkMuted
+                            : AppTypography.inkHint,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 19,
+                color: enabled
+                    ? AppTypography.inkHint
+                    : AppTypography.inkHint.withValues(alpha: 0.45),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ======================================================
+// DIALOG KONFIRMASI 1-KETUK: BERSIHKAN SEMUA CATATAN
+// ======================================================
+class _ClearAllAuditConfirmDialog extends StatefulWidget {
+  final int totalCount;
+
+  const _ClearAllAuditConfirmDialog({required this.totalCount});
+
+  @override
+  State<_ClearAllAuditConfirmDialog> createState() =>
+      _ClearAllAuditConfirmDialogState();
+}
+
+class _ClearAllAuditConfirmDialogState
+    extends State<_ClearAllAuditConfirmDialog> {
+  static const Color _navyPrimary = Color(0xFF0B1F4B);
+  static const Color _dangerRed = Color(0xFFDC2626);
+
+  bool _isDeleting = false;
+
+  Future<void> _confirmAndClear() async {
+    if (_isDeleting) return;
+    setState(() => _isDeleting = true);
+
+    try {
+      final AuditLogCleanupResult result =
+          await AuditLogService.clearAllAuditLogs();
+      if (!mounted) return;
+      Navigator.of(context).pop((result: result, errorMessage: null));
+    } on AuditLogServiceException catch (e) {
+      if (!mounted) return;
+      Navigator.of(context).pop((result: null, errorMessage: e.message));
+    } catch (_) {
+      if (!mounted) return;
+      Navigator.of(context).pop((
+        result: null,
+        errorMessage: 'Gagal membersihkan catatan audit. Silakan coba lagi.',
+      ));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_isDeleting,
+      child: AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+        ),
+        title: Text(
+          'Bersihkan Semua Catatan',
+          style: AppTypography.headingStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: _navyPrimary,
+          ),
+        ),
+        content: Text(
+          'Seluruh ${widget.totalCount} catatan audit akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.',
+          style: AppTypography.tabularNumStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w400,
+            color: AppTypography.inkSecondary,
+            height: 1.45,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _isDeleting ? null : () => Navigator.of(context).pop(),
+            child: Text(
+              'Batal',
+              style: AppTypography.headingStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: _isDeleting
+                    ? AppTypography.inkHint
+                    : AppTypography.inkMuted,
+              ),
+            ),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: _dangerRed,
+              foregroundColor: Colors.white,
+              disabledBackgroundColor: _dangerRed.withValues(alpha: 0.72),
+              disabledForegroundColor: Colors.white,
+              minimumSize: const Size(112, 40),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: _isDeleting ? null : _confirmAndClear,
+            child: _isDeleting
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      color: Colors.white,
+                      strokeWidth: 2,
+                    ),
+                  )
+                : Text(
+                    'Bersihkan',
+                    style: AppTypography.headingStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
           ),
         ],
       ),

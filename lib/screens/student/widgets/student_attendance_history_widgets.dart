@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import '../services/class_service.dart';
+import '../../../services/database/class_service.dart';
+import '../../../widgets/responsive_container.dart';
 
 /// Model terstandar untuk satu baris riwayat kehadiran siswa (dari `attendance_records` / `izin`).
 class StudentAttendanceEntry {
@@ -427,7 +428,7 @@ class StudentAttendanceHistoryHelper {
   }
 }
 
-/// Modal Riwayat Kehadiran Individu Siswa untuk Guru pada tab "Rekap Kelas".
+/// Halaman Penuh Riwayat Kehadiran Individu Siswa untuk Guru pada tab "Rekap Kelas".
 class StudentAttendanceHistorySheet extends StatelessWidget {
   final String studentUid;
   final String studentName;
@@ -455,139 +456,169 @@ class StudentAttendanceHistorySheet extends StatelessWidget {
     required String teacherMapel,
     VoidCallback? onEditStatus,
   }) {
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => StudentAttendanceHistorySheet(
-        studentUid: studentUid,
-        studentName: studentName,
-        studentNisn: studentNisn,
-        studentClass: studentClass,
-        teacherMapel: teacherMapel,
-        onEditStatus: onEditStatus,
+    return Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => StudentAttendanceHistorySheet(
+          studentUid: studentUid,
+          studentName: studentName,
+          studentNisn: studentNisn,
+          studentClass: studentClass,
+          teacherMapel: teacherMapel,
+          onEditStatus: onEditStatus,
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final double maxHeight = MediaQuery.of(context).size.height * 0.88;
     final String initial = studentName.trim().isNotEmpty
         ? studentName.trim()[0].toUpperCase()
         : 'S';
 
-    return SafeArea(
-      top: false,
-      child: Center(
-        heightFactor: 1.0,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 680,
-            maxHeight: maxHeight,
-          ),
-          child: Container(
-            decoration: const BoxDecoration(
-              color: StudentAttendanceHistoryHelper.bgSoft,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+    return Scaffold(
+      backgroundColor: StudentAttendanceHistoryHelper.bgSoft,
+      appBar: AppBar(
+        backgroundColor: StudentAttendanceHistoryHelper.navyDark,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        leading: IconButton(
+          tooltip: 'Kembali',
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Riwayat Kehadiran Siswa',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // HEADER PUTIH IDENTITAS SISWA
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(16, 10, 12, 14),
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    borderRadius:
-                        BorderRadius.vertical(top: Radius.circular(22)),
-                    border: Border(
-                      bottom: BorderSide(color: Color(0xFFE2E8F0)),
+            Text(
+              '$studentClass • $teacherMapel',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+      body: ResponsiveContainer(
+        maxWidth: 820,
+        child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: FirebaseFirestore.instance
+              .collection('attendance_records')
+              .limit(250)
+              .snapshots(),
+          builder: (context, attSnap) {
+            return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: FirebaseFirestore.instance
+                  .collection('izin')
+                  .limit(150)
+                  .snapshots(),
+              builder: (context, leaveSnap) {
+                if ((attSnap.connectionState == ConnectionState.waiting &&
+                        !attSnap.hasData) ||
+                    (leaveSnap.connectionState == ConnectionState.waiting &&
+                        !leaveSnap.hasData)) {
+                  return const Center(
+                    child: CircularProgressIndicator(
+                      color: StudentAttendanceHistoryHelper.navyDark,
                     ),
-                  ),
+                  );
+                }
+
+                final StudentAttendanceSummaryData summary =
+                    StudentAttendanceHistoryHelper.buildSummary(
+                  attendanceDocs: attSnap.data?.docs ?? const [],
+                  leaveDocs: leaveSnap.data?.docs ?? const [],
+                  studentUid: studentUid,
+                  studentNisn: studentNisn,
+                  filterSubject: teacherMapel,
+                  filterClass: studentClass,
+                );
+
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
                   child: Column(
-                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // KARTU IDENTITAS SISWA & MAPEL
                       Container(
-                        width: 40,
-                        height: 4,
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFCBD5E1),
-                          borderRadius: BorderRadius.circular(10),
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          CircleAvatar(
-                            radius: 22,
-                            backgroundColor: const Color(0xFFEAF2FF),
-                            child: Text(
-                              initial,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: StudentAttendanceHistoryHelper.navyDark,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
                               children: [
-                                const Text(
-                                  'Riwayat Kehadiran Siswa',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color:
-                                        StudentAttendanceHistoryHelper.brightBlue,
+                                CircleAvatar(
+                                  radius: 23,
+                                  backgroundColor: const Color(0xFFEAF2FF),
+                                  child: Text(
+                                    initial,
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      color: StudentAttendanceHistoryHelper
+                                          .navyDark,
+                                    ),
                                   ),
                                 ),
-                                Text(
-                                  studentName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                    color:
-                                        StudentAttendanceHistoryHelper.navyDark,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'NISN: $studentNisn • $studentClass',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    color: Color(0xFF64748B),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        studentName,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.bold,
+                                          color: StudentAttendanceHistoryHelper
+                                              .navyDark,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'NISN: $studentNisn • $studentClass',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFF64748B),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
                             ),
-                          ),
-                          IconButton(
-                            tooltip: 'Tutup',
-                            onPressed: () => Navigator.of(context).pop(),
-                            icon: const Icon(
-                              Icons.close_rounded,
-                              color: Color(0xFF64748B),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Container(
+                            const SizedBox(height: 10),
+                            Container(
+                              width: double.infinity,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 10,
-                                vertical: 6,
+                                vertical: 7,
                               ),
                               decoration: BoxDecoration(
                                 color: StudentAttendanceHistoryHelper.bgSoft,
@@ -599,18 +630,18 @@ class StudentAttendanceHistorySheet extends StatelessWidget {
                                 children: [
                                   const Icon(
                                     Icons.menu_book_rounded,
-                                    size: 14,
+                                    size: 15,
                                     color:
                                         StudentAttendanceHistoryHelper.navyDark,
                                   ),
-                                  const SizedBox(width: 6),
+                                  const SizedBox(width: 7),
                                   Expanded(
                                     child: Text(
-                                      teacherMapel,
+                                      'Mata Pelajaran: $teacherMapel',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                        fontSize: 11.5,
+                                        fontSize: 12,
                                         fontWeight: FontWeight.bold,
                                         color: StudentAttendanceHistoryHelper
                                             .navyDark,
@@ -620,173 +651,124 @@ class StudentAttendanceHistorySheet extends StatelessWidget {
                                 ],
                               ),
                             ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _buildPercentageCard(summary),
+                      const SizedBox(height: 10),
+                      _buildFourStatsRow(summary),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.history_rounded,
+                            size: 16,
+                            color: StudentAttendanceHistoryHelper.navyDark,
                           ),
-                          if (onEditStatus != null) ...[
-                            const SizedBox(width: 8),
-                            ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor:
-                                    StudentAttendanceHistoryHelper.navyDark,
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                minimumSize: Size.zero,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                              ),
-                              onPressed: () {
-                                Navigator.of(context).pop();
-                                onEditStatus!();
-                              },
-                              icon: const Icon(
-                                Icons.edit_note_rounded,
-                                size: 16,
-                              ),
-                              label: const Text(
-                                'Ubah Status',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.bold,
-                                ),
+                          const SizedBox(width: 6),
+                          const Expanded(
+                            child: Text(
+                              'Catatan Pertemuan & Tanggal',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.bold,
+                                color: StudentAttendanceHistoryHelper.navyDark,
                               ),
                             ),
-                          ],
+                          ),
+                          Text(
+                            '${summary.total} Catatan',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
                         ],
                       ),
-                    ],
-                  ),
-                ),
-
-                // ISI RIWAYAT REAL-TIME
-                Flexible(
-                  child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                    stream: FirebaseFirestore.instance
-                        .collection('attendance_records')
-                        .limit(250)
-                        .snapshots(),
-                    builder: (context, attSnap) {
-                      return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                        stream: FirebaseFirestore.instance
-                            .collection('izin')
-                            .limit(150)
-                            .snapshots(),
-                        builder: (context, leaveSnap) {
-                          if ((attSnap.connectionState ==
-                                      ConnectionState.waiting &&
-                                  !attSnap.hasData) ||
-                              (leaveSnap.connectionState ==
-                                      ConnectionState.waiting &&
-                                  !leaveSnap.hasData)) {
-                            return const Padding(
-                              padding: EdgeInsets.all(32),
-                              child: Center(
-                                child: CircularProgressIndicator(
-                                  color: StudentAttendanceHistoryHelper.navyDark,
+                      const SizedBox(height: 8),
+                      if (summary.entries.isEmpty)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(20),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          child: const Column(
+                            children: [
+                              Icon(
+                                Icons.fact_check_outlined,
+                                size: 34,
+                                color: Color(0xFF94A3B8),
+                              ),
+                              SizedBox(height: 8),
+                              Text(
+                                'Belum ada riwayat kehadiran tercatat untuk mata pelajaran ini.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: Color(0xFF64748B),
                                 ),
                               ),
-                            );
-                          }
-
-                          final StudentAttendanceSummaryData summary =
-                              StudentAttendanceHistoryHelper.buildSummary(
-                            attendanceDocs: attSnap.data?.docs ?? const [],
-                            leaveDocs: leaveSnap.data?.docs ?? const [],
-                            studentUid: studentUid,
-                            studentNisn: studentNisn,
-                            filterSubject: teacherMapel,
-                            filterClass: studentClass,
-                          );
-
-                          return SingleChildScrollView(
-                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildPercentageCard(summary),
-                                const SizedBox(height: 10),
-                                _buildFourStatsRow(summary),
-                                const SizedBox(height: 14),
-                                Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.history_rounded,
-                                      size: 16,
-                                      color: StudentAttendanceHistoryHelper
-                                          .navyDark,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    const Expanded(
-                                      child: Text(
-                                        'Catatan Pertemuan & Tanggal',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.bold,
-                                          color: StudentAttendanceHistoryHelper
-                                              .navyDark,
-                                        ),
-                                      ),
-                                    ),
-                                    Text(
-                                      '${summary.total} Catatan',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: Color(0xFF64748B),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                if (summary.entries.isEmpty)
-                                  Container(
-                                    width: double.infinity,
-                                    padding: const EdgeInsets.all(20),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(
-                                        color: const Color(0xFFE2E8F0),
-                                      ),
-                                    ),
-                                    child: const Column(
-                                      children: [
-                                        Icon(
-                                          Icons.fact_check_outlined,
-                                          size: 34,
-                                          color: Color(0xFF94A3B8),
-                                        ),
-                                        SizedBox(height: 8),
-                                        Text(
-                                          'Belum ada riwayat kehadiran tercatat untuk mata pelajaran ini.',
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            fontSize: 12.5,
-                                            color: Color(0xFF64748B),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  )
-                                else
-                                  ...summary.entries.map(_buildEntryTile),
-                              ],
-                            ),
-                          );
-                        },
-                      );
-                    },
+                            ],
+                          ),
+                        )
+                      else
+                        ...summary.entries.map(_buildEntryTile),
+                    ],
                   ),
-                ),
-              ],
-            ),
-          ),
+                );
+              },
+            );
+          },
         ),
       ),
+      bottomNavigationBar: onEditStatus == null
+          ? null
+          : SafeArea(
+              top: false,
+              child: Container(
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+                ),
+                child: ResponsiveContainer(
+                  maxWidth: 820,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor:
+                              StudentAttendanceHistoryHelper.navyDark,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: onEditStatus,
+                        icon: const Icon(Icons.edit_note_rounded, size: 19),
+                        label: const Text(
+                          'Ubah Status Kehadiran',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
     );
   }
 

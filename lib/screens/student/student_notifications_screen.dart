@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../services/notification_service.dart';
-import '../widgets/responsive_container.dart';
+import '../../services/notification_service.dart';
+import '../../widgets/responsive_container.dart';
 
 class StudentNotificationsScreen extends StatefulWidget {
   final String uid;

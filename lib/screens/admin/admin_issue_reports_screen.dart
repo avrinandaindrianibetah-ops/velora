@@ -16,7 +16,6 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
   static const Color _navyDark = Color(0xFF0B2454);
   static const Color _brightBlue = Color(0xFF1769D2);
   static const Color _bgSoft = Color(0xFFF3F6FC);
-  static const Color _greenSuccess = Color(0xFF19B77A);
   static const Color _amberWaiting = Color(0xFFD97706);
 
   String _selectedFilter = 'Semua';
@@ -58,279 +57,36 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
     return '$day $month ${dt.year} • $hour:$minute WITA';
   }
 
-  Future<void> _showResolveDialog({
+  Future<void> _openResolveIssuePage({
     required String docId,
     required String reporterUid,
     required String reporterRole,
     required String reporterName,
+    required String identifier,
     required String category,
+    required String description,
+    required String createdTime,
+    required bool isResolved,
+    required String existingAdminNote,
+    String? resolvedTime,
   }) async {
-    final TextEditingController noteCtrl = TextEditingController();
-    bool isSaving = false;
-
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            return AlertDialog(
-              backgroundColor: Colors.white,
-              insetPadding: const EdgeInsets.symmetric(
-                horizontal: 20,
-                vertical: 24,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              title: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE1F7EE),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.task_alt_rounded,
-                      color: _greenSuccess,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'Tindak Lanjuti Laporan',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: _navyDark,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: _bgSoft,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            reporterName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: _navyDark,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Kategori: $category',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              color: Color(0xFF475569),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: noteCtrl,
-                      enabled: !isSaving,
-                      maxLines: 3,
-                      minLines: 3,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        labelText: 'Catatan Tindak Lanjut',
-                        hintText: 'Tambahkan catatan penanganan (opsional)...',
-                        alignLabelWithHint: true,
-                        hintStyle: const TextStyle(
-                          fontSize: 14,
-                          color: Color(0xFF94A3B8),
-                        ),
-                        labelStyle: const TextStyle(
-                          fontSize: 13.5,
-                          color: Color(0xFF475569),
-                          fontWeight: FontWeight.w600,
-                        ),
-                        floatingLabelStyle: const TextStyle(
-                          fontSize: 13.5,
-                          color: _navyDark,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        filled: true,
-                        fillColor: _bgSoft,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 14,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide:
-                              const BorderSide(color: Color(0xFFCBD5E1)),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide:
-                              const BorderSide(color: Color(0xFFCBD5E1)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(
-                            color: _navyDark,
-                            width: 1.6,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: isSaving
-                      ? null
-                      : () => Navigator.of(dialogCtx).pop(),
-                  child: const Text(
-                    'Batal',
-                    style: TextStyle(
-                      color: Color(0xFF64748B),
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _greenSuccess,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  onPressed: isSaving
-                      ? null
-                      : () async {
-                          setDialogState(() => isSaving = true);
-                          final String noteText = noteCtrl.text.trim();
-                          final String actorName = FirebaseAuth.instance
-                                  .currentUser?.email
-                                  ?.split('@')
-                                  .first ??
-                              'Admin';
-
-                          try {
-                            await FirebaseFirestore.instance
-                                .collection('issue_reports')
-                                .doc(docId)
-                                .set(
-                              {
-                                'status': 'Selesai',
-                                'adminNote': noteText,
-                                'resolvedAt': FieldValue.serverTimestamp(),
-                                'resolvedBy': actorName,
-                              },
-                              SetOptions(merge: true),
-                            );
-
-                            await NotificationService
-                                .sendIssueResolvedNotification(
-                              targetUserId: reporterUid,
-                              category: category,
-                              adminNote: noteText,
-                              targetRole: reporterRole,
-                            );
-
-                            try {
-                              await FirebaseFirestore.instance
-                                  .collection('audit_logs')
-                                  .add({
-                                'action':
-                                    'Menyelesaikan laporan kendala dari $reporterName',
-                                'actor_name': actorName,
-                                'category': 'Keamanan',
-                                'badge': 'Kendala',
-                                'timestamp': FieldValue.serverTimestamp(),
-                              });
-                            } catch (_) {}
-
-                            if (dialogCtx.mounted) {
-                              Navigator.of(dialogCtx).pop();
-                            }
-                            NotificationService
-                                .scaffoldMessengerKey.currentState
-                                ?.showSnackBar(
-                              SnackBar(
-                                behavior: SnackBarBehavior.floating,
-                                backgroundColor: _greenSuccess,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                content: Text(
-                                  'Laporan kendala dari $reporterName telah ditandai Selesai.',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            );
-                          } catch (_) {
-                            if (dialogCtx.mounted) {
-                              setDialogState(() => isSaving = false);
-                            }
-                            NotificationService
-                                .scaffoldMessengerKey.currentState
-                                ?.showSnackBar(
-                              const SnackBar(
-                                behavior: SnackBarBehavior.floating,
-                                backgroundColor: Color(0xFFDC2626),
-                                content: Text(
-                                  'Gagal memperbarui status laporan. Silakan coba lagi.',
-                                ),
-                              ),
-                            );
-                          }
-                        },
-                  icon: isSaving
-                      ? const SizedBox(
-                          width: 15,
-                          height: 15,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2,
-                          ),
-                        )
-                      : const Icon(Icons.check_rounded, size: 17),
-                  label: Text(
-                    isSaving ? 'Menyimpan...' : 'Simpan & Selesai',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-      },
+    await Navigator.of(context, rootNavigator: true).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => _AdminIssueReportDetailPage(
+          docId: docId,
+          reporterUid: reporterUid,
+          reporterRole: reporterRole,
+          reporterName: reporterName,
+          identifier: identifier,
+          category: category,
+          description: description,
+          createdTime: createdTime,
+          isResolved: isResolved,
+          existingAdminNote: existingAdminNote,
+          resolvedTime: resolvedTime,
+        ),
+      ),
     );
-
-    noteCtrl.dispose();
   }
 
   Widget _buildFilterChip({
@@ -848,7 +604,7 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
                                               BorderRadius.circular(12),
                                         ),
                                       ),
-                                      onPressed: () => _showResolveDialog(
+                                      onPressed: () => _openResolveIssuePage(
                                         docId: doc.id,
                                         reporterUid: (data['userId'] ??
                                                 data['uid'] ??
@@ -857,7 +613,15 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
                                             .trim(),
                                         reporterRole: rawRole,
                                         reporterName: reporterName,
+                                        identifier: identifier,
                                         category: category,
+                                        description: description,
+                                        createdTime: createdTime,
+                                        isResolved: isResolved,
+                                        existingAdminNote: adminNote,
+                                        resolvedTime: resolvedTs is Timestamp
+                                            ? _formatDateTime(resolvedTs)
+                                            : null,
                                       ),
                                       icon: const Icon(
                                         Icons.task_alt_rounded,
@@ -884,6 +648,518 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
         },
         ),
       ),
+    );
+  }
+}
+
+class _AdminIssueReportDetailPage extends StatefulWidget {
+  final String docId;
+  final String reporterUid;
+  final String reporterRole;
+  final String reporterName;
+  final String identifier;
+  final String category;
+  final String description;
+  final String createdTime;
+  final bool isResolved;
+  final String existingAdminNote;
+  final String? resolvedTime;
+
+  const _AdminIssueReportDetailPage({
+    required this.docId,
+    required this.reporterUid,
+    required this.reporterRole,
+    required this.reporterName,
+    required this.identifier,
+    required this.category,
+    required this.description,
+    required this.createdTime,
+    required this.isResolved,
+    required this.existingAdminNote,
+    this.resolvedTime,
+  });
+
+  @override
+  State<_AdminIssueReportDetailPage> createState() =>
+      _AdminIssueReportDetailPageState();
+}
+
+class _AdminIssueReportDetailPageState
+    extends State<_AdminIssueReportDetailPage> {
+  static const Color _navyDark = Color(0xFF0B2454);
+  static const Color _brightBlue = Color(0xFF1769D2);
+  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _greenSuccess = Color(0xFF19B77A);
+  static const Color _amberWaiting = Color(0xFFD97706);
+
+  late final TextEditingController _noteCtrl;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _noteCtrl = TextEditingController(text: widget.existingAdminNote);
+  }
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleSaveResolve() async {
+    FocusScope.of(context).unfocus();
+    setState(() => _isSaving = true);
+    final String noteText = _noteCtrl.text.trim();
+    final String actorName =
+        FirebaseAuth.instance.currentUser?.email?.split('@').first ?? 'Admin';
+
+    try {
+      await FirebaseFirestore.instance
+          .collection('issue_reports')
+          .doc(widget.docId)
+          .set(
+        {
+          'status': 'Selesai',
+          'adminNote': noteText,
+          'resolvedAt': FieldValue.serverTimestamp(),
+          'resolvedBy': actorName,
+        },
+        SetOptions(merge: true),
+      );
+
+      await NotificationService.sendIssueResolvedNotification(
+        targetUserId: widget.reporterUid,
+        category: widget.category,
+        adminNote: noteText,
+        targetRole: widget.reporterRole,
+      );
+
+      try {
+        await FirebaseFirestore.instance.collection('audit_logs').add({
+          'action': 'Menyelesaikan laporan kendala dari ${widget.reporterName}',
+          'actor_name': actorName,
+          'category': 'Keamanan',
+          'badge': 'Kendala',
+          'timestamp': FieldValue.serverTimestamp(),
+        });
+      } catch (_) {}
+
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+      NotificationService.scaffoldMessengerKey.currentState?.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: _greenSuccess,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          content: Text(
+            'Laporan kendala dari ${widget.reporterName} telah ditandai Selesai.',
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      NotificationService.scaffoldMessengerKey.currentState?.showSnackBar(
+        const SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: Color(0xFFDC2626),
+          content: Text(
+            'Gagal memperbarui status laporan. Silakan coba lagi.',
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isGuru = widget.reporterRole.toLowerCase().trim() == 'guru';
+    final String roleLabel = isGuru ? 'Guru' : 'Siswa';
+    final Color roleBg =
+        isGuru ? const Color(0xFFE1F7EE) : const Color(0xFFEAF2FF);
+    final Color roleColor = isGuru ? _greenSuccess : _brightBlue;
+
+    return Scaffold(
+      backgroundColor: _bgSoft,
+      appBar: AppBar(
+        backgroundColor: _navyDark,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        leading: IconButton(
+          tooltip: 'Kembali',
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
+        ),
+        titleSpacing: 0,
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Tindak Lanjut Laporan Kendala',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            Text(
+              'SMA Negeri 2 Tondano',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white70,
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+      body: ResponsiveContainer(
+        maxWidth: 760,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // KARTU 1: DETAIL LAPORAN KENDALA
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        CircleAvatar(
+                          radius: 21,
+                          backgroundColor: roleBg,
+                          child: Icon(
+                            isGuru
+                                ? Icons.co_present_rounded
+                                : Icons.school_rounded,
+                            size: 20,
+                            color: roleColor,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      widget.reporterName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.bold,
+                                        color: _navyDark,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: roleBg,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      roleLabel,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.bold,
+                                        color: roleColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                widget.identifier.isNotEmpty &&
+                                        widget.identifier != '-'
+                                    ? '${isGuru ? 'NIP' : 'NISN'}: ${widget.identifier}'
+                                    : 'Pelapor $roleLabel',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: widget.isResolved
+                                ? const Color(0xFFDCFCE7)
+                                : const Color(0xFFFFF3E0),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            widget.isResolved ? 'Selesai' : 'Menunggu',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: widget.isResolved
+                                  ? const Color(0xFF15803D)
+                                  : _amberWaiting,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEAF2FF),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            widget.category,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.bold,
+                              color: _navyDark,
+                            ),
+                          ),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.access_time_rounded,
+                              size: 13,
+                              color: Color(0xFF64748B),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              widget.createdTime,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Deskripsi Masalah',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: _navyDark,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: _bgSoft,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Text(
+                        widget.description,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Color(0xFF1E293B),
+                          height: 1.45,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // KARTU 2: FORM TINDAK LANJUT ADMIN
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.task_alt_rounded,
+                          size: 18,
+                          color: _greenSuccess,
+                        ),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Penanganan & Catatan Admin',
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.bold,
+                              color: _navyDark,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _noteCtrl,
+                      enabled: !_isSaving && !widget.isResolved,
+                      maxLines: 4,
+                      minLines: 4,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                        labelText: 'Catatan Tindak Lanjut',
+                        hintText: 'Tambahkan catatan penanganan (opsional)...',
+                        alignLabelWithHint: true,
+                        hintStyle: const TextStyle(
+                          fontSize: 14,
+                          color: Color(0xFF94A3B8),
+                        ),
+                        labelStyle: const TextStyle(
+                          fontSize: 13.5,
+                          color: Color(0xFF475569),
+                          fontWeight: FontWeight.w600,
+                        ),
+                        floatingLabelStyle: const TextStyle(
+                          fontSize: 13.5,
+                          color: _navyDark,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        filled: true,
+                        fillColor: _bgSoft,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide:
+                              const BorderSide(color: Color(0xFFCBD5E1)),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide:
+                              const BorderSide(color: Color(0xFFCBD5E1)),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: const BorderSide(
+                            color: _navyDark,
+                            width: 1.6,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (widget.resolvedTime != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        'Diselesaikan pada ${widget.resolvedTime}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF15803D),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: widget.isResolved
+          ? null
+          : SafeArea(
+              top: false,
+              child: Container(
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+                ),
+                child: ResponsiveContainer(
+                  maxWidth: 760,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _greenSuccess,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: _isSaving ? null : _handleSaveResolve,
+                        icon: _isSaving
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  color: Colors.white,
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.check_rounded, size: 19),
+                        label: Text(
+                          _isSaving ? 'Menyimpan...' : 'Simpan & Tandai Selesai',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
     );
   }
 }
