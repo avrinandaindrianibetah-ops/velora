@@ -6,13 +6,14 @@ export '../models/school_class.dart';
 
 /// Layanan terpusat untuk mengelola koleksi Firestore `classes`,
 /// referential integrity (cascading update & safe delete guard),
-/// validasi keterkaitan data, serta sinkronisasi `kelasMengajar` guru.
+/// aturan unik Wali Kelas (`1 Kelas = 1 Wali Kelas`), serta pembacaan
+/// daftar kelas mengajar guru secara dinamis dari `schedules` (Single Source of Truth).
 class ClassService {
   ClassService._();
 
   static const List<String> tingkatOptions = MasterClasses.tingkatOptions;
 
-  /// Daftar tepat 9 rombel simetris resmi VELORA (`X-A..C`, `XI-A..C`, `XII-A..C`).
+  /// Daftar tepat 7 kelas resmi VELORA (`X`, `XI-A..C`, `XII-A..C`).
   static const List<({String id, String nama, String tingkat})> standardClasses =
       MasterClasses.standardClasses;
 
@@ -27,9 +28,291 @@ class ClassService {
         .toLowerCase();
   }
 
+  /// Mengembalikan `true` bila nama kelas adalah rombel lama Tingkat X yang
+  /// sudah disatukan (`Kelas X-A`, `Kelas X-B`, `Kelas X-C`, atau varian `X-A`/`X A`, dst.).
+  static bool isLegacySplitClassX(String raw) {
+    final String clean = normalizeClassName(raw).toUpperCase();
+    return clean == 'X-A' ||
+        clean == 'X A' ||
+        clean == 'X-B' ||
+        clean == 'X B' ||
+        clean == 'X-C' ||
+        clean == 'X C';
+  }
+
   static bool isStandardClassName(String raw) {
     final String norm = normalizeClassName(raw);
     return standardClasses.any((c) => normalizeClassName(c.nama) == norm);
+  }
+
+  /// Menstandarkan nilai field `wali_kelas` pada dokumen guru (`users`):
+  /// mengembalikan `""` jika kosong / `Bukan Wali Kelas`, atau nama kelas resmi (`"Kelas X"`, `"Kelas XI-A"`, dst.).
+  static String normalizeWaliKelasValue(dynamic raw) {
+    final String clean = (raw ?? '').toString().trim();
+    final String lower = clean.toLowerCase();
+    if (clean.isEmpty ||
+        clean == '-' ||
+        lower == 'null' ||
+        lower == 'bukan wali kelas' ||
+        lower == 'tidak ada') {
+      return '';
+    }
+    final String? std = normalizeToStandardClassName(clean);
+    if (std != null) return std;
+    return lower.startsWith('kelas ') ? clean : 'Kelas $clean';
+  }
+
+  /// Menurunkan ringkasan beban mengajar guru (`sessionCount`, daftar `classes` unik,
+  /// dan daftar `subjects` unik) langsung dari koleksi `schedules` (Single Source of Truth).
+  static ({int sessionCount, List<String> classes, List<String> subjects})
+      extractTeacherTeachingSummaryFromDocs({
+    required Iterable<QueryDocumentSnapshot<Map<String, dynamic>>> scheduleDocs,
+    required String teacherUid,
+    String teacherName = '',
+  }) {
+    final String cleanUid = teacherUid.trim();
+    final String normTeacherName = teacherName
+        .trim()
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .replaceAll(RegExp(r'\.+$'), '')
+        .toLowerCase();
+
+    int sessionCount = 0;
+    final Map<String, String> uniqueClasses = <String, String>{};
+    final Map<String, String> uniqueSubjects = <String, String>{};
+
+    for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in scheduleDocs) {
+      final Map<String, dynamic> data = doc.data();
+      final String docGuruId =
+          (data['guru_uid'] ?? data['guruId'] ?? data['guru_id'] ?? '')
+              .toString()
+              .trim();
+      final String docGuruName = (data['guru_nama'] ??
+              data['guruName'] ??
+              data['nama_guru'] ??
+              data['guru'] ??
+              '')
+          .toString()
+          .trim()
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .replaceAll(RegExp(r'\.+$'), '')
+          .toLowerCase();
+
+      final bool matchesByUid = cleanUid.isNotEmpty && docGuruId == cleanUid;
+      final bool matchesByLegacyName = docGuruId.isEmpty &&
+          normTeacherName.isNotEmpty &&
+          docGuruName.isNotEmpty &&
+          docGuruName == normTeacherName;
+      if (!matchesByUid && !matchesByLegacyName) continue;
+
+      sessionCount++;
+
+      final String rawKelas = (data['kelas'] ?? '').toString().trim();
+      if (isValidRealClassName(rawKelas)) {
+        final String formatted = normalizeToStandardClassName(rawKelas) ??
+            (rawKelas.toLowerCase().startsWith('kelas ')
+                ? rawKelas
+                : 'Kelas $rawKelas');
+        uniqueClasses[normalizeClassName(formatted)] = formatted;
+      }
+
+      final String rawMapel = (data['mataPelajaran'] ??
+              data['mapel'] ??
+              data['mata_pelajaran'] ??
+              data['nama_mapel'] ??
+              '')
+          .toString()
+          .trim();
+      if (rawMapel.isNotEmpty && rawMapel != '-') {
+        uniqueSubjects.putIfAbsent(rawMapel.toLowerCase(), () => rawMapel);
+      }
+    }
+
+    final List<String> sortedClasses = uniqueClasses.values.toList()
+      ..sort(compareClassNames);
+    final List<String> sortedSubjects = uniqueSubjects.values.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+
+    return (
+      sessionCount: sessionCount,
+      classes: sortedClasses,
+      subjects: sortedSubjects,
+    );
+  }
+
+  /// Membaca ringkasan sesi & kelas unik yang diampu seorang guru langsung dari `schedules`.
+  static Future<({int sessionCount, List<String> classes, List<String> subjects})>
+      getTeacherTeachingSummaryFromSchedules({
+    required String teacherUid,
+    String teacherName = '',
+  }) async {
+    if (teacherUid.trim().isEmpty && teacherName.trim().isEmpty) {
+      return (
+        sessionCount: 0,
+        classes: const <String>[],
+        subjects: const <String>[],
+      );
+    }
+    final QuerySnapshot<Map<String, dynamic>> snap = await FirebaseFirestore
+        .instance
+        .collection('schedules')
+        .get()
+        .timeout(const Duration(seconds: 6));
+    return extractTeacherTeachingSummaryFromDocs(
+      scheduleDocs: snap.docs,
+      teacherUid: teacherUid,
+      teacherName: teacherName,
+    );
+  }
+
+  /// Menetapkan `wali_kelas` pada dokumen guru (`users`) sekaligus menjaga aturan unik
+  /// **1 Kelas = 1 Wali Kelas** dalam satu `WriteBatch` bersih:
+  /// - Mengosongkan `wali_kelas` milik guru lain yang sebelumnya memegang kelas yang sama.
+  /// - Menyimpan `wali_kelas` (`""` jika `Bukan Wali Kelas`, atau `"Kelas X-A"`) pada guru target.
+  /// - Menjaga keselarasan `waliKelasId` / `waliKelasNama` pada koleksi `classes`.
+  static Future<({String normalizedWaliKelas, String? previousWaliUid, String? previousWaliName})>
+      assignTeacherWaliKelas({
+    required String targetUid,
+    required String targetTeacherName,
+    required String rawWaliKelas,
+    bool updateTargetUserDoc = true,
+  }) async {
+    final String cleanTargetUid = targetUid.trim();
+    if (cleanTargetUid.isEmpty) {
+      return (
+        normalizedWaliKelas: '',
+        previousWaliUid: null,
+        previousWaliName: null,
+      );
+    }
+
+    final String cleanWaliKelas = normalizeWaliKelasValue(rawWaliKelas);
+    final String normNewClass = normalizeClassName(cleanWaliKelas);
+    final String cleanTeacherName = targetTeacherName.trim();
+    final FirebaseFirestore db = FirebaseFirestore.instance;
+
+    final List<QuerySnapshot<Map<String, dynamic>>> snaps =
+        await Future.wait<QuerySnapshot<Map<String, dynamic>>>(<Future<
+            QuerySnapshot<Map<String, dynamic>>>>[
+      db
+          .collection('users')
+          .where('role', isEqualTo: 'guru')
+          .get()
+          .timeout(const Duration(seconds: 6)),
+      db.collection('classes').get().timeout(const Duration(seconds: 6)),
+    ]);
+
+    final QuerySnapshot<Map<String, dynamic>> guruSnap = snaps[0];
+    final QuerySnapshot<Map<String, dynamic>> classSnap = snaps[1];
+
+    String? previousWaliUid;
+    String? previousWaliName;
+
+    final WriteBatch batch = db.batch();
+    int ops = 0;
+
+    // 1. Jika memilih kelas perwalian, kosongkan `wali_kelas` milik guru lain yang memegang kelas sama
+    if (normNewClass.isNotEmpty) {
+      for (final QueryDocumentSnapshot<Map<String, dynamic>> doc
+          in guruSnap.docs) {
+        if (doc.id == cleanTargetUid) continue;
+        final Map<String, dynamic> data = doc.data();
+        final String existingWali =
+            normalizeWaliKelasValue(data['wali_kelas'] ?? data['waliKelas']);
+        if (normalizeClassName(existingWali) == normNewClass) {
+          previousWaliUid ??= doc.id;
+          previousWaliName ??=
+              (data['nama_lengkap'] ?? data['nama'] ?? 'Guru Lain')
+                  .toString()
+                  .trim();
+          batch.set(
+            doc.reference,
+            <String, dynamic>{
+              'wali_kelas': '',
+              if (data.containsKey('waliKelas'))
+                'waliKelas': FieldValue.delete(),
+              'updated_at': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true),
+          );
+          ops++;
+        }
+      }
+    }
+
+    // 2. Simpan field standar `wali_kelas` pada guru target
+    if (updateTargetUserDoc) {
+      batch.set(
+        db.collection('users').doc(cleanTargetUid),
+        <String, dynamic>{
+          'wali_kelas': cleanWaliKelas,
+          'waliKelas': FieldValue.delete(),
+          'updated_at': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+      ops++;
+    }
+
+    // 3. Sinkronkan referensi `waliKelasId` / `waliKelasNama` pada koleksi `classes`
+    for (final QueryDocumentSnapshot<Map<String, dynamic>> cDoc
+        in classSnap.docs) {
+      final Map<String, dynamic> cData = cDoc.data();
+      final String cNorm = normalizeClassName((cData['nama'] ?? '').toString());
+      final String cWaliId = (cData['waliKelasId'] ?? '').toString().trim();
+      final String cWaliNama = (cData['waliKelasNama'] ?? '').toString().trim();
+
+      if (normNewClass.isNotEmpty && cNorm == normNewClass) {
+        if (cWaliId.isNotEmpty && cWaliId != cleanTargetUid) {
+          previousWaliUid ??= cWaliId;
+          previousWaliName ??= cWaliNama.isNotEmpty ? cWaliNama : 'Guru Lain';
+        }
+        batch.set(
+          cDoc.reference,
+          <String, dynamic>{
+            'waliKelasId': cleanTargetUid,
+            'waliKelasNama': cleanTeacherName,
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+        ops++;
+      } else if (cWaliId == cleanTargetUid) {
+        batch.set(
+          cDoc.reference,
+          <String, dynamic>{
+            'waliKelasId': '',
+            'waliKelasNama': '',
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+        ops++;
+      }
+    }
+
+    if (ops > 0) {
+      await batch.commit();
+    }
+
+    return (
+      normalizedWaliKelas: cleanWaliKelas,
+      previousWaliUid: previousWaliUid,
+      previousWaliName: previousWaliName,
+    );
+  }
+
+  /// Melepaskan jabatan wali kelas dari guru (dipakai saat hapus akun guru / ubah peran).
+  static Future<void> clearTeacherWaliKelas(
+    String teacherUid, {
+    bool updateTargetUserDoc = true,
+  }) async {
+    await assignTeacherWaliKelas(
+      targetUid: teacherUid,
+      targetTeacherName: '',
+      rawWaliKelas: '',
+      updateTargetUserDoc: updateTargetUserDoc,
+    );
   }
 
   static int _standardOrderIndex(String rawNama) {
@@ -42,11 +325,11 @@ class ClassService {
     return 999;
   }
 
-  /// Memetakan nama kelas generik/lama ke 9 rombel simetris resmi:
-  /// - `Kelas X`, `X`, `X-A` -> `Kelas X-A` (tetap pertahankan `X-B`, `X-C`)
+  /// Memetakan nama kelas generik/lama ke 7 kelas resmi SMA Negeri 2 Tondano:
+  /// - `Kelas X`, `X`, `X-A`, `X-B`, `X-C` -> `Kelas X` (1 Rombel Tingkat X)
   /// - `Kelas XI`, `XI`, `XI-A` -> `Kelas XI-A` (tetap pertahankan `XI-B`, `XI-C`)
   /// - `Kelas XII`, `XII`, `XII-A` -> `Kelas XII-A` (tetap pertahankan `XII-B`, `XII-C`)
-  /// Mengembalikan `null` untuk rombel kustom lain (mis. `Kelas X-1`) agar tidak tertimpa.
+  /// Mengembalikan `null` untuk rombel kustom lain (mis. `Kelas XI-D`) agar tidak tertimpa.
   static String? normalizeToStandardClassName(String raw) {
     final String clean = normalizeClassName(raw).toUpperCase();
     if (clean.isEmpty || clean == '-') return null;
@@ -63,11 +346,16 @@ class ClassService {
     if (clean == 'XI-B' || clean == 'XI B') return 'Kelas XI-B';
     if (clean == 'XI-C' || clean == 'XI C') return 'Kelas XI-C';
 
-    if (clean == 'X-A' || clean == 'X A' || clean == 'X') {
-      return 'Kelas X-A';
+    if (clean == 'X' ||
+        clean == 'X-' ||
+        clean == 'X-A' ||
+        clean == 'X A' ||
+        clean == 'X-B' ||
+        clean == 'X B' ||
+        clean == 'X-C' ||
+        clean == 'X C') {
+      return 'Kelas X';
     }
-    if (clean == 'X-B' || clean == 'X B') return 'Kelas X-B';
-    if (clean == 'X-C' || clean == 'X C') return 'Kelas X-C';
 
     return null;
   }
@@ -118,13 +406,15 @@ class ClassService {
     ).hasMatch(raw.trim());
   }
 
-  /// Memformat input tingkat (`X`/`XI`/`XII`) dan kode rombel wajib
-  /// menjadi format nama kelas seragam (`Kelas X-A`, `Kelas XI-B`, `Kelas XII-C`, dst.).
-  /// Mengembalikan string kosong bila kode rombel belum diisi.
+  /// Memformat input tingkat (`X`/`XI`/`XII`) dan kode rombel menjadi
+  /// format nama kelas seragam (`Kelas X`, `Kelas XI-B`, `Kelas XII-C`, dst.).
+  /// Khusus Tingkat `X`, kode rombel kosong menghasilkan **`Kelas X`** (1 rombel).
   static String formatClassName(String tingkat, String rawRombel) {
     final String cleanTingkat = tingkat.trim().toUpperCase();
     final String rombel = normalizeRombelInput(cleanTingkat, rawRombel);
-    if (rombel.isEmpty) return '';
+    if (rombel.isEmpty) {
+      return cleanTingkat == 'X' ? 'Kelas X' : '';
+    }
     return 'Kelas $cleanTingkat-$rombel';
   }
 
@@ -159,6 +449,70 @@ class ClassService {
     return a.toLowerCase().compareTo(b.toLowerCase());
   }
 
+  /// Menyatukan dokumen kelas lama Tingkat X (`Kelas X-A`, `Kelas X-B`, `Kelas X-C`)
+  /// secara bersih ke 1 entri `Kelas X` (1 Rombel) tanpa menghilangkan data wali kelas
+  /// yang sudah ada, agar seluruh dropdown & picker selalu konsisten dengan 7 kelas resmi.
+  static List<SchoolClass> _consolidateLegacyClassXList(
+    Iterable<SchoolClass> rawList,
+  ) {
+    final List<SchoolClass> result = <SchoolClass>[];
+    SchoolClass? unifiedClassX;
+    String classXWaliId = '';
+    String classXWaliNama = '';
+    Timestamp? classXCreatedAt;
+
+    for (final SchoolClass item in rawList) {
+      final String cleanName = item.nama.trim();
+      if (cleanName.isEmpty) continue;
+
+      final String norm = normalizeClassName(cleanName);
+      final bool isClassXFamily = norm == 'x' || isLegacySplitClassX(cleanName);
+      if (isClassXFamily) {
+        if (norm == 'x') {
+          unifiedClassX = item;
+          if (item.waliKelasId.isNotEmpty) {
+            classXWaliId = item.waliKelasId;
+            classXWaliNama = item.waliKelasNama;
+          }
+          classXCreatedAt ??= item.createdAt;
+        } else {
+          if (classXWaliId.isEmpty && item.waliKelasId.isNotEmpty) {
+            classXWaliId = item.waliKelasId;
+            classXWaliNama = item.waliKelasNama;
+          }
+          classXCreatedAt ??= item.createdAt;
+          unifiedClassX ??= SchoolClass(
+            id: 'kelas_x',
+            nama: 'Kelas X',
+            tingkat: 'X',
+            waliKelasId: classXWaliId,
+            waliKelasNama: classXWaliNama,
+            createdAt: classXCreatedAt,
+          );
+        }
+        continue;
+      }
+
+      result.add(item);
+    }
+
+    if (unifiedClassX != null) {
+      result.add(
+        SchoolClass(
+          id: unifiedClassX.id.isNotEmpty ? unifiedClassX.id : 'kelas_x',
+          nama: 'Kelas X',
+          tingkat: 'X',
+          waliKelasId: classXWaliId,
+          waliKelasNama: classXWaliNama,
+          createdAt: classXCreatedAt ?? unifiedClassX.createdAt,
+        ),
+      );
+    }
+
+    result.sort(compareSchoolClasses);
+    return result;
+  }
+
   /// Stream real-time daftar kelas dari koleksi `classes`,
   /// diurutkan berdasarkan tingkat (`X` -> `XI` -> `XII`) lalu abjad nama kelas.
   static Stream<List<SchoolClass>> streamClasses() {
@@ -170,8 +524,7 @@ class ClassService {
           .map(SchoolClass.fromDoc)
           .where((c) => c.nama.isNotEmpty)
           .toList();
-      list.sort(compareSchoolClasses);
-      return list;
+      return _consolidateLegacyClassXList(list);
     });
   }
 
@@ -186,12 +539,11 @@ class ClassService {
         .map(SchoolClass.fromDoc)
         .where((c) => c.nama.isNotEmpty)
         .toList();
-    list.sort(compareSchoolClasses);
-    return list;
+    return _consolidateLegacyClassXList(list);
   }
 
   /// Inisialisasi satu kali: jika koleksi `classes` benar-benar masih kosong,
-  /// isi tepat 9 rombel simetris resmi (`Kelas X-A`..`C`, `Kelas XI-A`..`C`, `Kelas XII-A`..`C`)
+  /// isi tepat 7 kelas resmi (`Kelas X`, `Kelas XI-A..C`, `Kelas XII-A..C`)
   /// menggunakan ID deterministik.
   static Future<void> bootstrapFromActiveUsersIfEmpty() async {
     try {
@@ -293,9 +645,10 @@ class ClassService {
 
   /// Memperbarui data kelas sekaligus menjaga **Referential Integrity** via `WriteBatch`
   /// (dipecah per maks 400 operasi):
-  /// - Memperbarui dokumen di koleksi `classes`.
+  /// - Memperbarui dokumen di koleksi `classes` & menyinkronkan `wali_kelas` pada dokumen guru (`users`)
+  ///   sesuai aturan unik 1 Kelas = 1 Wali Kelas.
   /// - Jika nama kelas berubah, menyinkronkan seluruh dokumen `schedules` (termasuk nama ruang default),
-  ///   seluruh dokumen `users` role `siswa` (`kelas`), serta daftar `kelasMengajar`/`kelas_ampu` guru.
+  ///   seluruh dokumen `users` role `siswa` (`kelas`), serta `wali_kelas` guru terkait.
   /// - Mencatat entri perubahan ke `audit_logs`.
   static Future<ClassCascadeUpdateResult> updateClassWithCascade({
     required String docId,
@@ -309,6 +662,8 @@ class ClassService {
     final String cleanOldName = oldName.trim();
     final String cleanNewName = newName.trim();
     final String cleanTingkat = newTingkat.trim().toUpperCase();
+    final String cleanWaliId = waliKelasId.trim();
+    final String cleanWaliNama = waliKelasNama.trim();
 
     final bool duplicate = await isClassNameDuplicate(
       cleanNewName,
@@ -322,6 +677,7 @@ class ClassService {
     final bool nameChanged =
         cleanOldName.toLowerCase() != cleanNewName.toLowerCase();
     final String oldNorm = normalizeClassName(cleanOldName);
+    final String newNorm = normalizeClassName(cleanNewName);
 
     WriteBatch batch = db.batch();
     int batchOps = 0;
@@ -339,13 +695,39 @@ class ClassService {
       <String, dynamic>{
         'nama': cleanNewName,
         'tingkat': cleanTingkat,
-        'waliKelasId': waliKelasId.trim(),
-        'waliKelasNama': waliKelasNama.trim(),
+        'waliKelasId': cleanWaliId,
+        'waliKelasNama': cleanWaliNama,
         'updatedAt': FieldValue.serverTimestamp(),
       },
       SetOptions(merge: true),
     );
     batchOps++;
+
+    // Pastikan guru yang ditetapkan tidak masih tercatat sebagai wali di dokumen `classes` lain
+    if (cleanWaliId.isNotEmpty) {
+      final QuerySnapshot<Map<String, dynamic>> otherClassesSnap = await db
+          .collection('classes')
+          .get()
+          .timeout(const Duration(seconds: 6));
+      for (final otherDoc in otherClassesSnap.docs) {
+        if (otherDoc.id == docId) continue;
+        final String otherWaliId =
+            (otherDoc.data()['waliKelasId'] ?? '').toString().trim();
+        if (otherWaliId == cleanWaliId) {
+          batch.set(
+            otherDoc.reference,
+            <String, dynamic>{
+              'waliKelasId': '',
+              'waliKelasNama': '',
+              'updatedAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true),
+          );
+          batchOps++;
+          if (batchOps >= 400) await flushBatch();
+        }
+      }
+    }
 
     int updatedSchedules = 0;
     int updatedStudents = 0;
@@ -398,69 +780,74 @@ class ClassService {
           if (schedCollection == 'schedules') rethrow;
         }
       }
+    }
 
-      // 3. Sinkronkan seluruh akun siswa (`kelas`) & daftar kelas mengajar guru
-      final QuerySnapshot<Map<String, dynamic>> usersSnap = await db
-          .collection('users')
-          .get()
-          .timeout(const Duration(seconds: 10));
+    // 3. Sinkronkan seluruh akun siswa (`kelas`, bila nama berubah) & `wali_kelas` guru
+    final QuerySnapshot<Map<String, dynamic>> usersSnap = await db
+        .collection('users')
+        .get()
+        .timeout(const Duration(seconds: 10));
 
-      for (final doc in usersSnap.docs) {
-        final Map<String, dynamic> data = doc.data();
-        final String role =
-            (data['role'] ?? '').toString().trim().toLowerCase();
+    for (final doc in usersSnap.docs) {
+      final Map<String, dynamic> data = doc.data();
+      final String role = (data['role'] ?? '').toString().trim().toLowerCase();
 
-        if (role == 'siswa') {
-          final String studentClass =
-              (data['kelas'] ?? data['className'] ?? data['class'] ?? '')
-                  .toString()
-                  .trim();
-          if (normalizeClassName(studentClass) != oldNorm) continue;
+      if (role == 'siswa' && nameChanged && oldNorm.isNotEmpty) {
+        final String studentClass =
+            (data['kelas'] ?? data['className'] ?? data['class'] ?? '')
+                .toString()
+                .trim();
+        if (normalizeClassName(studentClass) != oldNorm) continue;
 
-          final Map<String, dynamic> studentUpdates = <String, dynamic>{
-            'kelas': cleanNewName,
-            if (data.containsKey('className')) 'className': cleanNewName,
-            if (data.containsKey('class')) 'class': cleanNewName,
-            'updated_at': FieldValue.serverTimestamp(),
-          };
-          batch.set(doc.reference, studentUpdates, SetOptions(merge: true));
-          updatedStudents++;
+        final Map<String, dynamic> studentUpdates = <String, dynamic>{
+          'kelas': cleanNewName,
+          if (data.containsKey('className')) 'className': cleanNewName,
+          if (data.containsKey('class')) 'class': cleanNewName,
+          'updated_at': FieldValue.serverTimestamp(),
+        };
+        batch.set(doc.reference, studentUpdates, SetOptions(merge: true));
+        updatedStudents++;
+        batchOps++;
+        if (batchOps >= 400) await flushBatch();
+      } else if (role == 'guru') {
+        final String currentWali =
+            normalizeWaliKelasValue(data['wali_kelas'] ?? data['waliKelas']);
+        final String currentWaliNorm = normalizeClassName(currentWali);
+        final bool isAssignedTarget =
+            cleanWaliId.isNotEmpty && doc.id == cleanWaliId;
+        final bool heldThisClass = currentWaliNorm.isNotEmpty &&
+            (currentWaliNorm == oldNorm || currentWaliNorm == newNorm);
+
+        if (isAssignedTarget) {
+          if (currentWali != cleanNewName) {
+            batch.set(
+              doc.reference,
+              <String, dynamic>{
+                'wali_kelas': cleanNewName,
+                if (data.containsKey('waliKelas'))
+                  'waliKelas': FieldValue.delete(),
+                'updated_at': FieldValue.serverTimestamp(),
+              },
+              SetOptions(merge: true),
+            );
+            updatedTeachers++;
+            batchOps++;
+            if (batchOps >= 400) await flushBatch();
+          }
+        } else if (heldThisClass) {
+          batch.set(
+            doc.reference,
+            <String, dynamic>{
+              'wali_kelas': '',
+              if (data.containsKey('waliKelas'))
+                'waliKelas': FieldValue.delete(),
+              'updated_at': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true),
+          );
+          updatedTeachers++;
           batchOps++;
           if (batchOps >= 400) await flushBatch();
-        } else if (role == 'guru') {
-          final dynamic rawKelasMengajar =
-              data['kelasMengajar'] ?? data['kelas_ampu'];
-          if (rawKelasMengajar is Iterable) {
-            bool changedTeacher = false;
-            final List<String> nextList = <String>[];
-            final Set<String> seenNorm = <String>{};
-            for (final dynamic item in rawKelasMengajar) {
-              final String itemStr = item.toString().trim();
-              if (itemStr.isEmpty) continue;
-              final String mapped = normalizeClassName(itemStr) == oldNorm
-                  ? cleanNewName
-                  : itemStr;
-              if (mapped != itemStr) changedTeacher = true;
-              if (seenNorm.add(normalizeClassName(mapped))) {
-                nextList.add(mapped);
-              }
-            }
-            if (changedTeacher) {
-              nextList.sort(compareClassNames);
-              batch.set(
-                doc.reference,
-                <String, dynamic>{
-                  'kelas_ampu': nextList,
-                  'kelasMengajar': nextList,
-                  'updated_at': FieldValue.serverTimestamp(),
-                },
-                SetOptions(merge: true),
-              );
-              updatedTeachers++;
-              batchOps++;
-              if (batchOps >= 400) await flushBatch();
-            }
-          }
         }
       }
     }
@@ -575,64 +962,5 @@ class ClassService {
       studentCount: 0,
       scheduleCount: 0,
     );
-  }
-
-  /// Menyinkronkan daftar `kelas_ampu` & `kelasMengajar` pada dokumen guru di `users`
-  /// berdasarkan jadwal aktif miliknya di koleksi `schedules`.
-  static Future<void> syncTeacherClassesFromSchedules({
-    required String teacherUid,
-    required String teacherName,
-  }) async {
-    if (teacherUid.trim().isEmpty) return;
-    try {
-      final FirebaseFirestore db = FirebaseFirestore.instance;
-      final QuerySnapshot<Map<String, dynamic>> schedSnap = await db
-          .collection('schedules')
-          .get()
-          .timeout(const Duration(seconds: 6));
-
-      final String cleanUid = teacherUid.trim();
-      final String normTeacherName =
-          teacherName.trim().toLowerCase().replaceAll(RegExp(r'\.+$'), '');
-      final Map<String, String> uniqueClasses = <String, String>{};
-
-      for (final doc in schedSnap.docs) {
-        final Map<String, dynamic> data = doc.data();
-        final String docGuruId =
-            (data['guruId'] ?? data['guru_id'] ?? data['guru_uid'] ?? '')
-                .toString()
-                .trim();
-        final String docGuruName = (data['guruName'] ??
-                data['nama_guru'] ??
-                data['guru'] ??
-                data['guru_nama'] ??
-                '')
-            .toString()
-            .trim()
-            .toLowerCase()
-            .replaceAll(RegExp(r'\.+$'), '');
-
-        final bool matches = docGuruId == cleanUid ||
-            (normTeacherName.isNotEmpty && docGuruName == normTeacherName);
-        if (!matches) continue;
-
-        final String rawKelas = (data['kelas'] ?? '').toString().trim();
-        if (!isValidRealClassName(rawKelas)) continue;
-        final String formatted = rawKelas.toLowerCase().startsWith('kelas ')
-            ? rawKelas
-            : 'Kelas $rawKelas';
-        uniqueClasses[normalizeClassName(formatted)] = formatted;
-      }
-
-      final List<String> sortedClasses = uniqueClasses.values.toList()
-        ..sort(compareClassNames);
-
-      await db.collection('users').doc(cleanUid).set(<String, dynamic>{
-        'kelas_ampu': sortedClasses,
-        'kelasMengajar': sortedClasses,
-      }, SetOptions(merge: true));
-    } catch (_) {
-      // Abaikan jika offline agar tidak menghambat proses utama
-    }
   }
 }

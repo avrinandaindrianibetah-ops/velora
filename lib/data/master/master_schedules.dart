@@ -1,3 +1,5 @@
+import 'master_teachers.dart';
+
 /// Template satu slot jadwal pada dataset Excel resmi SMA Negeri 2 Tondano.
 class MasterScheduleSlotTemplate {
   final String hari;
@@ -13,7 +15,8 @@ class MasterScheduleSlotTemplate {
   });
 }
 
-/// Representasi 1 sesi jadwal resmi hasil ekspansi untuk 9 Rombel Simetris.
+/// Representasi 1 sesi jadwal resmi hasil ekspansi untuk 7 Rombel Resmi
+/// (1 Kelas X + 3 Kelas XI + 3 Kelas XII = 131 sesi).
 class MasterOfficialScheduleSession {
   final String kelas;
   final String tingkat;
@@ -23,6 +26,7 @@ class MasterOfficialScheduleSession {
   final String jamMulai;
   final String jamSelesai;
   final String mapel;
+  final String guruNama;
 
   const MasterOfficialScheduleSession({
     required this.kelas,
@@ -33,11 +37,13 @@ class MasterOfficialScheduleSession {
     required this.jamMulai,
     required this.jamSelesai,
     required this.mapel,
+    required this.guruNama,
   });
 }
 
 /// Data master murni jadwal resmi Excel Semester Ganjil 2026/2027
-/// (9 Rombel Simetris, 165 sesi jadwal resmi).
+/// (7 Rombel Resmi: `Kelas X`, `XI-A..C`, `XII-A..C` = 131 sesi jadwal resmi:
+/// 68 Reguler + 63 Mapel Pilihan).
 ///
 /// Terpisah sepenuhnya dari layanan Firestore maupun data uji coba agar
 /// pembaruan jadwal semester berikutnya cukup dilakukan di folder `lib/data/master/`.
@@ -193,17 +199,15 @@ class MasterSchedules {
     MasterScheduleSlotTemplate(hari: 'Kamis', jamMulai: '14:30', jamSelesai: '16:00', mapel: 'Informatika'),
   ];
 
-  /// Membentuk tepat 165 sesi jadwal resmi untuk 9 Rombel Simetris:
-  /// - Kelas X-A: 17 sesi (Reguler)
-  /// - Kelas X-B: 17 sesi (Reguler)
-  /// - Kelas X-C: 17 sesi (Reguler)
+  /// Membentuk tepat **131 sesi jadwal resmi** (68 Reguler + 63 Mapel Pilihan) untuk 7 Kelas Resmi:
+  /// - Kelas X: 17 sesi (Reguler • Ruang X)
   /// - Kelas XI-A: 18 sesi (8 Reguler + 10 Mapil R1)
   /// - Kelas XI-B: 18 sesi (8 Reguler + 10 Mapil R2)
   /// - Kelas XI-C: 19 sesi (8 Reguler + 11 Mapil R3)
   /// - Kelas XII-A: 19 sesi (9 Reguler + 10 Mapil R1)
   /// - Kelas XII-B: 20 sesi (9 Reguler + 11 Mapil R2)
   /// - Kelas XII-C: 20 sesi (9 Reguler + 11 Mapil R3)
-  static List<MasterOfficialScheduleSession> buildOfficial165Sessions() {
+  static List<MasterOfficialScheduleSession> buildOfficial131Sessions() {
     final List<MasterOfficialScheduleSession> sessions =
         <MasterOfficialScheduleSession>[];
 
@@ -215,6 +219,11 @@ class MasterSchedules {
       required List<MasterScheduleSlotTemplate> slots,
     }) {
       for (final MasterScheduleSlotTemplate slot in slots) {
+        final String resolvedGuruNama = resolveOfficialTeacherName(
+              kategori: kategoriJadwal,
+              mapel: slot.mapel,
+            ) ??
+            '';
         sessions.add(
           MasterOfficialScheduleSession(
             kelas: kelas,
@@ -225,31 +234,18 @@ class MasterSchedules {
             jamMulai: slot.jamMulai,
             jamSelesai: slot.jamSelesai,
             mapel: slot.mapel,
+            guruNama: resolvedGuruNama,
           ),
         );
       }
     }
 
-    // Kelas X-A, X-B, X-C (masing-masing 17 sesi Reguler = 51 sesi)
+    // Kelas X (1 Rombel: 17 sesi Reguler • Ruang X)
     addSlots(
-      kelas: 'Kelas X-A',
+      kelas: 'Kelas X',
       tingkat: 'X',
       kategoriJadwal: kategoriReguler,
-      ruangan: 'Ruang X-A',
-      slots: regulerX,
-    );
-    addSlots(
-      kelas: 'Kelas X-B',
-      tingkat: 'X',
-      kategoriJadwal: kategoriReguler,
-      ruangan: 'Ruang X-B',
-      slots: regulerX,
-    );
-    addSlots(
-      kelas: 'Kelas X-C',
-      tingkat: 'X',
-      kategoriJadwal: kategoriReguler,
-      ruangan: 'Ruang X-C',
+      ruangan: 'Ruang X',
       slots: regulerX,
     );
 

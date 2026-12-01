@@ -1041,10 +1041,22 @@ class _PresenceScreenState extends State<PresenceScreen>
                 _studentClass.isNotEmpty ? _studentClass : '-';
             final String resolvedNisn =
                 _studentNisn.isNotEmpty ? _studentNisn : rawEmailName;
+            final String resolvedScheduleId =
+                (widget.scheduleId ?? '').trim().isNotEmpty
+                    ? widget.scheduleId!.trim()
+                    : (_latestSpecificSessionDoc?.data()?['scheduleId'] ??
+                            _latestSpecificSessionDoc?.data()?['schedule_id'] ??
+                            '')
+                        .toString()
+                        .trim();
 
             final Map<String, dynamic> attendancePayload = <String, dynamic>{
               'sessionId': targetSessionId,
               'session_id': targetSessionId,
+              if (resolvedScheduleId.isNotEmpty) ...{
+                'scheduleId': resolvedScheduleId,
+                'schedule_id': resolvedScheduleId,
+              },
               'userId': user.uid,
               'uid': user.uid,
               'siswa_id': user.uid,

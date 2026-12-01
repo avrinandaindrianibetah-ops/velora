@@ -33,9 +33,15 @@ class ProfileSharedWidgets {
     required Color roleBadgeBg,
     required Color roleBadgeTextColor,
     String? idLine,
+    String? secondaryBadgeLabel,
+    IconData? secondaryBadgeIcon,
+    Color secondaryBadgeBg = const Color(0xFFEEF2FF),
+    Color secondaryBadgeTextColor = const Color(0xFF1E40AF),
   }) {
     final String initials = extractInitials(namaLengkap);
     final bool showIdLine = idLine != null && idLine.trim().isNotEmpty;
+    final bool showSecondaryBadge =
+        secondaryBadgeLabel != null && secondaryBadgeLabel.trim().isNotEmpty;
 
     return Container(
       width: double.infinity,
@@ -93,31 +99,75 @@ class ProfileSharedWidgets {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: roleBadgeBg,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(roleIcon, size: 13, color: roleBadgeTextColor),
-                      const SizedBox(width: 5),
-                      Text(
-                        roleLabel,
-                        style: AppTypography.subtitle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w500,
-                          color: roleBadgeTextColor,
-                          height: 1.2,
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: roleBadgeBg,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(roleIcon, size: 13, color: roleBadgeTextColor),
+                          const SizedBox(width: 5),
+                          Text(
+                            roleLabel,
+                            style: AppTypography.subtitle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w500,
+                              color: roleBadgeTextColor,
+                              height: 1.2,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (showSecondaryBadge)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: secondaryBadgeBg,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: secondaryBadgeTextColor.withValues(
+                              alpha: 0.22,
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (secondaryBadgeIcon != null) ...[
+                              Icon(
+                                secondaryBadgeIcon,
+                                size: 13,
+                                color: secondaryBadgeTextColor,
+                              ),
+                              const SizedBox(width: 5),
+                            ],
+                            Text(
+                              secondaryBadgeLabel.trim(),
+                              style: AppTypography.subtitle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: secondaryBadgeTextColor,
+                                height: 1.2,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
+                  ],
                 ),
                 if (showIdLine) ...[
                   const SizedBox(height: 6),

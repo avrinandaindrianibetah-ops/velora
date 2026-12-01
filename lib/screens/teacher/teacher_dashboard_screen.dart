@@ -7,9 +7,11 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/platform_io_helper.dart';
 import '../../core/utils/schedule_format_helper.dart';
+import '../../data/repositories/class_service.dart';
 import '../../data/repositories/data_migration_service.dart';
 import '../../data/repositories/security_settings_service.dart';
 import '../../services/notification_service.dart';
+import '../../widgets/common/class_level_filter.dart';
 import '../../widgets/common/profile_shared_widgets.dart';
 import '../../widgets/common/responsive_container.dart';
 import '../../widgets/common/student_attendance_history_widgets.dart';
@@ -46,12 +48,18 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
 
   String? _selectedClass;
   String? _selectedMapel;
+  ClassLevelFilter _selectedClassLevel = ClassLevelFilter.all;
 
-  // Filter Halaman Rekap Kelas (Pertemuan ke-, Tanggal, Pencarian, & Status Chip)
+  // Filter Halaman Rekap Kelas (Pertemuan ke-, Tanggal, Pencarian, Status Chip, & Mode Wali Kelas)
   int _selectedPertemuan = 1;
   final List<int> _pertemuanList = List<int>.generate(16, (index) => index + 1);
   DateTime _selectedRekapDate = DateTime.now();
   String _selectedRekapChip = 'Semua';
+  bool _isViewingWaliKelasTab = false;
+  late final TextEditingController _waliSearchController;
+  late final FocusNode _waliSearchFocusNode;
+  String _waliSearchQuery = '';
+  String _selectedWaliFilter = 'Semua';
 
   TimeOfDay _startTime = const TimeOfDay(hour: 7, minute: 30);
   TimeOfDay _endTime = const TimeOfDay(hour: 9, minute: 0);
@@ -63,12 +71,65 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   // Penyimpanan lokal sementara untuk koreksi cepat status presensi siswa
   final Map<String, Map<String, dynamic>> _localRekapOverrides = {};
 
-  final TextEditingController _searchController = TextEditingController();
+  late final TextEditingController _searchController;
+  late final FocusNode _searchFocusNode;
   String _searchQuery = '';
+
+  // Stream Firestore stabil (diinisialisasi 1x di initState agar setState pencarian/filter tidak mereset stream)
+  Stream<DocumentSnapshot<Map<String, dynamic>>>? _userDocStream;
+  late final Stream<List<SchoolClass>> _classesStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _schedulesStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _studentsStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _leaveStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _sessionsStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>>
+      _attendanceRecordsStream;
+  final Map<String, Stream<QuerySnapshot<Map<String, dynamic>>>>
+      _presensiStreamsBySessionId =
+      <String, Stream<QuerySnapshot<Map<String, dynamic>>>>{};
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> _presensiStreamFor(
+    String sessionDocId,
+  ) {
+    return _presensiStreamsBySessionId.putIfAbsent(
+      sessionDocId,
+      () => FirebaseFirestore.instance
+          .collection('sessions')
+          .doc(sessionDocId)
+          .collection('presensi')
+          .snapshots(),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
+    _searchController = TextEditingController();
+    _searchFocusNode = FocusNode();
+    _waliSearchController = TextEditingController();
+    _waliSearchFocusNode = FocusNode();
+
+    final User? currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser != null) {
+      _userDocStream = FirebaseFirestore.instance
+          .collection('users')
+          .doc(currentUser.uid)
+          .snapshots();
+    }
+    _classesStream = ClassService.streamClasses();
+    _schedulesStream =
+        FirebaseFirestore.instance.collection('schedules').snapshots();
+    _studentsStream = FirebaseFirestore.instance
+        .collection('users')
+        .where('role', isEqualTo: 'siswa')
+        .snapshots();
+    _leaveStream = FirebaseFirestore.instance.collection('izin').snapshots();
+    _sessionsStream =
+        FirebaseFirestore.instance.collection('sessions').snapshots();
+    _attendanceRecordsStream = FirebaseFirestore.instance
+        .collection('attendance_records')
+        .snapshots();
+
     _securitySub = SecuritySettingsService.watchSettings().listen((settings) {
       if (mounted) {
         setState(() => _securitySettings = settings);
@@ -80,6 +141,9 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   void dispose() {
     _securitySub?.cancel();
     _searchController.dispose();
+    _searchFocusNode.dispose();
+    _waliSearchController.dispose();
+    _waliSearchFocusNode.dispose();
     super.dispose();
   }
 
@@ -313,7 +377,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
 
       final bool matchesTeacher =
           (teacherUid.isNotEmpty && docGuruId == teacherUid) ||
-              (lowerTeacherName.isNotEmpty &&
+              (docGuruId.isEmpty &&
+                  lowerTeacherName.isNotEmpty &&
                   docGuruName.isNotEmpty &&
                   docGuruName == lowerTeacherName);
       if (!matchesTeacher) continue;
@@ -419,6 +484,13 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     }
     final String cleanClass = selectedClass.trim();
     setState(() {
+      if (_selectedClassLevel != ClassLevelFilter.all &&
+          !ClassLevelFilterHelper.matchesLevel(
+            cleanClass,
+            _selectedClassLevel,
+          )) {
+        _selectedClassLevel = ClassLevelFilter.all;
+      }
       _selectedClass = cleanClass;
       _selectedMapel = null;
     });
@@ -1321,12 +1393,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     final User? currentUser = FirebaseAuth.instance.currentUser;
 
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: currentUser != null
-          ? FirebaseFirestore.instance
-              .collection('users')
-              .doc(currentUser.uid)
-              .snapshots()
-          : null,
+      stream: _userDocStream,
       builder: (context, userSnapshot) {
         final String fallbackEmailUser =
             currentUser?.email?.split('@').first ?? 'Guru';
@@ -1335,9 +1402,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 fallbackEmailUser.substring(1)
             : 'Guru SMA Negeri 2 Tondano';
         String nipGuru = '';
-        List<String> teacherSubjects = <String>[];
-        List<String> teacherClasses = <String>[];
-        List<String> savedTeacherClasses = <String>[];
+        String userWaliKelas = '';
+        List<String> userPrimarySubjects = <String>[];
 
         if (userSnapshot.hasData && userSnapshot.data!.exists) {
           final Map<String, dynamic>? rawUser = userSnapshot.data!.data();
@@ -1359,6 +1425,9 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
             if (dbNip.isNotEmpty && dbNip != '-') {
               nipGuru = dbNip;
             }
+            userWaliKelas = ClassService.normalizeWaliKelasValue(
+              rawUser['wali_kelas'] ?? rawUser['waliKelas'],
+            );
 
             final dynamic rawMapelAmpu = rawUser['mapel_ampu'];
             if (rawMapelAmpu is Iterable) {
@@ -1368,7 +1437,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                   .toSet()
                   .toList();
               if (parsedSubjects.isNotEmpty) {
-                teacherSubjects = parsedSubjects;
+                userPrimarySubjects = parsedSubjects;
               }
             } else if (dbMapel.isNotEmpty && dbMapel != '-') {
               final List<String> parsedSubjects = dbMapel
@@ -1378,105 +1447,93 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                   .toSet()
                   .toList();
               if (parsedSubjects.isNotEmpty) {
-                teacherSubjects = parsedSubjects;
-              }
-            }
-
-            final dynamic rawKelasAmpu =
-                rawUser['kelasMengajar'] ?? rawUser['kelas_ampu'];
-            if (rawKelasAmpu is Iterable) {
-              final List<String> parsedClasses =
-                  DataMigrationService.sanitizeClassList(rawKelasAmpu);
-              if (parsedClasses.isNotEmpty) {
-                teacherClasses = parsedClasses;
-                savedTeacherClasses = parsedClasses;
-              }
-            } else if (rawKelasAmpu is String &&
-                rawKelasAmpu.trim().isNotEmpty) {
-              final List<String> parsedClasses =
-                  DataMigrationService.sanitizeClassList(
-                rawKelasAmpu.split(','),
-              );
-              if (parsedClasses.isNotEmpty) {
-                teacherClasses = parsedClasses;
-                savedTeacherClasses = parsedClasses;
+                userPrimarySubjects = parsedSubjects;
               }
             }
           }
         }
 
-        return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream:
-              FirebaseFirestore.instance.collection('schedules').snapshots(),
-          builder: (context, schedulesSnapshot) {
-            final List<QueryDocumentSnapshot<Map<String, dynamic>>>
-                allScheduleDocs = schedulesSnapshot.data?.docs ?? const [];
+        final String teacherUid = currentUser?.uid ?? '';
 
-            // Jika daftar kelas/mapel di profil guru belum terisi, lengkapi murni dari dokumen jadwal milik guru ini
-            final String teacherUid = currentUser?.uid ?? '';
-            final String lowerTeacherName = teacherName.trim().toLowerCase();
-            final List<String> scheduleDerivedClasses = <String>[];
-            final List<String> scheduleDerivedSubjects = <String>[];
-            for (final doc in allScheduleDocs) {
-              final Map<String, dynamic> sData = doc.data();
-              final String docGuruId = (sData['guruId'] ??
-                      sData['guru_id'] ??
-                      sData['guru_uid'] ??
-                      '')
-                  .toString()
-                  .trim();
-              final String docGuruName = (sData['guruName'] ??
-                      sData['nama_guru'] ??
-                      sData['guru'] ??
-                      sData['guru_nama'] ??
-                      '')
-                  .toString()
-                  .trim()
-                  .toLowerCase();
-              final bool owned =
-                  (teacherUid.isNotEmpty && docGuruId == teacherUid) ||
-                      (lowerTeacherName.isNotEmpty &&
-                          docGuruName == lowerTeacherName);
-              if (!owned) continue;
-
-              final String k = (sData['kelas'] ?? '').toString().trim();
-              if (k.isNotEmpty && !DataMigrationService.isLegacyClassName(k)) {
-                final String formattedK =
-                    k.toLowerCase().startsWith('kelas ') ? k : 'Kelas $k';
-                if (!scheduleDerivedClasses.contains(formattedK)) {
-                  scheduleDerivedClasses.add(formattedK);
+        return StreamBuilder<List<SchoolClass>>(
+          stream: _classesStream,
+          builder: (context, classesSnapshot) {
+            String waliKelas = userWaliKelas;
+            if (waliKelas.isEmpty &&
+                teacherUid.isNotEmpty &&
+                classesSnapshot.hasData) {
+              for (final SchoolClass c in classesSnapshot.data!) {
+                if (c.waliKelasId.trim() == teacherUid) {
+                  waliKelas = ClassService.normalizeWaliKelasValue(c.nama);
+                  break;
                 }
               }
-              final String m = (sData['mataPelajaran'] ??
-                      sData['mapel'] ??
-                      sData['mata_pelajaran'] ??
-                      '')
-                  .toString()
-                  .trim();
-              if (m.isNotEmpty && !scheduleDerivedSubjects.contains(m)) {
-                scheduleDerivedSubjects.add(m);
-              }
             }
 
-            if (teacherClasses.isEmpty && scheduleDerivedClasses.isNotEmpty) {
-              teacherClasses = scheduleDerivedClasses;
-              if (savedTeacherClasses.isEmpty) {
-                savedTeacherClasses = scheduleDerivedClasses;
-              }
-            }
-            if (teacherSubjects.isEmpty && scheduleDerivedSubjects.isNotEmpty) {
-              teacherSubjects = scheduleDerivedSubjects;
-            }
-            if (teacherSubjects.isEmpty) {
-              teacherSubjects = <String>['Mata Pelajaran'];
-            }
+            return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: _schedulesStream,
+              builder: (context, schedulesSnapshot) {
+                final List<QueryDocumentSnapshot<Map<String, dynamic>>>
+                    allScheduleDocs = schedulesSnapshot.data?.docs ?? const [];
 
-            final String activeClass = teacherClasses.isEmpty
+                // Single Source of Truth: daftar kelas & mapel mengajar diturunkan langsung dari `schedules`
+                final ({
+                  int sessionCount,
+                  List<String> classes,
+                  List<String> subjects,
+                }) teachingSummary =
+                    ClassService.extractTeacherTeachingSummaryFromDocs(
+                  scheduleDocs: allScheduleDocs,
+                  teacherUid: teacherUid,
+                  teacherName: teacherName,
+                );
+
+                final List<String> teacherClasses = teachingSummary.classes;
+                final List<String> teacherSubjects =
+                    teachingSummary.subjects.isNotEmpty
+                        ? teachingSummary.subjects
+                        : (userPrimarySubjects.isNotEmpty
+                            ? userPrimarySubjects
+                            : <String>['Mata Pelajaran']);
+
+            final ClassLevelFilter effectiveClassLevel =
+                _selectedClassLevel != ClassLevelFilter.all &&
+                        ClassLevelFilterHelper.filterClasses(
+                          teacherClasses,
+                          _selectedClassLevel,
+                        ).isNotEmpty
+                    ? _selectedClassLevel
+                    : ClassLevelFilter.all;
+
+            final List<String> filteredTeacherClasses =
+                ClassLevelFilterHelper.filterClasses(
+              teacherClasses,
+              effectiveClassLevel,
+            );
+
+            final String activeClass = filteredTeacherClasses.isEmpty
                 ? '-'
                 : (_selectedClass != null &&
-                        teacherClasses.contains(_selectedClass))
+                        filteredTeacherClasses.contains(_selectedClass))
                     ? _selectedClass!
-                    : teacherClasses.first;
+                    : filteredTeacherClasses.first;
+
+            void handleClassLevelChanged(ClassLevelFilter nextLevel) {
+              setState(() {
+                _selectedClassLevel = nextLevel;
+                final List<String> nextClasses =
+                    ClassLevelFilterHelper.filterClasses(
+                  teacherClasses,
+                  nextLevel,
+                );
+                if (nextClasses.isNotEmpty &&
+                    (_selectedClass == null ||
+                        !nextClasses.contains(_selectedClass))) {
+                  _selectedClass = nextClasses.first;
+                  _selectedMapel = null;
+                }
+              });
+            }
 
             final List<Map<String, dynamic>> teacherSchedules =
                 _collectTeacherSchedules(
@@ -1529,10 +1586,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                     : teacherSubjects.first);
 
             return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: FirebaseFirestore.instance
-                  .collection('users')
-                  .where('role', isEqualTo: 'siswa')
-                  .snapshots(),
+              stream: _studentsStream,
               builder: (context, studentsSnapshot) {
                 final Map<String, DateTime?> inactiveSinceByKey =
                     <String, DateTime?>{};
@@ -1572,16 +1626,13 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 }
 
                 return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream:
-                      FirebaseFirestore.instance.collection('izin').snapshots(),
+                  stream: _leaveStream,
                   builder: (context, leaveSnapshot) {
                     final List<QueryDocumentSnapshot<Map<String, dynamic>>>
                         dailyLeaveDocs = leaveSnapshot.data?.docs ?? const [];
 
                     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                      stream: FirebaseFirestore.instance
-                          .collection('sessions')
-                          .snapshots(),
+                      stream: _sessionsStream,
                       builder: (context, allSessionsSnapshot) {
                         final List<QueryDocumentSnapshot<Map<String, dynamic>>>
                             allSessionDocs =
@@ -1600,8 +1651,15 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                                 ? _buildRekapKelasView(
                                     teacherName: teacherName,
                                     teacherMapel: activeMapel,
-                                    teacherClasses: teacherClasses,
+                                    allTeacherClasses: teacherClasses,
+                                    teacherClasses: filteredTeacherClasses,
+                                    activeClassLevel: effectiveClassLevel,
+                                    onClassLevelChanged:
+                                        handleClassLevelChanged,
                                     activeClass: activeClass,
+                                    waliKelas: waliKelas,
+                                    allStudentDocs:
+                                        studentsSnapshot.data?.docs ?? const [],
                                     inactiveSinceByKey: inactiveSinceByKey,
                                     dailyLeaveDocs: dailyLeaveDocs,
                                     allSessionDocs: allSessionDocs,
@@ -1610,16 +1668,21 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                                     ? _buildProfilGuruView(
                                         teacherName: teacherName,
                                         nipGuru: nipGuru,
+                                        waliKelas: waliKelas,
                                         teacherSubjects: teacherSubjects,
-                                        teacherClasses: savedTeacherClasses,
                                         currentUser: currentUser,
                                       )
                                     : _buildBerandaGuruView(
                                         teacherName: teacherName,
                                         nipGuru: nipGuru,
+                                        waliKelas: waliKelas,
                                         teacherMapel: activeMapel,
                                         teacherSubjects: teacherSubjects,
-                                        teacherClasses: teacherClasses,
+                                        allTeacherClasses: teacherClasses,
+                                        teacherClasses: filteredTeacherClasses,
+                                        activeClassLevel: effectiveClassLevel,
+                                        onClassLevelChanged:
+                                            handleClassLevelChanged,
                                         activeClass: activeClass,
                                         currentUser: currentUser,
                                         inactiveSinceByKey: inactiveSinceByKey,
@@ -1666,6 +1729,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                     );
                   },
                 );
+              },
+            );
               },
             );
           },
@@ -1779,9 +1844,13 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   Widget _buildBerandaGuruView({
     required String teacherName,
     required String nipGuru,
+    required String waliKelas,
     required String teacherMapel,
     required List<String> teacherSubjects,
+    required List<String> allTeacherClasses,
     required List<String> teacherClasses,
+    required ClassLevelFilter activeClassLevel,
+    required ValueChanged<ClassLevelFilter> onClassLevelChanged,
     required String activeClass,
     required User? currentUser,
     required Map<String, DateTime?> inactiveSinceByKey,
@@ -1863,13 +1932,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
         _sessionDocIdForClass(activeClass);
 
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: activeClass != '-'
-          ? FirebaseFirestore.instance
-              .collection('sessions')
-              .doc(liveSessionDocId)
-              .collection('presensi')
-              .snapshots()
-          : null,
+      stream: activeClass != '-' ? _presensiStreamFor(liveSessionDocId) : null,
       builder: (context, snapshot) {
         final Map<String, Map<String, dynamic>> mergedRecords =
             <String, Map<String, dynamic>>{};
@@ -2015,13 +2078,17 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1. KARTU SAPAAN & IDENTITAS GURU + FILTER KELAS
+              // 1. KARTU SAPAAN & IDENTITAS GURU + FILTER TINGKAT & KELAS
               _buildTeacherIdentityCard(
                 teacherName: teacherName,
                 nipGuru: nipGuru,
+                waliKelas: waliKelas,
                 teacherMapel: teacherMapel,
                 teacherSubjects: teacherSubjects,
+                allTeacherClasses: allTeacherClasses,
                 teacherClasses: teacherClasses,
+                activeClassLevel: activeClassLevel,
+                onClassLevelChanged: onClassLevelChanged,
                 activeClass: activeClass,
               ),
               const SizedBox(height: 12),
@@ -2175,12 +2242,22 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   Widget _buildTeacherIdentityCard({
     required String teacherName,
     required String nipGuru,
+    required String waliKelas,
     required String teacherMapel,
     required List<String> teacherSubjects,
+    required List<String> allTeacherClasses,
     required List<String> teacherClasses,
+    required ClassLevelFilter activeClassLevel,
+    required ValueChanged<ClassLevelFilter> onClassLevelChanged,
     required String activeClass,
   }) {
     final bool hasMultipleSubjects = teacherSubjects.length > 1;
+    final bool showLevelFilter =
+        ClassLevelFilterHelper.availableLevels(allTeacherClasses).length > 1;
+    final String cleanWali = ClassService.normalizeWaliKelasValue(waliKelas);
+    final String waliShortLabel = cleanWali.isNotEmpty
+        ? 'Wali Kelas ${ClassLevelFilterHelper.shortClassLabel(cleanWali)}'
+        : '';
 
     return Container(
       width: double.infinity,
@@ -2271,10 +2348,46 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                         'NIP: ${nipGuru.trim()}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: AppTypography.clockStatus(
                           fontSize: 11,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w600,
                           color: brightBlue,
+                        ),
+                      ),
+                    ],
+                    if (waliShortLabel.isNotEmpty) ...[
+                      const SizedBox(height: 5),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEEF2FF),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: const Color(0xFFC7D2FE)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.school_outlined,
+                              size: 12.5,
+                              color: Color(0xFF1E40AF),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              waliShortLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.subtitle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF1E40AF),
+                                height: 1.15,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -2310,12 +2423,12 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                     color: brightBlue,
                   ),
                   const SizedBox(width: 8),
-                  const Text(
+                  Text(
                     'Mata Pelajaran: ',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Color(0xFF475569),
-                      fontWeight: FontWeight.w600,
+                    style: AppTypography.supporting(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                      color: AppTypography.inkSecondary,
                     ),
                   ),
                   Expanded(
@@ -2323,9 +2436,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                       teacherMapel,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
+                      style: AppTypography.primaryInfo(
+                        fontSize: 12.5,
                         color: navyDark,
                       ),
                     ),
@@ -2333,6 +2445,14 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 ],
               ),
             ),
+          if (showLevelFilter) ...[
+            const SizedBox(height: 10),
+            ClassLevelSegmentedFilter(
+              classes: allTeacherClasses,
+              selectedLevel: activeClassLevel,
+              onChanged: onClassLevelChanged,
+            ),
+          ],
           const SizedBox(height: 8),
           // Baris Filter 2: Semester & Kelas Ampu (Lebar proporsional agar tidak terpotong)
           Row(
@@ -2353,10 +2473,12 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 flex: 6,
                 child: _buildFilterCardDropdown(
                   label: 'Kelas Mengajar',
-                  value: activeClass,
+                  value: teacherClasses.isEmpty
+                      ? 'Belum ada jadwal'
+                      : activeClass,
                   items: teacherClasses,
                   onChanged: (val) {
-                    if (val != null) {
+                    if (val != null && teacherClasses.contains(val)) {
                       setState(() {
                         _selectedClass = val;
                         _selectedMapel = null;
@@ -3273,11 +3395,1144 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     );
   }
 
-  // ==================== TAB 1: REKAP KELAS (SESUAI MOCKUP + DATA ASLI) ====================
+  // ==================== TAB 1: REKAP KELAS & PEMANTAUAN WALI KELAS ====================
+  Widget _buildRekapModeSwitcher({required String waliKelas}) {
+    final String shortWali = ClassLevelFilterHelper.shortClassLabel(waliKelas);
+
+    Widget buildTab({
+      required String label,
+      required IconData icon,
+      required bool isSelected,
+      required VoidCallback onTap,
+    }) {
+      return Expanded(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: isSelected ? Colors.white : Colors.transparent,
+              borderRadius: BorderRadius.circular(7),
+              boxShadow: isSelected
+                  ? const <BoxShadow>[
+                      BoxShadow(
+                        color: Color(0x140F172A),
+                        blurRadius: 3,
+                        offset: Offset(0, 1),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    icon,
+                    size: 14.5,
+                    color: isSelected ? navyDark : AppTypography.inkMuted,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    style: AppTypography.subtitle(
+                      fontSize: 12,
+                      fontWeight:
+                          isSelected ? FontWeight.w600 : FontWeight.w500,
+                      color: isSelected ? navyDark : AppTypography.inkMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(
+          bottom: BorderSide(color: Color(0xFFE2E8F0)),
+        ),
+      ),
+      child: Container(
+        height: 36,
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF1F5F9),
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Row(
+          children: [
+            buildTab(
+              label: 'Kelas Mengajar',
+              icon: Icons.assignment_outlined,
+              isSelected: !_isViewingWaliKelasTab,
+              onTap: () {
+                if (!_isViewingWaliKelasTab) return;
+                setState(() => _isViewingWaliKelasTab = false);
+              },
+            ),
+            buildTab(
+              label: 'Kelas Perwalian ($shortWali)',
+              icon: Icons.school_outlined,
+              isSelected: _isViewingWaliKelasTab,
+              onTap: () {
+                if (_isViewingWaliKelasTab) return;
+                setState(() => _isViewingWaliKelasTab = true);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildRekapKelasView({
     required String teacherName,
     required String teacherMapel,
+    required List<String> allTeacherClasses,
     required List<String> teacherClasses,
+    required ClassLevelFilter activeClassLevel,
+    required ValueChanged<ClassLevelFilter> onClassLevelChanged,
+    required String activeClass,
+    required String waliKelas,
+    required List<QueryDocumentSnapshot<Map<String, dynamic>>> allStudentDocs,
+    required Map<String, DateTime?> inactiveSinceByKey,
+    required List<QueryDocumentSnapshot<Map<String, dynamic>>> dailyLeaveDocs,
+    required List<QueryDocumentSnapshot<Map<String, dynamic>>> allSessionDocs,
+  }) {
+    final String cleanWali = ClassService.normalizeWaliKelasValue(waliKelas);
+    final bool hasWaliRole = cleanWali.isNotEmpty;
+    final bool showWaliMonitoring = hasWaliRole && _isViewingWaliKelasTab;
+
+    Widget buildBody() {
+      if (showWaliMonitoring) {
+        return _buildWaliKelasMonitoringView(
+          waliKelas: cleanWali,
+          allStudentDocs: allStudentDocs,
+        );
+      }
+
+      return _buildTeachingRekapContent(
+        teacherName: teacherName,
+        teacherMapel: teacherMapel,
+        allTeacherClasses: allTeacherClasses,
+        teacherClasses: teacherClasses,
+        activeClassLevel: activeClassLevel,
+        onClassLevelChanged: onClassLevelChanged,
+        activeClass: activeClass,
+        inactiveSinceByKey: inactiveSinceByKey,
+        dailyLeaveDocs: dailyLeaveDocs,
+        allSessionDocs: allSessionDocs,
+      );
+    }
+
+    if (!hasWaliRole) {
+      return buildBody();
+    }
+
+    return Column(
+      children: [
+        _buildRekapModeSwitcher(waliKelas: cleanWali),
+        Expanded(child: buildBody()),
+      ],
+    );
+  }
+
+  Widget _buildWaliKelasMonitoringView({
+    required String waliKelas,
+    required List<QueryDocumentSnapshot<Map<String, dynamic>>> allStudentDocs,
+  }) {
+    final String targetNormClass = _normalizeClassName(waliKelas);
+
+    // Kumpulkan seluruh siswa Aktif pada kelas perwalian ini
+    final List<({String uid, String nama, String nisn})> activeHomeroomStudents =
+        <({String uid, String nama, String nisn})>[];
+    final Map<String, String> uidByAltUid = <String, String>{};
+    final Map<String, String> uidByNisn = <String, String>{};
+
+    for (final doc in allStudentDocs) {
+      final Map<String, dynamic> uData = doc.data();
+      final String rawStatus =
+          (uData['status_akun'] ?? uData['status'] ?? 'Aktif')
+              .toString()
+              .trim()
+              .toLowerCase();
+      if (rawStatus == 'lulus' ||
+          rawStatus == 'nonaktif' ||
+          rawStatus == 'non-aktif' ||
+          rawStatus == 'tidak aktif') {
+        continue;
+      }
+      final String sClass = _normalizeClassName(
+        (uData['kelas'] ?? uData['className'] ?? uData['class'] ?? '')
+            .toString(),
+      );
+      if (sClass != targetNormClass || targetNormClass.isEmpty) continue;
+
+      final String nama =
+          (uData['nama_lengkap'] ?? uData['nama'] ?? 'Siswa').toString().trim();
+      final String nisn =
+          (uData['nisn_nip'] ?? uData['nis_nip'] ?? uData['nisn'] ?? '-')
+              .toString()
+              .trim();
+      final String uid = doc.id;
+      activeHomeroomStudents.add((
+        uid: uid,
+        nama: nama.isNotEmpty ? nama : 'Siswa',
+        nisn: nisn.isNotEmpty ? nisn : '-',
+      ));
+      uidByAltUid[uid] = uid;
+      final String altUid = (uData['uid'] ?? '').toString().trim();
+      if (altUid.isNotEmpty) uidByAltUid[altUid] = uid;
+      if (nisn.isNotEmpty && nisn != '-') {
+        uidByNisn[nisn] = uid;
+      }
+    }
+
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _attendanceRecordsStream,
+      builder: (context, attSnap) {
+        if (attSnap.connectionState == ConnectionState.waiting &&
+            !attSnap.hasData) {
+          return const Center(
+            child: CircularProgressIndicator(color: navyDark),
+          );
+        }
+
+        // Agregasi kehadiran lintas mata pelajaran per siswa kelas perwalian
+        final Map<String, List<Map<String, dynamic>>> recordsByUid =
+            <String, List<Map<String, dynamic>>>{
+          for (final s in activeHomeroomStudents) s.uid: <Map<String, dynamic>>[],
+        };
+
+        final List<QueryDocumentSnapshot<Map<String, dynamic>>> attDocs =
+            attSnap.data?.docs ?? const [];
+        for (final doc in attDocs) {
+          final Map<String, dynamic> raw = doc.data();
+          final String recUid =
+              (raw['siswa_id'] ?? raw['userId'] ?? raw['uid'] ?? '')
+                  .toString()
+                  .trim();
+          final String recNisn =
+              (raw['nisn'] ?? raw['nisn_nip'] ?? raw['nis_nip'] ?? '')
+                  .toString()
+                  .trim();
+
+          final String? matchedUid = uidByAltUid[recUid] ??
+              (recNisn.isNotEmpty ? uidByNisn[recNisn] : null);
+          if (matchedUid == null || !recordsByUid.containsKey(matchedUid)) {
+            continue;
+          }
+
+          final String status = _normalizeStatusDisplay(
+            (raw['status'] ?? raw['jenis'] ?? 'Hadir').toString(),
+          );
+          final String mapel = (raw['mataPelajaran'] ??
+                  raw['mata_pelajaran'] ??
+                  raw['mapel'] ??
+                  (raw['pengajuan_harian'] == true
+                      ? 'Izin Harian'
+                      : 'Mata Pelajaran'))
+              .toString()
+              .trim();
+          final dynamic ts =
+              raw['waktu_absen'] ?? raw['waktuPresensi'] ?? raw['createdAt'];
+          final DateTime sortTime = ts is Timestamp
+              ? ts.toDate()
+              : (ts is DateTime ? ts : DateTime.fromMillisecondsSinceEpoch(0));
+
+          recordsByUid[matchedUid]!.add(<String, dynamic>{
+            'status': status,
+            'mapel': mapel.isNotEmpty ? mapel : 'Mata Pelajaran',
+            'sortTime': sortTime,
+            'tanggalLabel': (raw['tanggalLabel'] ?? '').toString().trim(),
+            'catatan':
+                (raw['alasan'] ?? raw['catatan_guru'] ?? '').toString().trim(),
+          });
+        }
+
+        int totalHadirAll = 0;
+        int totalAlpaAll = 0;
+        int warningCount = 0;
+        int safeCount = 0;
+        int noDataCount = 0;
+        double sumPctWithData = 0.0;
+        int studentsWithData = 0;
+
+        final List<Map<String, dynamic>> studentSummaries =
+            <Map<String, dynamic>>[];
+
+        for (final s in activeHomeroomStudents) {
+          final List<Map<String, dynamic>> recs =
+              recordsByUid[s.uid] ?? const <Map<String, dynamic>>[];
+          recs.sort((a, b) {
+            final DateTime dtA = a['sortTime'] as DateTime;
+            final DateTime dtB = b['sortTime'] as DateTime;
+            return dtB.compareTo(dtA);
+          });
+
+          int h = 0;
+          int iz = 0;
+          int sk = 0;
+          int al = 0;
+          for (final r in recs) {
+            final String st = (r['status'] ?? '').toString().toLowerCase();
+            if (st == 'hadir') {
+              h++;
+            } else if (st == 'izin') {
+              iz++;
+            } else if (st == 'sakit') {
+              sk++;
+            } else if (st == 'alpa' || st == 'alpha') {
+              al++;
+            }
+          }
+
+          final int total = recs.length;
+          final double pct = total > 0 ? _safePercentage(h, total) : -1.0;
+          final bool isWarning = total > 0 && pct < 75.0;
+
+          totalHadirAll += h;
+          totalAlpaAll += al;
+          if (total == 0) {
+            noDataCount++;
+          } else {
+            studentsWithData++;
+            sumPctWithData += pct;
+            if (isWarning) {
+              warningCount++;
+            } else {
+              safeCount++;
+            }
+          }
+
+          studentSummaries.add(<String, dynamic>{
+            'uid': s.uid,
+            'nama': s.nama,
+            'nisn': s.nisn,
+            'hadir': h,
+            'izin': iz,
+            'sakit': sk,
+            'alpa': al,
+            'total': total,
+            'pct': pct,
+            'isWarning': isWarning,
+            'records': recs,
+          });
+        }
+
+        // Prioritaskan siswa dengan peringatan dini (< 75%) di bagian paling atas
+        studentSummaries.sort((a, b) {
+          final bool aWarn = a['isWarning'] == true;
+          final bool bWarn = b['isWarning'] == true;
+          if (aWarn != bWarn) return aWarn ? -1 : 1;
+          if (aWarn && bWarn) {
+            final int pctCmp =
+                (a['pct'] as double).compareTo(b['pct'] as double);
+            if (pctCmp != 0) return pctCmp;
+          }
+          return (a['nama'] as String)
+              .toLowerCase()
+              .compareTo((b['nama'] as String).toLowerCase());
+        });
+
+        final double avgClassPct =
+            studentsWithData > 0 ? (sumPctWithData / studentsWithData) : 0.0;
+
+        final String query = _waliSearchQuery.trim().toLowerCase();
+        final List<Map<String, dynamic>> filtered = studentSummaries.where((s) {
+          final int total = s['total'] as int;
+          final bool isWarn = s['isWarning'] == true;
+          if (_selectedWaliFilter == 'Peringatan' && !isWarn) return false;
+          if (_selectedWaliFilter == 'Aman' && (total == 0 || isWarn)) {
+            return false;
+          }
+          if (_selectedWaliFilter == 'Belum' && total > 0) return false;
+
+          if (query.isEmpty) return true;
+          final String nama = (s['nama'] as String).toLowerCase();
+          final String nisn = (s['nisn'] as String).toLowerCase();
+          return nama.contains(query) || nisn.contains(query);
+        }).toList();
+
+        Widget buildMetricTile({
+          required String label,
+          required String value,
+          required Color bg,
+          required Color border,
+          required Color valueColor,
+        }) {
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: border),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    value,
+                    maxLines: 1,
+                    style: AppTypography.clockStatus(
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w700,
+                      color: valueColor,
+                      letterSpacing: -0.3,
+                      height: 1.1,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.subtitle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: valueColor.withValues(alpha: 0.9),
+                    height: 1.15,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(16.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 1. HEADER MODE PANTAU KELAS PERWALIAN
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEEF2FF),
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                          child: const Icon(
+                            Icons.school_outlined,
+                            size: 20,
+                            color: Color(0xFF1E40AF),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Kelas Perwalian • $waliKelas',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.primaryInfo(
+                                  fontSize: 14.5,
+                                  color: navyDark,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Lintas mata pelajaran • ${activeHomeroomStudents.length} siswa aktif',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.clockStatus(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w400,
+                                  color: AppTypography.inkMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: Text(
+                            'Mode Pantau',
+                            style: AppTypography.subtitle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppTypography.inkSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    ResponsiveFourCardGrid(
+                      spacing: 8,
+                      children: [
+                        buildMetricTile(
+                          label: 'Rata-rata',
+                          value: studentsWithData > 0
+                              ? '${avgClassPct.toStringAsFixed(1)}%'
+                              : '—',
+                          bg: const Color(0xFFF8FAFC),
+                          border: const Color(0xFFE2E8F0),
+                          valueColor: navyDark,
+                        ),
+                        buildMetricTile(
+                          label: 'EWS <75%',
+                          value: '$warningCount',
+                          bg: warningCount > 0
+                              ? const Color(0xFFFEF2F2)
+                              : const Color(0xFFF0FDF4),
+                          border: warningCount > 0
+                              ? const Color(0xFFFECACA)
+                              : const Color(0xFFBBF7D0),
+                          valueColor:
+                              warningCount > 0 ? redDanger : greenSuccess,
+                        ),
+                        buildMetricTile(
+                          label: 'Total Hadir',
+                          value: '$totalHadirAll',
+                          bg: const Color(0xFFF0FDF4),
+                          border: const Color(0xFFDCFCE7),
+                          valueColor: const Color(0xFF15803D),
+                        ),
+                        buildMetricTile(
+                          label: 'Total Alpa',
+                          value: '$totalAlpaAll',
+                          bg: const Color(0xFFFEF2F2),
+                          border: const Color(0xFFFEE2E2),
+                          valueColor: redDanger,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // 2. PENCARIAN & FILTER EWS
+              TextField(
+                controller: _waliSearchController,
+                focusNode: _waliSearchFocusNode,
+                textInputAction: TextInputAction.search,
+                onChanged: (val) => setState(() => _waliSearchQuery = val),
+                onSubmitted: (_) => _waliSearchFocusNode.unfocus(),
+                style: AppTypography.body(fontSize: 13.5, color: navyDark),
+                decoration: InputDecoration(
+                  hintText: 'Cari nama atau NISN siswa perwalian...',
+                  hintStyle: AppTypography.supporting(
+                    fontSize: 12.5,
+                    color: AppTypography.inkHint,
+                  ),
+                  prefixIcon: IconButton(
+                    tooltip: 'Fokus pencarian',
+                    onPressed: () => _waliSearchFocusNode.requestFocus(),
+                    icon: const Icon(
+                      Icons.search_rounded,
+                      color: AppTypography.inkMuted,
+                      size: 19,
+                    ),
+                  ),
+                  suffixIcon: _waliSearchQuery.isNotEmpty
+                      ? IconButton(
+                          tooltip: 'Hapus pencarian',
+                          onPressed: () {
+                            _waliSearchController.clear();
+                            setState(() => _waliSearchQuery = '');
+                          },
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            color: AppTypography.inkMuted,
+                            size: 18,
+                          ),
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: Colors.white,
+                  contentPadding: const EdgeInsets.symmetric(
+                    vertical: 9,
+                    horizontal: 14,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(
+                      color: brightBlue,
+                      width: 1.3,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: <(String key, String label)>[
+                    ('Semua', 'Semua (${studentSummaries.length})'),
+                    ('Peringatan', 'Peringatan <75% ($warningCount)'),
+                    ('Aman', 'Aman ≥75% ($safeCount)'),
+                    ('Belum', 'Belum Ada Data ($noDataCount)'),
+                  ].map((item) {
+                    final bool isSelected = _selectedWaliFilter == item.$1;
+                    final bool isWarnChip =
+                        item.$1 == 'Peringatan' && warningCount > 0;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(item.$2),
+                        selected: isSelected,
+                        showCheckmark: false,
+                        onSelected: (_) =>
+                            setState(() => _selectedWaliFilter = item.$1),
+                        selectedColor: isWarnChip ? redDanger : navyDark,
+                        backgroundColor: Colors.white,
+                        labelStyle: AppTypography.clockStatus(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: isSelected
+                              ? Colors.white
+                              : (isWarnChip ? redDanger : navyDark),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          side: BorderSide(
+                            color: isSelected
+                                ? (isWarnChip ? redDanger : navyDark)
+                                : (isWarnChip
+                                    ? const Color(0xFFFECACA)
+                                    : const Color(0xFFE2E8F0)),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              const SizedBox(height: 10),
+
+              // 3. DAFTAR SISWA PERWALIAN (Clean List)
+              if (activeHomeroomStudents.isEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.people_outline_rounded,
+                        size: 36,
+                        color: AppTypography.inkHint,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Belum ada siswa aktif terdaftar di $waliKelas.',
+                        textAlign: TextAlign.center,
+                        style: AppTypography.supporting(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                )
+              else if (filtered.isEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Tidak ada siswa yang sesuai dengan filter atau pencarian.',
+                        textAlign: TextAlign.center,
+                        style: AppTypography.supporting(fontSize: 12.5),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: navyDark,
+                          side: const BorderSide(color: Color(0xFFCBD5E1)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        onPressed: () {
+                          _waliSearchController.clear();
+                          _waliSearchFocusNode.unfocus();
+                          setState(() {
+                            _waliSearchQuery = '';
+                            _selectedWaliFilter = 'Semua';
+                          });
+                        },
+                        icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                        label: Text(
+                          'Reset Filter',
+                          style: AppTypography.button(
+                            fontSize: 12.5,
+                            color: navyDark,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: List<Widget>.generate(filtered.length, (int i) {
+                      final Map<String, dynamic> st = filtered[i];
+                      final String nama = st['nama'] as String;
+                      final String nisn = st['nisn'] as String;
+                      final int h = st['hadir'] as int;
+                      final int iz = st['izin'] as int;
+                      final int sk = st['sakit'] as int;
+                      final int al = st['alpa'] as int;
+                      final int total = st['total'] as int;
+                      final double pct = st['pct'] as double;
+                      final bool isWarn = st['isWarning'] == true;
+                      final String pctLabel =
+                          total > 0 ? '${pct.toStringAsFixed(0)}%' : '—';
+                      final Color pctColor = total == 0
+                          ? AppTypography.inkMuted
+                          : (isWarn
+                              ? redDanger
+                              : (pct < 85.0
+                                  ? orangeWarning
+                                  : const Color(0xFF15803D)));
+                      final String initial = nama.trim().isNotEmpty
+                          ? nama.trim()[0].toUpperCase()
+                          : 'S';
+
+                      return Column(
+                        children: [
+                          if (i > 0)
+                            const Divider(
+                              height: 1,
+                              thickness: 0.8,
+                              color: Color(0xFFF1F5F9),
+                            ),
+                          Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              onTap: () => _showWaliStudentBreakdownSheet(
+                                waliKelas: waliKelas,
+                                student: st,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 38,
+                                      height: 38,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: isWarn
+                                            ? const Color(0xFFFEF2F2)
+                                            : const Color(0xFFEAF2FF),
+                                        border: Border.all(
+                                          color: isWarn
+                                              ? const Color(0xFFFECACA)
+                                              : const Color(0xFFBFDBFE),
+                                        ),
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          initial,
+                                          style: AppTypography.primaryInfo(
+                                            fontSize: 14,
+                                            color: isWarn
+                                                ? redDanger
+                                                : brightBlue,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 11),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            nama,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: AppTypography.primaryInfo(
+                                              fontSize: 13.5,
+                                              color: navyDark,
+                                              height: 1.25,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'NISN $nisn • H $h • I $iz • S $sk • A $al',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: AppTypography.clockStatus(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w400,
+                                              color: AppTypography.inkMuted,
+                                              height: 1.25,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
+                                        Text(
+                                          pctLabel,
+                                          style: AppTypography.clockStatus(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w700,
+                                            color: pctColor,
+                                          ),
+                                        ),
+                                        if (isWarn) ...[
+                                          const SizedBox(height: 2),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFFEF2F2),
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                              border: Border.all(
+                                                color: const Color(0xFFFECACA),
+                                              ),
+                                            ),
+                                            child: Text(
+                                              'Peringatan',
+                                              style: AppTypography.subtitle(
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: redDanger,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    const SizedBox(width: 4),
+                                    const Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 18,
+                                      color: AppTypography.inkHint,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    }),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showWaliStudentBreakdownSheet({
+    required String waliKelas,
+    required Map<String, dynamic> student,
+  }) {
+    final String nama = (student['nama'] ?? 'Siswa').toString();
+    final String nisn = (student['nisn'] ?? '-').toString();
+    final int total = (student['total'] as int?) ?? 0;
+    final double pct = (student['pct'] as double?) ?? -1.0;
+    final bool isWarn = student['isWarning'] == true;
+    final List<Map<String, dynamic>> recs =
+        (student['records'] as List<Map<String, dynamic>>?) ??
+            const <Map<String, dynamic>>[];
+
+    // Ringkasan per mata pelajaran (lintas guru)
+    final Map<String, ({int hadir, int total})> bySubject =
+        <String, ({int hadir, int total})>{};
+    for (final r in recs) {
+      final String m = (r['mapel'] ?? 'Mata Pelajaran').toString();
+      final bool isHadir =
+          (r['status'] ?? '').toString().toLowerCase() == 'hadir';
+      final ({int hadir, int total}) prev =
+          bySubject[m] ?? (hadir: 0, total: 0);
+      bySubject[m] = (
+        hadir: prev.hadir + (isHadir ? 1 : 0),
+        total: prev.total + 1,
+      );
+    }
+    final List<MapEntry<String, ({int hadir, int total})>> subjectEntries =
+        bySubject.entries.toList()
+          ..sort(
+            (a, b) => a.key.toLowerCase().compareTo(b.key.toLowerCase()),
+          );
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      constraints: const BoxConstraints(maxWidth: 520),
+      builder: (BuildContext ctx) {
+        return Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFCBD5E1),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              nama,
+                              style: AppTypography.primaryInfo(
+                                fontSize: 16,
+                                color: navyDark,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'NISN $nisn • $waliKelas',
+                              style: AppTypography.clockStatus(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w400,
+                                color: AppTypography.inkMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isWarn
+                              ? const Color(0xFFFEF2F2)
+                              : const Color(0xFFF0FDF4),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: isWarn
+                                ? const Color(0xFFFECACA)
+                                : const Color(0xFFBBF7D0),
+                          ),
+                        ),
+                        child: Text(
+                          total > 0 ? '${pct.toStringAsFixed(1)}%' : 'Belum ada data',
+                          style: AppTypography.clockStatus(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: isWarn ? redDanger : const Color(0xFF15803D),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'RINGKASAN LINTAS MATA PELAJARAN (MODE PANTAU)',
+                    style: AppTypography.groupLabel(fontSize: 10.5),
+                  ),
+                  const SizedBox(height: 8),
+                  if (subjectEntries.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Text(
+                        'Belum ada catatan kehadiran siswa ini di mata pelajaran mana pun.',
+                        style: AppTypography.supporting(fontSize: 12.5),
+                      ),
+                    )
+                  else
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 280),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: subjectEntries.length,
+                        separatorBuilder: (_, __) => const Divider(
+                          height: 1,
+                          thickness: 0.8,
+                          color: Color(0xFFF1F5F9),
+                        ),
+                        itemBuilder: (_, int idx) {
+                          final entry = subjectEntries[idx];
+                          final double sPct = _safePercentage(
+                            entry.value.hadir,
+                            entry.value.total,
+                          );
+                          final bool sWarn = sPct < 75.0;
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 9),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    entry.key,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.body(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                      color: navyDark,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '${entry.value.hadir}/${entry.value.total}',
+                                  style: AppTypography.clockStatus(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppTypography.inkMuted,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                SizedBox(
+                                  width: 44,
+                                  child: Text(
+                                    '${sPct.round()}%',
+                                    textAlign: TextAlign.right,
+                                    style: AppTypography.clockStatus(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: sWarn
+                                          ? redDanger
+                                          : const Color(0xFF15803D),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFF1F5F9),
+                        foregroundColor: navyDark,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: Text(
+                        'Tutup',
+                        style: AppTypography.button(
+                          fontSize: 13.5,
+                          color: navyDark,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildTeachingRekapContent({
+    required String teacherName,
+    required String teacherMapel,
+    required List<String> allTeacherClasses,
+    required List<String> teacherClasses,
+    required ClassLevelFilter activeClassLevel,
+    required ValueChanged<ClassLevelFilter> onClassLevelChanged,
     required String activeClass,
     required Map<String, DateTime?> inactiveSinceByKey,
     required List<QueryDocumentSnapshot<Map<String, dynamic>>> dailyLeaveDocs,
@@ -3320,11 +4575,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     }
 
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('sessions')
-          .doc(sessionDocId)
-          .collection('presensi')
-          .snapshots(),
+      stream: _presensiStreamFor(sessionDocId),
       builder: (context, subSnapshot) {
         final Map<String, Map<String, dynamic>> mergedByNisn = {};
 
@@ -3491,6 +4742,17 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // 0. FILTER TINGKAT KELAS KOMPAK (Hanya tampil jika guru mengajar > 1 tingkat)
+              if (ClassLevelFilterHelper.availableLevels(allTeacherClasses)
+                      .length >
+                  1) ...[
+                ClassLevelSegmentedFilter(
+                  classes: allTeacherClasses,
+                  selectedLevel: activeClassLevel,
+                  onChanged: onClassLevelChanged,
+                ),
+                const SizedBox(height: 10),
+              ],
               // 1. FILTER 3 KOLOM PROPORSIONAL (Kelas, Pertemuan, Tanggal)
               Row(
                 children: [
@@ -3498,10 +4760,14 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                     flex: 4,
                     child: _buildFilterCardDropdown(
                       label: 'Kelas',
-                      value: activeClass,
+                      value: teacherClasses.isEmpty
+                          ? 'Belum ada jadwal'
+                          : activeClass,
                       items: teacherClasses,
                       onChanged: (val) {
-                        if (val != null) setState(() => _selectedClass = val);
+                        if (val != null && teacherClasses.contains(val)) {
+                          setState(() => _selectedClass = val);
+                        }
                       },
                     ),
                   ),
@@ -3787,35 +5053,63 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
               // 4. PENCARIAN & FILTER CHIP (Semua, Hadir, Izin, Sakit, Alpa)
               TextField(
                 controller: _searchController,
+                focusNode: _searchFocusNode,
+                textInputAction: TextInputAction.search,
                 onChanged: (val) => setState(() => _searchQuery = val),
-                style: const TextStyle(fontSize: 13, color: navyDark),
+                onSubmitted: (_) => _searchFocusNode.unfocus(),
+                style: AppTypography.body(fontSize: 13.5, color: navyDark),
                 decoration: InputDecoration(
                   hintText: 'Cari nama atau NISN siswa...',
-                  hintStyle: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF94A3B8),
+                  hintStyle: AppTypography.supporting(
+                    fontSize: 12.5,
+                    color: AppTypography.inkHint,
                   ),
-                  prefixIcon: const Icon(
-                    Icons.search_rounded,
-                    color: Color(0xFF64748B),
-                    size: 19,
+                  prefixIcon: IconButton(
+                    tooltip: 'Fokus pencarian',
+                    onPressed: () => _searchFocusNode.requestFocus(),
+                    icon: const Icon(
+                      Icons.search_rounded,
+                      color: AppTypography.inkMuted,
+                      size: 19,
+                    ),
                   ),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          tooltip: 'Hapus pencarian',
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            color: AppTypography.inkMuted,
+                            size: 18,
+                          ),
+                        )
+                      : null,
                   filled: true,
                   fillColor: Colors.white,
                   contentPadding: const EdgeInsets.symmetric(
-                    vertical: 8,
+                    vertical: 9,
                     horizontal: 14,
                   ),
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
+                    borderRadius: BorderRadius.circular(14),
                     borderSide: const BorderSide(
                       color: Color(0xFFE2E8F0),
                     ),
                   ),
                   enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
+                    borderRadius: BorderRadius.circular(14),
                     borderSide: const BorderSide(
                       color: Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(
+                      color: brightBlue,
+                      width: 1.3,
                     ),
                   ),
                 ),
@@ -3899,6 +5193,39 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                               color: Color(0xFF64748B),
                             ),
                           ),
+                          if (allStudents.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: navyDark,
+                                side: const BorderSide(
+                                  color: Color(0xFFCBD5E1),
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              onPressed: () {
+                                _searchController.clear();
+                                _searchFocusNode.unfocus();
+                                setState(() {
+                                  _searchQuery = '';
+                                  _selectedRekapChip = 'Semua';
+                                });
+                              },
+                              icon: const Icon(
+                                Icons.restart_alt_rounded,
+                                size: 16,
+                              ),
+                              label: Text(
+                                'Reset Filter',
+                                style: AppTypography.button(
+                                  fontSize: 12.5,
+                                  color: navyDark,
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     )
@@ -4255,24 +5582,20 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   Widget _buildProfilGuruView({
     required String teacherName,
     required String nipGuru,
+    required String waliKelas,
     required List<String> teacherSubjects,
-    required List<String> teacherClasses,
     required User? currentUser,
   }) {
     final String email = currentUser?.email ?? '-';
     final String trimmedNip = nipGuru.trim();
     final bool hasValidNip = trimmedNip.isNotEmpty && trimmedNip != '-';
+    final String cleanWali = ClassService.normalizeWaliKelasValue(waliKelas);
+    final String? waliBadgeLabel = cleanWali.isNotEmpty
+        ? 'Wali Kelas ${ClassLevelFilterHelper.shortClassLabel(cleanWali)}'
+        : null;
     final String mapelDisplay = teacherSubjects.isNotEmpty
         ? teacherSubjects.join(', ')
         : '-';
-    final List<String> shortClassBadges = teacherClasses
-        .map(
-          (k) => k
-              .replaceFirst(RegExp(r'^kelas\s+', caseSensitive: false), '')
-              .trim(),
-        )
-        .where((k) => k.isNotEmpty && k != '-')
-        .toList();
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16.0),
@@ -4286,6 +5609,9 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
             roleBadgeBg: const Color(0xFFE1F7EE),
             roleBadgeTextColor: greenSuccess,
             idLine: hasValidNip ? 'NIP: $trimmedNip' : null,
+            secondaryBadgeLabel: waliBadgeLabel,
+            secondaryBadgeIcon:
+                waliBadgeLabel != null ? Icons.school_outlined : null,
           ),
           const SizedBox(height: 14),
 
@@ -4299,16 +5625,16 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 isMutedValue: !hasValidNip,
                 isNumericOrCode: hasValidNip,
               ),
+              if (cleanWali.isNotEmpty)
+                ProfileSharedWidgets.buildInfoRow(
+                  icon: Icons.school_outlined,
+                  label: 'Wali Kelas',
+                  value: cleanWali,
+                ),
               ProfileSharedWidgets.buildInfoRow(
                 icon: Icons.menu_book_outlined,
                 label: 'Mata Pelajaran',
                 value: mapelDisplay,
-              ),
-              ProfileSharedWidgets.buildChipListRow(
-                icon: Icons.class_outlined,
-                label: 'Kelas Mengajar',
-                items: shortClassBadges,
-                emptyText: 'Belum diatur',
               ),
               ProfileSharedWidgets.buildInfoRow(
                 icon: Icons.email_outlined,
@@ -4351,7 +5677,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           ProfileSharedWidgets.buildCopyrightFooter(),
         ],
       ),

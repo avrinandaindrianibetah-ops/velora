@@ -6,9 +6,12 @@ import '../../core/utils/schedule_format_helper.dart';
 import '../../data/repositories/class_service.dart';
 import '../../data/repositories/schedule_import_service.dart';
 import '../../data/repositories/subject_service.dart';
+import '../../services/teacher_schedule_sync_service.dart';
 import '../../widgets/pickers/grouped_class_picker.dart';
 import '../../widgets/common/responsive_container.dart';
 import 'admin_classes_screen.dart';
+import 'widgets/auto_link_preview_sheet.dart';
+import 'widgets/teacher_sync_preview_sheet.dart';
 
 class _TeacherOption {
   final String uid;
@@ -46,6 +49,11 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
     'Jumat',
   ];
 
+  late final Stream<List<SchoolClass>> _classesStream;
+  late final Stream<List<SubjectItem>> _subjectsStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _usersStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _schedulesStream;
+
   String? _selectedKelas;
   late String _selectedHari;
 
@@ -53,6 +61,11 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
   void initState() {
     super.initState();
     _selectedHari = _getTodayWeekdayOrMonday();
+    _classesStream = ClassService.streamClasses();
+    _subjectsStream = SubjectService.streamSubjects(onlyActive: true);
+    _usersStream = FirebaseFirestore.instance.collection('users').snapshots();
+    _schedulesStream =
+        FirebaseFirestore.instance.collection('schedules').snapshots();
     ScheduleImportService.runOfficialScheduleMigrationV4();
   }
 
@@ -506,13 +519,6 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
           .doc(docId)
           .delete();
 
-      if (guruId.trim().isNotEmpty) {
-        await ClassService.syncTeacherClassesFromSchedules(
-          teacherUid: guruId,
-          teacherName: guruName,
-        );
-      }
-
       final String actorName =
           FirebaseAuth.instance.currentUser?.email?.split('@').first ?? 'Admin';
       try {
@@ -554,6 +560,54 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
         ),
       );
     }
+  }
+
+  Future<void> _openTeacherSyncPreviewSheet({
+    required List<QueryDocumentSnapshot<Map<String, dynamic>>> allScheduleDocs,
+    required List<QueryDocumentSnapshot<Map<String, dynamic>>> allUserDocs,
+  }) async {
+    final OfficialSyncResult? result = await TeacherSyncPreviewSheet.show(
+      context,
+      allScheduleDocs: allScheduleDocs,
+      allUserDocs: allUserDocs,
+    );
+    if (!mounted || result == null) return;
+    await TeacherSyncPreviewSheet.showResultDialog(context, result);
+  }
+
+  Future<void> _openAutoLinkPreviewSheet({
+    required String activeKelas,
+    required List<QueryDocumentSnapshot<Map<String, dynamic>>> allScheduleDocs,
+    required List<QueryDocumentSnapshot<Map<String, dynamic>>> allUserDocs,
+  }) async {
+    final int? appliedCount = await AutoLinkPreviewSheet.show(
+      context,
+      activeClassName: activeKelas,
+      allScheduleDocs: allScheduleDocs,
+      allUserDocs: allUserDocs,
+      onOpenOfficialSync: () {
+        if (!mounted) return;
+        _openTeacherSyncPreviewSheet(
+          allScheduleDocs: allScheduleDocs,
+          allUserDocs: allUserDocs,
+        );
+      },
+    );
+    if (!mounted || appliedCount == null || appliedCount <= 0) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: _greenSuccess,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+        content: Text(
+          'Berhasil menautkan guru pada $appliedCount sesi jadwal',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
   }
 
   void _openAddScheduleDialog({
@@ -602,19 +656,16 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<SchoolClass>>(
-      stream: ClassService.streamClasses(),
+      stream: _classesStream,
       builder: (context, classesSnapshot) {
         return StreamBuilder<List<SubjectItem>>(
-          stream: SubjectService.streamSubjects(onlyActive: true),
+          stream: _subjectsStream,
           builder: (context, subjectsSnapshot) {
             return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream:
-                  FirebaseFirestore.instance.collection('users').snapshots(),
+              stream: _usersStream,
               builder: (context, usersSnapshot) {
                 return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: FirebaseFirestore.instance
-                      .collection('schedules')
-                      .snapshots(),
+                  stream: _schedulesStream,
                   builder: (context, schedulesSnapshot) {
                     final List<String> availableClasses = <String>[];
                     final Set<String> seenClassNames = <String>{};
@@ -688,9 +739,11 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
                         );
                       }
 
-                      // Hanya muat Guru Pengampu berstatus 'Aktif'
+                      // Muat seluruh akun Guru berstatus 'Aktif' tanpa filter wali_kelas / mata_pelajaran
                       if (role == 'guru' &&
                           status != 'nonaktif' &&
+                          status != 'non-aktif' &&
+                          status != 'tidak aktif' &&
                           status != 'lulus') {
                         final String rawName =
                             (data['nama_lengkap'] ?? data['nama'] ?? '')
@@ -869,6 +922,7 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
               appBar: AppBar(
                 backgroundColor: _navyDark,
                 elevation: 0,
+                titleSpacing: 0,
                 leading: IconButton(
                   tooltip: 'Kembali',
                   icon: const Icon(
@@ -881,7 +935,89 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
                 title: AppTypography.buildAppBarTitle(
                   title: 'Kelola Jadwal Pelajaran',
                   subtitle: 'SMA Negeri 2 Tondano • Jadwal Kelas',
+                  titleFontSize: 17.5,
+                  subtitleFontSize: 11.5,
                 ),
+                actions: [
+                  if (hasClasses)
+                    PopupMenuButton<String>(
+                      tooltip: 'Opsi Jadwal',
+                      color: Colors.white,
+                      surfaceTintColor: Colors.transparent,
+                      elevation: 6,
+                      position: PopupMenuPosition.under,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: const BorderSide(color: Color(0xFFE2E8F0)),
+                      ),
+                      icon: const Icon(
+                        Icons.more_vert_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                      onSelected: (String value) {
+                        if (value == 'auto_link') {
+                          _openAutoLinkPreviewSheet(
+                            activeKelas: activeKelas,
+                            allScheduleDocs: scheduleDocs,
+                            allUserDocs: userDocs,
+                          );
+                        } else if (value == 'official_sync') {
+                          _openTeacherSyncPreviewSheet(
+                            allScheduleDocs: scheduleDocs,
+                            allUserDocs: userDocs,
+                          );
+                        }
+                      },
+                      itemBuilder: (BuildContext menuContext) =>
+                          <PopupMenuEntry<String>>[
+                        PopupMenuItem<String>(
+                          value: 'auto_link',
+                          height: 44,
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.link_rounded,
+                                size: 19,
+                                color: _navyDark,
+                              ),
+                              const SizedBox(width: 11),
+                              Text(
+                                'Tautkan Guru Otomatis',
+                                style: AppTypography.bodyStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: _navyDark,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem<String>(
+                          value: 'official_sync',
+                          height: 44,
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.sync_rounded,
+                                size: 19,
+                                color: _navyDark,
+                              ),
+                              const SizedBox(width: 11),
+                              Text(
+                                'Sinkronisasi Guru & Jadwal',
+                                style: AppTypography.bodyStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: _navyDark,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
               ),
               floatingActionButton: hasClasses
                   ? FloatingActionButton.extended(
@@ -1327,45 +1463,47 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
     return null;
   }
 
-  String? _validateTeacherDegreeAndSubject(
-    _TeacherOption teacher,
-    String mapel,
-  ) {
-    final String lowerName = teacher.name.toLowerCase();
-    final String lowerMapel = mapel.toLowerCase().trim();
+  bool _teacherMatchesSubject(_TeacherOption teacher, String? targetMapel) {
+    final String cleanTarget = (targetMapel ?? '').trim().toLowerCase();
+    if (cleanTarget.isEmpty || teacher.subjects.isEmpty) return false;
+    return teacher.subjects.any(
+      (String s) => s.trim().toLowerCase() == cleanTarget,
+    );
+  }
 
-    if (teacher.subjects.isNotEmpty) {
-      final bool allowed = teacher.subjects
-          .any((s) => s.toLowerCase().trim() == lowerMapel);
-      if (!allowed) {
-        return '${teacher.name} terdaftar sebagai pengampu ${teacher.subjects.join(', ')}, tidak sesuai untuk mata pelajaran $mapel.';
-      }
-    }
+  List<_TeacherOption> _sortedTeachersForSubject(String? targetMapel) {
+    final List<_TeacherOption> sorted = List<_TeacherOption>.from(widget.teachers);
+    sorted.sort((a, b) {
+      final bool aMatch = _teacherMatchesSubject(a, targetMapel);
+      final bool bMatch = _teacherMatchesSubject(b, targetMapel);
+      if (aMatch != bMatch) return aMatch ? -1 : 1;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return sorted;
+  }
 
-    if (lowerName.contains('s.kom')) {
-      final bool isItSubject = lowerMapel.contains('informatika') ||
-          lowerMapel.contains('komputer') ||
-          lowerMapel.contains('tik');
-      if (!isItSubject) {
-        return 'Gelar ${teacher.name} (S.Kom.) khusus untuk mata pelajaran Informatika, tidak sesuai untuk $mapel.';
-      }
-    }
-    if (lowerName.contains('s.or')) {
-      final bool isPeSubject = lowerMapel.contains('pjok') ||
-          lowerMapel.contains('olahraga') ||
-          lowerMapel.contains('penjas');
-      if (!isPeSubject) {
-        return 'Gelar ${teacher.name} (S.Or.) khusus untuk mata pelajaran PJOK.';
-      }
-    }
-    if (lowerName.contains('s.th') ||
-        lowerName.contains('s.ag') ||
-        lowerName.contains('s.pd.i')) {
-      if (!lowerMapel.contains('agama')) {
-        return 'Gelar ${teacher.name} khusus untuk mata pelajaran Pendidikan Agama.';
-      }
-    }
-    return null;
+  Future<void> _openTeacherPickerSheet(
+    List<_TeacherOption> orderedTeachers,
+  ) async {
+    FocusScope.of(context).unfocus();
+    final String? picked = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      constraints: const BoxConstraints(maxWidth: 520),
+      builder: (_) => _TeacherPickerSheet(
+        teachers: orderedTeachers,
+        selectedTeacherUid: _selectedTeacherUid,
+        targetMapel: _selectedMapel,
+        matchesSubject: _teacherMatchesSubject,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _selectedTeacherUid = picked;
+      _bannerError = null;
+    });
   }
 
   @override
@@ -1374,11 +1512,13 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
     final Map<String, dynamic>? init = widget.initialData;
     final String rawInitKelas =
         (init?['kelas'] ?? widget.initialKelas).toString().trim();
+    final String normalizedInitKelas =
+        ClassService.normalizeToStandardClassName(rawInitKelas) ?? rawInitKelas;
     final String rawInitHari =
         (init?['hari'] ?? widget.initialHari).toString().trim();
 
-    _selectedKelas = widget.availableClasses.contains(rawInitKelas)
-        ? rawInitKelas
+    _selectedKelas = widget.availableClasses.contains(normalizedInitKelas)
+        ? normalizedInitKelas
         : (widget.availableClasses.contains(widget.initialKelas)
             ? widget.initialKelas
             : widget.availableClasses.first);
@@ -1389,8 +1529,14 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
             : _daftarHari.first);
 
     _lastAutoRoom = _defaultRoomFromClass(_selectedKelas);
-    final String initRuang =
+    final String rawInitRuang =
         (init?['ruangan'] ?? init?['ruang'] ?? '').toString().trim();
+    final String initRuangLower = rawInitRuang.toLowerCase();
+    final String initRuang = (initRuangLower == 'ruang x-a' ||
+            initRuangLower == 'ruang x-b' ||
+            initRuangLower == 'ruang x-c')
+        ? 'Ruang X'
+        : rawInitRuang;
     _ruangCtrl = TextEditingController(
       text: initRuang.isNotEmpty ? initRuang : _lastAutoRoom,
     );
@@ -1608,17 +1754,6 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
     }
 
     final _TeacherOption? selectedTeacher = _selectedTeacher;
-    final String mapelCheck = (_selectedMapel ?? '').trim();
-    if (selectedTeacher != null) {
-      final String? degreeError =
-          _validateTeacherDegreeAndSubject(selectedTeacher, mapelCheck);
-      if (degreeError != null) {
-        setState(() {
-          _bannerError = degreeError;
-        });
-        return;
-      }
-    }
 
     setState(() {
       _isSaving = true;
@@ -1762,35 +1897,6 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
       } else {
         payload['created_at'] = FieldValue.serverTimestamp();
         await FirebaseFirestore.instance.collection('schedules').add(payload);
-      }
-
-      // Sinkronkan otomatis daftar `kelasMengajar` pada dokumen guru di `users`
-      if (selectedTeacher != null) {
-        await ClassService.syncTeacherClassesFromSchedules(
-          teacherUid: selectedTeacher.uid,
-          teacherName: selectedTeacher.name,
-        );
-      }
-      if (_isEdit && widget.initialData != null) {
-        final String prevGuruId = (widget.initialData!['guru_uid'] ??
-                widget.initialData!['guruId'] ??
-                widget.initialData!['guru_id'] ??
-                '')
-            .toString()
-            .trim();
-        final String prevGuruName = (widget.initialData!['guru_nama'] ??
-                widget.initialData!['guruName'] ??
-                widget.initialData!['nama_guru'] ??
-                widget.initialData!['guru'] ??
-                '')
-            .toString()
-            .trim();
-        if (prevGuruId.isNotEmpty && prevGuruId != teacherUid) {
-          await ClassService.syncTeacherClassesFromSchedules(
-            teacherUid: prevGuruId,
-            teacherName: prevGuruName,
-          );
-        }
       }
 
       final String actorName =
@@ -2008,91 +2114,159 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
                       ),
                       const SizedBox(height: 14),
 
-                      // 3. GURU PENGAMPU (Opsional, default "Belum ditetapkan")
-                      if (hasTeachers)
-                        DropdownButtonFormField<String>(
-                          initialValue: _selectedTeacher != null
-                              ? _selectedTeacherUid
-                              : '',
-                          isExpanded: true,
-                          decoration: _inputDecoration(
-                            label: 'Guru Pengampu (Opsional)',
-                            icon: Icons.co_present_outlined,
-                          ),
-                          items: <DropdownMenuItem<String>>[
-                            const DropdownMenuItem<String>(
-                              value: '',
-                              child: Text(
-                                'Belum ditetapkan',
-                                style: TextStyle(color: Color(0xFF64748B)),
+                      // 3. MATA PELAJARAN (Bebas seluruh mapel, tidak pernah terkunci oleh guru)
+                      Builder(
+                        builder: (context) {
+                          final List<String> allSubjects =
+                              List<String>.from(widget.availableSubjects);
+                          if (_selectedMapel != null &&
+                              _selectedMapel!.isNotEmpty &&
+                              !allSubjects.contains(_selectedMapel)) {
+                            allSubjects.insert(0, _selectedMapel!);
+                          }
+                          return DropdownButtonFormField<String>(
+                            key: ValueKey<String>(
+                              'mapel_${_selectedMapel ?? ''}',
+                            ),
+                            initialValue: allSubjects.contains(_selectedMapel)
+                                ? _selectedMapel
+                                : null,
+                            isExpanded: true,
+                            hint: const Text(
+                              'Pilih mata pelajaran',
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: Color(0xFF94A3B8),
                               ),
                             ),
-                            ...widget.teachers.map(
-                              (guru) => DropdownMenuItem<String>(
-                                value: guru.uid,
-                                child: Text(
-                                  guru.mapelInfo.isNotEmpty
-                                      ? '${guru.name} (${guru.mapelInfo})'
-                                      : guru.name,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
+                            decoration: _inputDecoration(
+                              label: 'Mata Pelajaran',
+                              icon: Icons.menu_book_outlined,
                             ),
-                          ],
-                          selectedItemBuilder: (context) => <Widget>[
-                            const Align(
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                'Belum ditetapkan',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: Color(0xFF64748B)),
-                              ),
-                            ),
-                            ...widget.teachers.map(
-                              (guru) => Align(
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  guru.mapelInfo.isNotEmpty
-                                      ? '${guru.name} (${guru.mapelInfo})'
-                                      : guru.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                          ],
-                          onChanged: _isSaving
-                              ? null
-                              : (value) {
-                                  setState(() {
-                                    _selectedTeacherUid = value ?? '';
-                                    final _TeacherOption? picked =
-                                        _selectedTeacher;
-                                    if (picked != null &&
-                                        picked.subjects.isNotEmpty) {
-                                      final bool currentMatches =
-                                          _selectedMapel != null &&
-                                              picked.subjects.any(
-                                                (s) =>
-                                                    s.toLowerCase().trim() ==
-                                                    _selectedMapel!
-                                                        .toLowerCase()
-                                                        .trim(),
-                                              );
-                                      if (!currentMatches) {
-                                        _selectedMapel = picked.subjects.first;
-                                      }
-                                      if ((_selectedMapel ?? '')
-                                          .toLowerCase()
-                                          .contains('informatika')) {
+                            items: allSubjects
+                                .map(
+                                  (mapel) => DropdownMenuItem<String>(
+                                    value: mapel,
+                                    child: Text(
+                                      mapel,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            validator: (value) =>
+                                (value == null || value.trim().isEmpty)
+                                    ? 'Pilih mata pelajaran terlebih dahulu'
+                                    : null,
+                            onChanged: _isSaving
+                                ? null
+                                : (value) {
+                                    setState(() {
+                                      _selectedMapel = value;
+                                      if ((value ?? '')
+                                              .toLowerCase()
+                                              .contains('informatika') &&
+                                          (_ruangCtrl.text.trim().isEmpty ||
+                                              _ruangCtrl.text.trim() ==
+                                                  _lastAutoRoom)) {
                                         _ruangCtrl.text = 'Lab Komputer';
                                       }
-                                    }
-                                    _bannerError = null;
-                                  });
-                                },
+                                      _bannerError = null;
+                                    });
+                                  },
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 14),
+
+                      // 4. GURU PENGAMPU (Semua guru aktif, sheet dengan pencarian + smart sorting)
+                      if (hasTeachers)
+                        Builder(
+                          builder: (context) {
+                            final _TeacherOption? currentTeacher =
+                                _selectedTeacher;
+                            final bool currentMatches = currentTeacher != null &&
+                                _teacherMatchesSubject(
+                                  currentTeacher,
+                                  _selectedMapel,
+                                );
+
+                            return Material(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: _isSaving
+                                    ? null
+                                    : () => _openTeacherPickerSheet(
+                                          _sortedTeachersForSubject(
+                                            _selectedMapel,
+                                          ),
+                                        ),
+                                child: InputDecorator(
+                                  decoration: _inputDecoration(
+                                    label: 'Guru Pengampu (Opsional)',
+                                    icon: Icons.co_present_outlined,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: currentTeacher == null
+                                            ? Text(
+                                                'Belum ditetapkan',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AppTypography.body(
+                                                  fontSize: 13.5,
+                                                  color: AppTypography.inkMuted,
+                                                ),
+                                              )
+                                            : Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: Text(
+                                                      currentTeacher.name,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: AppTypography.body(
+                                                        fontSize: 13.5,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color: _navyDark,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  if (currentMatches) ...[
+                                                    const SizedBox(width: 6),
+                                                    Text(
+                                                      'Sesuai bidang',
+                                                      style: AppTypography
+                                                          .subtitle(
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color: const Color(
+                                                          0xFF0F766E,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ],
+                                              ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      const Icon(
+                                        Icons.keyboard_arrow_down_rounded,
+                                        size: 20,
+                                        color: AppTypography.inkMuted,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
                         )
                       else
                         Container(
@@ -2104,7 +2278,7 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
                             border: Border.all(color: const Color(0xFFCBD5E1)),
                           ),
                           child: const Text(
-                            'Belum ada akun Guru di sistem. Jadwal dapat disimpan terlebih dahulu dengan status Guru belum ditetapkan.',
+                            'Belum ada akun Guru aktif di sistem. Jadwal dapat disimpan terlebih dahulu dengan status Guru belum ditetapkan.',
                             style: TextStyle(
                               fontSize: 12,
                               color: Color(0xFF475569),
@@ -2112,95 +2286,6 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
                             ),
                           ),
                         ),
-                      const SizedBox(height: 14),
-
-                      // 4. MATA PELAJARAN (Otomatis terkunci/tersaring sesuai guru pengampu bila dipilih)
-                      Builder(
-                        builder: (context) {
-                          final _TeacherOption? activeTeacher =
-                              _selectedTeacher;
-                          final List<String> allowedSubjects =
-                              (activeTeacher != null &&
-                                      activeTeacher.subjects.isNotEmpty)
-                                  ? List<String>.from(activeTeacher.subjects)
-                                  : List<String>.from(widget.availableSubjects);
-                          if (_selectedMapel != null &&
-                              _selectedMapel!.isNotEmpty &&
-                              !allowedSubjects.contains(_selectedMapel)) {
-                            allowedSubjects.insert(0, _selectedMapel!);
-                          }
-                          final bool isSubjectLocked = activeTeacher != null &&
-                              activeTeacher.subjects.length == 1;
-
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              DropdownButtonFormField<String>(
-                                key: ValueKey<String>(
-                                  'mapel_${_selectedTeacherUid.isEmpty ? 'none' : _selectedTeacherUid}_${_selectedMapel ?? ''}',
-                                ),
-                                initialValue:
-                                    allowedSubjects.contains(_selectedMapel)
-                                        ? _selectedMapel
-                                        : null,
-                                isExpanded: true,
-                                hint: const Text(
-                                  'Pilih mata pelajaran',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: Color(0xFF94A3B8),
-                                  ),
-                                ),
-                                decoration: _inputDecoration(
-                                  label: 'Mata Pelajaran',
-                                  icon: Icons.menu_book_outlined,
-                                ),
-                                items: allowedSubjects
-                                    .map(
-                                      (mapel) => DropdownMenuItem<String>(
-                                        value: mapel,
-                                        child: Text(
-                                          mapel,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                    )
-                                    .toList(),
-                                validator: (value) =>
-                                    (value == null || value.trim().isEmpty)
-                                        ? 'Pilih mata pelajaran terlebih dahulu'
-                                        : null,
-                                onChanged: (_isSaving || isSubjectLocked)
-                                    ? null
-                                    : (value) {
-                                        setState(() {
-                                          _selectedMapel = value;
-                                          _bannerError = null;
-                                        });
-                                      },
-                              ),
-                              if (activeTeacher != null &&
-                                  activeTeacher.subjects.isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(
-                                    top: 6,
-                                    left: 6,
-                                  ),
-                                  child: Text(
-                                    isSubjectLocked
-                                        ? 'Otomatis mengikuti mata pelajaran guru pengampu.'
-                                        : 'Menampilkan mata pelajaran yang diampu guru terpilih.',
-                                    style: const TextStyle(
-                                      fontSize: 11.5,
-                                      color: Color(0xFF64748B),
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          );
-                        },
-                      ),
                       const SizedBox(height: 16),
 
                       // 5. JAM MULAI & JAM SELESAI (Time Picker HH:mm)
@@ -2387,6 +2472,328 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
                     ),
                   ],
                 ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TeacherPickerSheet extends StatefulWidget {
+  final List<_TeacherOption> teachers;
+  final String selectedTeacherUid;
+  final String? targetMapel;
+  final bool Function(_TeacherOption, String?) matchesSubject;
+
+  const _TeacherPickerSheet({
+    required this.teachers,
+    required this.selectedTeacherUid,
+    required this.targetMapel,
+    required this.matchesSubject,
+  });
+
+  @override
+  State<_TeacherPickerSheet> createState() => _TeacherPickerSheetState();
+}
+
+class _TeacherPickerSheetState extends State<_TeacherPickerSheet> {
+  static const Color _navyDark = Color(0xFF0B1F4B);
+  static const Color _brightBlue = Color(0xFF1E5AA8);
+
+  late final TextEditingController _searchCtrl;
+  late final FocusNode _searchFocus;
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _searchCtrl = TextEditingController();
+    _searchFocus = FocusNode();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String q = _query.trim().toLowerCase();
+    final List<_TeacherOption> filtered = q.isEmpty
+        ? widget.teachers
+        : widget.teachers.where((t) {
+            return t.name.toLowerCase().contains(q) ||
+                t.mapelInfo.toLowerCase().contains(q);
+          }).toList();
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 10, bottom: 6),
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 6, 12, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Pilih Guru Pengampu',
+                            style: AppTypography.sectionTitle(
+                              fontSize: 16,
+                              color: _navyDark,
+                            ),
+                          ),
+                          if ((widget.targetMapel ?? '').trim().isNotEmpty)
+                            Text(
+                              'Guru bidang ${widget.targetMapel} diurutkan teratas',
+                              style: AppTypography.supporting(fontSize: 12),
+                            ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Tutup',
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: AppTypography.inkMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: TextField(
+                  controller: _searchCtrl,
+                  focusNode: _searchFocus,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (String val) => setState(() => _query = val),
+                  onSubmitted: (_) => _searchFocus.unfocus(),
+                  style: AppTypography.body(fontSize: 13.5, color: _navyDark),
+                  decoration: InputDecoration(
+                    hintText: 'Cari nama guru atau bidang utama...',
+                    hintStyle: AppTypography.supporting(
+                      fontSize: 12.5,
+                      color: AppTypography.inkHint,
+                    ),
+                    prefixIcon: IconButton(
+                      tooltip: 'Fokus pencarian',
+                      onPressed: () => _searchFocus.requestFocus(),
+                      icon: const Icon(
+                        Icons.search_rounded,
+                        size: 20,
+                        color: AppTypography.inkMuted,
+                      ),
+                    ),
+                    suffixIcon: _query.isNotEmpty
+                        ? IconButton(
+                            tooltip: 'Hapus pencarian',
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() => _query = '');
+                            },
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: AppTypography.inkMuted,
+                            ),
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: const Color(0xFFF3F6FC),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: _brightBlue,
+                        width: 1.3,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const Divider(height: 1, color: Color(0xFFE2E8F0)),
+              Flexible(
+                child: filtered.isEmpty && q.isNotEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.search_off_rounded,
+                              size: 36,
+                              color: AppTypography.inkHint,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Tidak ada guru yang cocok dengan "$q"',
+                              textAlign: TextAlign.center,
+                              style: AppTypography.supporting(fontSize: 13),
+                            ),
+                            const SizedBox(height: 10),
+                            OutlinedButton(
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() => _query = '');
+                              },
+                              child: const Text('Reset Pencarian'),
+                            ),
+                          ],
+                        ),
+                      )
+                    : ListView.separated(
+                        shrinkWrap: true,
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: const EdgeInsets.only(bottom: 16),
+                        itemCount: filtered.length + (q.isEmpty ? 1 : 0),
+                        separatorBuilder: (_, __) => const Divider(
+                          height: 1,
+                          thickness: 0.7,
+                          color: Color(0xFFF1F5F9),
+                        ),
+                        itemBuilder: (context, index) {
+                          if (q.isEmpty && index == 0) {
+                            final bool isSelected =
+                                widget.selectedTeacherUid.isEmpty;
+                            return ListTile(
+                              dense: true,
+                              onTap: () => Navigator.of(context).pop(''),
+                              title: Text(
+                                'Belum ditetapkan',
+                                style: AppTypography.body(
+                                  fontSize: 13.5,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  color: AppTypography.inkMuted,
+                                ),
+                              ),
+                              trailing: isSelected
+                                  ? const Icon(
+                                      Icons.check_rounded,
+                                      size: 19,
+                                      color: _brightBlue,
+                                    )
+                                  : null,
+                            );
+                          }
+                          final _TeacherOption guru =
+                              filtered[q.isEmpty ? index - 1 : index];
+                          final bool isSelected =
+                              guru.uid == widget.selectedTeacherUid;
+                          final bool matches = widget.matchesSubject(
+                            guru,
+                            widget.targetMapel,
+                          );
+                          return ListTile(
+                            dense: true,
+                            onTap: () => Navigator.of(context).pop(guru.uid),
+                            title: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    guru.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.body(
+                                      fontSize: 13.5,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: _navyDark,
+                                    ),
+                                  ),
+                                ),
+                                if (matches) ...[
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF0FDFA),
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: const Color(0xFF99F6E4),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      'Sesuai bidang',
+                                      style: AppTypography.subtitle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: const Color(0xFF0F766E),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            subtitle: (!matches && guru.mapelInfo.isNotEmpty)
+                                ? Text(
+                                    guru.mapelInfo,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.supporting(
+                                      fontSize: 11.5,
+                                    ),
+                                  )
+                                : null,
+                            trailing: isSelected
+                                ? const Icon(
+                                    Icons.check_rounded,
+                                    size: 19,
+                                    color: _brightBlue,
+                                  )
+                                : null,
+                          );
+                        },
+                      ),
               ),
             ],
           ),

@@ -97,24 +97,64 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _auditSub;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _trailSub;
 
+  late final TextEditingController _searchController;
+  late final FocusNode _searchFocusNode;
+
   List<QueryDocumentSnapshot<Map<String, dynamic>>> _auditDocs =
       const <QueryDocumentSnapshot<Map<String, dynamic>>>[];
   List<QueryDocumentSnapshot<Map<String, dynamic>>> _trailDocs =
       const <QueryDocumentSnapshot<Map<String, dynamic>>>[];
   bool _isLoading = true;
   String _selectedFilter = 'Semua';
+  String _searchQuery = '';
 
   @override
   void initState() {
     super.initState();
+    _searchController = TextEditingController();
+    _searchFocusNode = FocusNode();
     _bindStreams();
   }
 
   @override
   void dispose() {
+    _searchController.dispose();
+    _searchFocusNode.dispose();
     _auditSub?.cancel();
     _trailSub?.cancel();
     super.dispose();
+  }
+
+  bool get _hasActiveFilters =>
+      _selectedFilter != 'Semua' || _searchQuery.trim().isNotEmpty;
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _searchQuery = '');
+  }
+
+  void _resetFilters() {
+    _searchController.clear();
+    _searchFocusNode.unfocus();
+    setState(() {
+      _searchQuery = '';
+      _selectedFilter = 'Semua';
+    });
+  }
+
+  bool _matchesSearchQuery(_AuditEntry entry, String q) {
+    if (q.isEmpty) return true;
+    if (entry.action.toLowerCase().contains(q) ||
+        entry.actor.toLowerCase().contains(q) ||
+        entry.actorRole.toLowerCase().contains(q) ||
+        entry.primaryCategory.toLowerCase().contains(q) ||
+        entry.badge.toLowerCase().contains(q)) {
+      return true;
+    }
+    for (final String v in entry.extras.values) {
+      if (v.toLowerCase().contains(q)) return true;
+    }
+    return false;
   }
 
   void _bindStreams() {
@@ -777,13 +817,19 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
   @override
   Widget build(BuildContext context) {
     final List<_AuditEntry> allEntries = _buildEntries();
-    final List<_AuditEntry> filteredEntries =
-        allEntries.where(_matchesSelectedFilter).toList();
+    final String normalizedQuery = _searchQuery.trim().toLowerCase();
+    final List<_AuditEntry> filteredEntries = allEntries
+        .where(
+          (entry) =>
+              _matchesSelectedFilter(entry) &&
+              _matchesSearchQuery(entry, normalizedQuery),
+        )
+        .toList();
     final List<_DateAuditGroup> dateGroups = _groupByDate(filteredEntries);
 
     return Column(
       children: [
-        // 1. FILTER KATEGORI RINGKAS (Sticky Bar)
+        // 1. PENCARIAN & FILTER KATEGORI RINGKAS (Sticky Bar, Logika AND)
         Container(
           width: double.infinity,
           decoration: const BoxDecoration(
@@ -792,49 +838,158 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
               bottom: BorderSide(color: _dividerColor, width: 1),
             ),
           ),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Row(
-              children: _filters.map((String filter) {
-                final bool isSelected = _selectedFilter == filter;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Material(
-                    color: isSelected ? _navyPrimary : _bgSoft,
-                    borderRadius: BorderRadius.circular(999),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(999),
-                      onTap: () => setState(() => _selectedFilter = filter),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 7,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: isSelected ? _navyPrimary : _borderSoft,
-                          ),
-                        ),
-                        child: Text(
-                          filter,
-                          style: AppTypography.bodyStyle(
-                            fontSize: 12,
-                            fontWeight:
-                                isSelected ? FontWeight.w600 : FontWeight.w500,
-                            color: isSelected
-                                ? Colors.white
-                                : AppTypography.inkBody,
-                            height: 1.2,
-                          ),
-                        ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                child: TextField(
+                  controller: _searchController,
+                  focusNode: _searchFocusNode,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (String val) => setState(() => _searchQuery = val),
+                  onSubmitted: (_) => _searchFocusNode.unfocus(),
+                  style: AppTypography.body(
+                    fontSize: 13,
+                    color: _navyPrimary,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: 'Cari aktivitas, nama pelaku, kelas, atau mapel...',
+                    hintStyle: AppTypography.supporting(
+                      fontSize: 12,
+                      color: AppTypography.inkHint,
+                    ),
+                    prefixIcon: IconButton(
+                      tooltip: 'Fokus pencarian',
+                      onPressed: () => _searchFocusNode.requestFocus(),
+                      icon: const Icon(
+                        Icons.search_rounded,
+                        color: AppTypography.inkMuted,
+                        size: 19,
+                      ),
+                    ),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            tooltip: 'Hapus pencarian',
+                            onPressed: _clearSearch,
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              color: AppTypography.inkMuted,
+                              size: 18,
+                            ),
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: _bgSoft,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      vertical: 9,
+                      horizontal: 12,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: _borderSoft),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: _borderSoft),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: _accentBlue,
+                        width: 1.3,
                       ),
                     ),
                   ),
-                );
-              }).toList(),
-            ),
+                ),
+              ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                child: Row(
+                  children: _filters.map((String filter) {
+                    final bool isSelected = _selectedFilter == filter;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Material(
+                        color: isSelected ? _navyPrimary : _bgSoft,
+                        borderRadius: BorderRadius.circular(999),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => setState(() => _selectedFilter = filter),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: isSelected ? _navyPrimary : _borderSoft,
+                              ),
+                            ),
+                            child: Text(
+                              filter,
+                              style: AppTypography.bodyStyle(
+                                fontSize: 12,
+                                fontWeight: isSelected
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                                color: isSelected
+                                    ? Colors.white
+                                    : AppTypography.inkBody,
+                                height: 1.2,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              if (_hasActiveFilters)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Menampilkan ${filteredEntries.length} dari ${allEntries.length} aktivitas',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.clockStatus(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                            color: AppTypography.inkSecondary,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: _accentBlue,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: _resetFilters,
+                        child: Text(
+                          'Reset',
+                          style: AppTypography.subtitle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: _accentBlue,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
           ),
         ),
 
@@ -864,21 +1019,54 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
                               borderRadius: BorderRadius.circular(16),
                               border: Border.all(color: _borderSoft),
                             ),
-                            child: Text(
-                              _selectedFilter == 'Semua'
-                                  ? 'Belum ada catatan audit tersimpan.'
-                                  : 'Belum ada catatan audit pada kategori $_selectedFilter.',
-                              textAlign: TextAlign.center,
-                              style: AppTypography.bodyStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                                color: AppTypography.inkMuted,
-                              ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _hasActiveFilters
+                                      ? 'Tidak ada catatan aktivitas yang cocok dengan filter saat ini.'
+                                      : 'Belum ada catatan audit tersimpan.',
+                                  textAlign: TextAlign.center,
+                                  style: AppTypography.bodyStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppTypography.inkMuted,
+                                  ),
+                                ),
+                                if (_hasActiveFilters) ...[
+                                  const SizedBox(height: 12),
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: _navyPrimary,
+                                      side: const BorderSide(
+                                        color: Color(0xFFCBD5E1),
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                    ),
+                                    onPressed: _resetFilters,
+                                    icon: const Icon(
+                                      Icons.restart_alt_rounded,
+                                      size: 16,
+                                    ),
+                                    label: Text(
+                                      'Reset Filter',
+                                      style: AppTypography.button(
+                                        fontSize: 12.5,
+                                        color: _navyPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
                         ],
                       )
                     : ListView.builder(
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
                         itemCount: dateGroups.length,

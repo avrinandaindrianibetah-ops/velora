@@ -18,7 +18,7 @@ import 'notifications_screen.dart';
 import 'presence_screen.dart';
 import 'profile_screen.dart';
 import 'report_issue_screen.dart';
-import 'widgets/schedule_session_detail_sheet.dart';
+import 'schedule_session_detail_screen.dart';
 import '../shared/settings_menu_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -1322,6 +1322,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       required String waktuSelesai,
       required String waktuLabel,
       required bool isToday,
+      bool hasDuplicateSubjectToday = false,
       Map<String, dynamic>? matchedSession,
       Map<String, dynamic>? matchedRecord,
     }) {
@@ -1409,6 +1410,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ? (matchedRecord?['attachmentName'] ?? '').toString().trim()
             : '',
         isDailyLeave: isToday && matchedRecord?['isDailyLeave'] == true,
+        hasDuplicateSubjectToday: hasDuplicateSubjectToday,
       );
     }
 
@@ -1425,11 +1427,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final String waktuSelesai = (item['waktuSelesai'] ?? '').toString();
       final Map<String, dynamic>? matchedSession =
           isToday ? matchedSessionByScheduleIdx[i] : null;
+      final bool hasDup =
+          isToday && (todaySubjectCounts[mapel.trim().toLowerCase()] ?? 0) > 1;
 
       Map<String, dynamic>? matchedRecord;
       if (isToday) {
-        final bool hasDup =
-            (todaySubjectCounts[mapel.trim().toLowerCase()] ?? 0) > 1;
         matchedRecord = _findMatchingTodayAttendanceRecord(
           todayFirestoreRecords: todayFirestoreRecords,
           todayOfflineRecords: todayOfflineRecords,
@@ -1454,6 +1456,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           waktuSelesai: waktuSelesai,
           waktuLabel: (item['waktu'] ?? '-').toString(),
           isToday: isToday,
+          hasDuplicateSubjectToday: hasDup,
           matchedSession: matchedSession,
           matchedRecord: matchedRecord,
         ),
@@ -1496,6 +1499,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           waktuSelesai: waktuSelesai,
           waktuLabel: (sesi['waktu'] ?? '-').toString(),
           isToday: true,
+          hasDuplicateSubjectToday: hasDup,
           matchedSession: sesi,
           matchedRecord: matchedRecord,
         ),
@@ -1599,7 +1603,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  void _openScheduleDetailSheet({
+  void _openScheduleDetailScreen({
     required StudentScheduleSessionDetail detail,
     required String uid,
     required String namaLengkap,
@@ -1608,33 +1612,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required List<String> availableSubjects,
     required Set<int> scheduledWeekdays,
   }) {
-    showScheduleSessionDetailSheet(
+    if (!mounted) return;
+    Navigator.push<void>(
       context,
-      detail: detail,
-      onOpenPresence: detail.canSubmitPresenceNow
-          ? () => _bukaHalamanPresensi(
-                subject: detail.subjectName,
-                className: kelasSiswa != '-' ? kelasSiswa : null,
-                sessionId: detail.sessionId,
-                scheduleId:
-                    detail.scheduleId.isNotEmpty ? detail.scheduleId : null,
-                room: detail.cleanRoomName,
-                teacherName: detail.teacherRawName,
-                sessionTime: detail.timeRangeLabel,
-              )
-          : null,
-      onRequestLeave: () => _showAjukanIzinSheet(
-        uid: uid,
-        namaLengkap: namaLengkap,
-        nisnSiswa: nisnSiswa,
-        kelasSiswa: kelasSiswa,
-        availableSubjects: availableSubjects,
-        scheduledWeekdays: scheduledWeekdays,
-        initialSubject: availableSubjects.contains(detail.subjectName)
-            ? detail.subjectName
-            : null,
+      MaterialPageRoute<void>(
+        builder: (_) => ScheduleSessionDetailScreen(
+          initialDetail: detail,
+          uid: uid,
+          studentClass: kelasSiswa,
+          hasDuplicateSubjectToday: detail.hasDuplicateSubjectToday,
+          onRequestLeave: () => _showAjukanIzinSheet(
+            uid: uid,
+            namaLengkap: namaLengkap,
+            nisnSiswa: nisnSiswa,
+            kelasSiswa: kelasSiswa,
+            availableSubjects: availableSubjects,
+            scheduledWeekdays: scheduledWeekdays,
+            initialSubject: availableSubjects.contains(detail.subjectName)
+                ? detail.subjectName
+                : null,
+          ),
+        ),
       ),
-    );
+    ).then((_) {
+      _refreshGpsStatus();
+      _loadPendingOfflineQueue();
+    });
   }
 
   @override
@@ -2766,7 +2769,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     Material(
                                       color: Colors.transparent,
                                       child: InkWell(
-                                        onTap: () => _openScheduleDetailSheet(
+                                        onTap: () => _openScheduleDetailScreen(
                                           detail: item,
                                           uid: uid,
                                           namaLengkap: namaLengkap,
@@ -3190,7 +3193,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => _openScheduleDetailSheet(
+        onTap: () => _openScheduleDetailScreen(
           detail: detail,
           uid: uid,
           namaLengkap: namaLengkap,
@@ -3431,7 +3434,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         borderRadius: BorderRadius.circular(16),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => _openScheduleDetailSheet(
+          onTap: () => _openScheduleDetailScreen(
             detail: detail,
             uid: uid,
             namaLengkap: namaLengkap,

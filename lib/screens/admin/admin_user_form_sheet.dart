@@ -15,7 +15,6 @@ import '../../data/repositories/schedule_import_service.dart';
 import '../../data/repositories/subject_service.dart';
 import '../../services/device_binding_service.dart';
 import '../../widgets/common/responsive_container.dart';
-import '../../widgets/common/student_attendance_history_widgets.dart';
 import '../../widgets/pickers/grouped_class_picker.dart';
 import '../../widgets/pickers/subject_picker_sheet.dart';
 
@@ -182,8 +181,7 @@ class AdminUserFormSheet {
             'mapel': extra,
             'mata_pelajaran': extra,
             'mapel_ampu': _parseCommaList(extra, const []),
-            'kelas_ampu': const <String>[],
-            'kelasMengajar': const <String>[],
+            'wali_kelas': '',
           },
         });
         successCount++;
@@ -228,6 +226,14 @@ class AdminUserFormSheet {
     // Safe Unlink: lepaskan `guru_uid` & `guru_nama` tanpa menghapus jadwal
     try {
       await ScheduleImportService.unlinkTeacherFromSchedules(docId);
+    } catch (_) {}
+
+    // Lepaskan jabatan wali kelas pada dokumen `classes` terkait jika guru dihapus
+    try {
+      await ClassService.clearTeacherWaliKelas(
+        docId,
+        updateTargetUserDoc: false,
+      );
     } catch (_) {}
 
     try {
@@ -426,16 +432,15 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
   String _initialAccountStatus = 'Aktif';
   String _selectedAccountStatus = 'Aktif';
   final Set<String> _selectedMapel = <String>{};
-  final Set<String> _selectedKelasAmpu = <String>{};
+  String _selectedWaliKelas = '';
+  Map<String, ({String uid, String name})> _otherWaliByNormClass =
+      <String, ({String uid, String name})>{};
 
   String _nextAutoAdminId = 'ADMIN-SMAN2-01';
   bool _isLoadingAdminId = true;
 
   bool _isLoading = false;
   bool _obscurePassword = true;
-  bool _hasAttemptedSubmit = false;
-  bool _hasInteractedMapel = false;
-  bool _hasInteractedKelasAmpu = false;
 
   String? _emailServerError;
   String? _passwordServerError;
@@ -512,14 +517,9 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
         _selectedMapel.add(canonical);
       }
 
-      final List<String> parsedKelasAmpu = _extractStringList(
-        data['kelas_ampu'] ?? data['kelasMengajar'],
+      _selectedWaliKelas = ClassService.normalizeWaliKelasValue(
+        data['wali_kelas'] ?? data['waliKelas'],
       );
-      for (final String kelas in parsedKelasAmpu) {
-        _selectedKelasAmpu.add(
-          ClassService.normalizeToStandardClassName(kelas) ?? kelas,
-        );
-      }
     }
 
     _loadFirestoreOptionsAndAdminId();
@@ -591,13 +591,24 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
         SubjectService.getSubjects(onlyActive: true)
             .timeout(const Duration(seconds: 5))
             .catchError((_) => const <SubjectItem>[]),
+        FirebaseFirestore.instance
+            .collection('classes')
+            .get()
+            .timeout(const Duration(seconds: 5))
+            .then<QuerySnapshot<Map<String, dynamic>>?>((snap) => snap)
+            .catchError((_) => null),
       ]);
 
       final QuerySnapshot<Map<String, dynamic>> snapshot =
           results[0] as QuerySnapshot<Map<String, dynamic>>;
       final List<SubjectItem> masterSubjects = results[1] as List<SubjectItem>;
+      final QuerySnapshot<Map<String, dynamic>>? classesSnap =
+          results[2] as QuerySnapshot<Map<String, dynamic>>?;
 
       final List<String> extraSubjects = <String>[];
+      final Map<String, ({String uid, String name})> otherWaliMap =
+          <String, ({String uid, String name})>{};
+      String fallbackOwnWali = '';
 
       int adminCount = 0;
       int maxAdminSeq = 0;
@@ -623,6 +634,21 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
               maxAdminSeq = parsedNum;
             }
           }
+        } else if (role == 'guru' && doc.id != widget.docId) {
+          final String wKelas = ClassService.normalizeWaliKelasValue(
+            data['wali_kelas'] ?? data['waliKelas'],
+          );
+          if (wKelas.isNotEmpty) {
+            final String normKey = ClassService.normalizeClassName(wKelas);
+            final String teacherName =
+                (data['nama_lengkap'] ?? data['nama'] ?? 'Guru')
+                    .toString()
+                    .trim();
+            otherWaliMap[normKey] = (
+              uid: doc.id,
+              name: teacherName.isNotEmpty ? teacherName : 'Guru',
+            );
+          }
         }
 
         for (final String m in _extractStringList(
@@ -637,6 +663,32 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
         }
       }
 
+      // Lengkapi peta wali kelas dari koleksi `classes` (kompatibilitas data lama)
+      if (classesSnap != null) {
+        for (final QueryDocumentSnapshot<Map<String, dynamic>> cDoc
+            in classesSnap.docs) {
+          final Map<String, dynamic> cData = cDoc.data();
+          final String className = ClassService.normalizeWaliKelasValue(
+            cData['nama'],
+          );
+          final String wId = (cData['waliKelasId'] ?? '').toString().trim();
+          final String wNama = (cData['waliKelasNama'] ?? '').toString().trim();
+          if (className.isEmpty || wId.isEmpty) continue;
+
+          if (widget.docId != null && wId == widget.docId) {
+            if (_selectedWaliKelas.isEmpty && fallbackOwnWali.isEmpty) {
+              fallbackOwnWali = className;
+            }
+          } else {
+            final String normKey = ClassService.normalizeClassName(className);
+            otherWaliMap.putIfAbsent(
+              normKey,
+              () => (uid: wId, name: wNama.isNotEmpty ? wNama : 'Guru'),
+            );
+          }
+        }
+      }
+
       final int nextSeq = math.max(adminCount, maxAdminSeq) + 1;
       final String generatedId =
           'ADMIN-SMAN2-${nextSeq.toString().padLeft(2, '0')}';
@@ -647,6 +699,10 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
       setState(() {
         _nextAutoAdminId = generatedId;
         _isLoadingAdminId = false;
+        _otherWaliByNormClass = otherWaliMap;
+        if (_selectedWaliKelas.isEmpty && fallbackOwnWali.isNotEmpty) {
+          _selectedWaliKelas = fallbackOwnWali;
+        }
 
         for (final SubjectItem item in masterSubjects) {
           final int idx = _availableSubjectItems.indexWhere(
@@ -697,9 +753,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
       _emailServerError = null;
       _passwordServerError = null;
       _generalErrorBanner = null;
-      _hasAttemptedSubmit = false;
-      _hasInteractedMapel = false;
-      _hasInteractedKelasAmpu = false;
     });
   }
 
@@ -884,32 +937,9 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
 
     if (picked == null || !mounted) return;
     setState(() {
-      _hasInteractedMapel = true;
       _selectedMapel
         ..clear()
         ..addAll(picked.map((m) => _upsertSubjectItem(m)));
-      _generalErrorBanner = null;
-    });
-  }
-
-  Future<void> _openMultiClassPicker(List<String> teacherClassOptions) async {
-    if (_isLoading) return;
-    FocusScope.of(context).unfocus();
-
-    final List<String>? picked = await showMultiGroupedClassPicker(
-      context: context,
-      classes: teacherClassOptions,
-      selectedClasses: _selectedKelasAmpu,
-      title: 'Kelas Mengajar',
-      subtitle: 'Dikelompokkan berdasarkan tingkat',
-    );
-
-    if (picked == null || !mounted) return;
-    setState(() {
-      _hasInteractedKelasAmpu = true;
-      _selectedKelasAmpu
-        ..clear()
-        ..addAll(picked);
       _generalErrorBanner = null;
     });
   }
@@ -1163,14 +1193,11 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
       _emailServerError = null;
       _passwordServerError = null;
       _generalErrorBanner = null;
-      _hasAttemptedSubmit = true;
     });
 
     final bool isFormValid = _formKey.currentState?.validate() ?? false;
-    final bool isGuruChoicesValid = _selectedRole != 'guru' ||
-        (_selectedMapel.isNotEmpty && _selectedKelasAmpu.isNotEmpty);
 
-    if (!isFormValid || !isGuruChoicesValid) {
+    if (!isFormValid) {
       setState(() {
         _generalErrorBanner = 'Periksa kembali kolom yang bertanda merah';
       });
@@ -1234,19 +1261,26 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
         } else if (_selectedRole == 'guru') {
           final List<String> mapelList = _selectedMapel.toList()
             ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-          final List<String> kelasList = _selectedKelasAmpu.toList()
-            ..sort(ClassService.compareClassNames);
-          payload['mapel'] = mapelList.first;
-          payload['mata_pelajaran'] = mapelList.first;
+          final String primaryMapel =
+              mapelList.isNotEmpty ? mapelList.first : '';
+          payload['mapel'] = primaryMapel;
+          payload['mata_pelajaran'] = primaryMapel;
           payload['mapel_ampu'] = mapelList;
-          payload['kelas_ampu'] = kelasList;
-          payload['kelasMengajar'] = kelasList;
+          payload['wali_kelas'] = _selectedWaliKelas;
         }
 
         await FirebaseFirestore.instance
             .collection('users')
             .doc(uid)
             .set(payload);
+
+        if (_selectedRole == 'guru') {
+          await ClassService.assignTeacherWaliKelas(
+            targetUid: uid,
+            targetTeacherName: nama,
+            rawWaliKelas: _selectedWaliKelas,
+          );
+        }
 
         await FirebaseFirestore.instance.collection('audit_logs').add({
           'action': 'Menambahkan pengguna baru ($nama)',
@@ -1298,13 +1332,12 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
         } else if (_selectedRole == 'guru') {
           final List<String> mapelList = _selectedMapel.toList()
             ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-          final List<String> kelasList = _selectedKelasAmpu.toList()
-            ..sort(ClassService.compareClassNames);
-          updatePayload['mapel'] = mapelList.first;
-          updatePayload['mata_pelajaran'] = mapelList.first;
+          final String primaryMapel =
+              mapelList.isNotEmpty ? mapelList.first : '';
+          updatePayload['mapel'] = primaryMapel;
+          updatePayload['mata_pelajaran'] = primaryMapel;
           updatePayload['mapel_ampu'] = mapelList;
-          updatePayload['kelas_ampu'] = kelasList;
-          updatePayload['kelasMengajar'] = kelasList;
+          updatePayload['wali_kelas'] = _selectedWaliKelas;
         }
 
         await FirebaseFirestore.instance
@@ -1319,7 +1352,13 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
               await ScheduleImportService.unlinkTeacherFromSchedules(
             widget.docId!,
           );
+          await ClassService.clearTeacherWaliKelas(widget.docId!);
         } else if (_selectedRole == 'guru') {
+          await ClassService.assignTeacherWaliKelas(
+            targetUid: widget.docId!,
+            targetTeacherName: nama,
+            rawWaliKelas: _selectedWaliKelas,
+          );
           // Perbarui `guru_nama` hanya pada jadwal yang sudah tertaut via `guru_uid`
           await ScheduleImportService.syncLinkedTeacherNameInSchedules(
             guruUid: widget.docId!,
@@ -1473,10 +1512,11 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
             final List<String> liveClasses = (classesSnapshot.data ?? const [])
                 .map((c) => c.nama)
                 .toList();
-            final List<String> studentClassOptions =
-                List<String>.from(liveClasses);
+            final List<String> studentClassOptions = liveClasses.isNotEmpty
+                ? List<String>.from(liveClasses)
+                : List<String>.from(ClassService.standardClassNames);
 
-            // Pengaman fallback otomatis ke rombel valid pertama (`Kelas X-A`) bila state lama tidak ada di Firestore
+            // Pengaman fallback otomatis ke rombel valid pertama (`Kelas X`) bila state lama tidak ada di Firestore
             String? effectiveSelectedKelas;
             if (studentClassOptions.isNotEmpty) {
               if (_selectedKelas != null &&
@@ -1504,19 +1544,29 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
               }
             }
 
-            final List<String> teacherClassOptions =
-                List<String>.from(liveClasses);
-            for (final String k in _selectedKelasAmpu) {
-              final String? normalized =
-                  ClassService.normalizeToStandardClassName(k);
-              final String resolved =
-                  (normalized != null && teacherClassOptions.contains(normalized))
-                      ? normalized
-                      : k;
-              if (!teacherClassOptions.contains(resolved)) {
-                teacherClassOptions.add(resolved);
+            final List<String> waliClassOptions = liveClasses.isNotEmpty
+                ? List<String>.from(liveClasses)
+                : List<String>.from(ClassService.standardClassNames);
+            if (_selectedWaliKelas.isNotEmpty) {
+              final String resolvedWali =
+                  ClassService.normalizeToStandardClassName(_selectedWaliKelas) ??
+                      _selectedWaliKelas;
+              if (!waliClassOptions.contains(resolvedWali)) {
+                waliClassOptions.add(resolvedWali);
               }
             }
+            waliClassOptions.sort(ClassService.compareClassNames);
+            final String effectiveSelectedWali = _selectedWaliKelas.isEmpty
+                ? ''
+                : (ClassService.normalizeToStandardClassName(
+                          _selectedWaliKelas,
+                        ) ??
+                        _selectedWaliKelas);
+            final ({String uid, String name})? conflictingWali =
+                effectiveSelectedWali.isNotEmpty
+                    ? _otherWaliByNormClass[
+                        ClassService.normalizeClassName(effectiveSelectedWali)]
+                    : null;
 
             return SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
@@ -1971,100 +2021,265 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
                         ),
                       ),
                     ],
-                    if (widget.docId != null) ...[
-                      const SizedBox(height: 14),
-                      AdminStudentAttendanceSummaryCard(
-                        studentUid: widget.docId!,
-                        studentNisn: _initialSavedId.isNotEmpty
-                            ? _initialSavedId
-                            : _idCtrl.text.trim(),
-                      ),
-                    ],
                   ],
                 ]
 
-                // 6. KOLOM KHUSUS ROLE GURU (Field Ringkas Mapel & Kelas)
+                // 6. KOLOM KHUSUS ROLE GURU (Bidang Utama Opsional, Wali Kelas, & Info Beban Mengajar)
                 else if (_selectedRole == 'guru') ...[
                   _buildCompactMultiSelectField(
-                    label: 'Mata Pelajaran',
+                    label: 'Bidang / Mapel Utama (Opsional)',
                     icon: Icons.menu_book_outlined,
-                    placeholder: 'Pilih mata pelajaran',
+                    placeholder: 'Pilih bidang / mapel utama (opsional)',
                     selectedItems: _selectedMapel.toList()
                       ..sort(
                         (a, b) => a.toLowerCase().compareTo(b.toLowerCase()),
                       ),
-                    emptyErrorMessage: 'Pilih minimal 1 mata pelajaran',
-                    showEmptyError:
-                        _hasAttemptedSubmit || _hasInteractedMapel,
+                    emptyErrorMessage: '',
+                    showEmptyError: false,
                     onOpenPicker: _openMultiSubjectPicker,
                     onRemoveItem: (String item) {
                       setState(() {
-                        _hasInteractedMapel = true;
                         _selectedMapel.remove(item);
                         _generalErrorBanner = null;
                       });
                     },
                   ),
                   const SizedBox(height: 12),
-                  if (teacherClassOptions.isEmpty)
+                  DropdownButtonFormField<String>(
+                    key: ValueKey<String>(
+                      'guru_wali_kelas_${effectiveSelectedWali}_${_otherWaliByNormClass.length}',
+                    ),
+                    initialValue: effectiveSelectedWali.isEmpty ||
+                            waliClassOptions.contains(effectiveSelectedWali)
+                        ? effectiveSelectedWali
+                        : '',
+                    isExpanded: true,
+                    decoration: _buildInputDecoration(
+                      label: 'Wali Kelas',
+                      prefixIcon: const Icon(
+                        Icons.school_outlined,
+                        size: 18,
+                        color: _navyDark,
+                      ),
+                    ),
+                    items: <DropdownMenuItem<String>>[
+                      DropdownMenuItem<String>(
+                        value: '',
+                        child: Text(
+                          'Bukan Wali Kelas',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.body(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500,
+                            color: AppTypography.inkSecondary,
+                          ),
+                        ),
+                      ),
+                      ...waliClassOptions.map((String kelas) {
+                        final ({String uid, String name})? holder =
+                            _otherWaliByNormClass[
+                                ClassService.normalizeClassName(kelas)];
+                        return DropdownMenuItem<String>(
+                          value: kelas,
+                          child: Text.rich(
+                            TextSpan(
+                              children: <InlineSpan>[
+                                TextSpan(
+                                  text: kelas,
+                                  style: AppTypography.body(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: _navyDark,
+                                  ),
+                                ),
+                                if (holder != null)
+                                  TextSpan(
+                                    text: ' • Wali: ${holder.name}',
+                                    style: AppTypography.supporting(
+                                      fontSize: 12,
+                                      color: AppTypography.inkMuted,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      }),
+                    ],
+                    selectedItemBuilder: (BuildContext context) => <Widget>[
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Bukan Wali Kelas',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.body(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500,
+                            color: AppTypography.inkSecondary,
+                          ),
+                        ),
+                      ),
+                      ...waliClassOptions.map(
+                        (String kelas) => Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            kelas,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.body(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: _navyDark,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: _isLoading
+                        ? null
+                        : (String? value) {
+                            setState(() {
+                              _selectedWaliKelas = (value ?? '').trim();
+                              _generalErrorBanner = null;
+                            });
+                          },
+                  ),
+                  if (conflictingWali != null) ...[
+                    const SizedBox(height: 8),
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFEF3C7),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFFFCD34D)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
                       ),
-                      child: const Row(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFFDE68A)),
+                      ),
+                      child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(
-                            Icons.info_outline_rounded,
-                            size: 18,
+                          const Icon(
+                            Icons.swap_horiz_rounded,
+                            size: 16,
                             color: Color(0xFFB45309),
                           ),
-                          SizedBox(width: 8),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Belum ada data kelas. Tambahkan terlebih dahulu di menu Kelola Kelas.',
-                              style: TextStyle(
+                              'Menyimpan akan memindahkan jabatan Wali Kelas $effectiveSelectedWali dari ${conflictingWali.name}.',
+                              style: AppTypography.supporting(
                                 fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF78350F),
+                                fontWeight: FontWeight.w500,
+                                color: const Color(0xFF92400E),
                                 height: 1.35,
                               ),
                             ),
                           ),
                         ],
                       ),
-                    )
-                  else
-                    _buildCompactMultiSelectField(
-                      label: 'Kelas Mengajar',
-                      icon: Icons.class_outlined,
-                      placeholder: 'Pilih kelas mengajar',
-                      selectedItems: _selectedKelasAmpu.toList()
-                        ..sort(ClassService.compareClassNames),
-                      emptyErrorMessage: 'Pilih minimal 1 kelas mengajar',
-                      showEmptyError:
-                          _hasAttemptedSubmit || _hasInteractedKelasAmpu,
-                      onOpenPicker: () =>
-                          _openMultiClassPicker(teacherClassOptions),
-                      onRemoveItem: (String item) {
-                        setState(() {
-                          _hasInteractedKelasAmpu = true;
-                          _selectedKelasAmpu.remove(item);
-                          _generalErrorBanner = null;
-                        });
+                    ),
+                  ],
+                  if (_isEdit && widget.docId != null) ...[
+                    const SizedBox(height: 12),
+                    StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                      stream: FirebaseFirestore.instance
+                          .collection('schedules')
+                          .snapshots(),
+                      builder: (context, schedSnap) {
+                        final ({
+                          int sessionCount,
+                          List<String> classes,
+                          List<String> subjects,
+                        }) summary =
+                            ClassService.extractTeacherTeachingSummaryFromDocs(
+                          scheduleDocs: schedSnap.data?.docs ?? const [],
+                          teacherUid: widget.docId!,
+                          teacherName: _nameCtrl.text.trim(),
+                        );
+
+                        final String loadHeadline = summary.sessionCount > 0
+                            ? 'Mengampu ${summary.sessionCount} sesi di ${summary.classes.length} kelas'
+                            : 'Belum mengampu sesi jadwal';
+
+                        return Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEAF2FF),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Icon(
+                                  Icons.calendar_month_outlined,
+                                  size: 18,
+                                  color: _brightBlue,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      loadHeadline,
+                                      style: AppTypography.clockStatus(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: summary.sessionCount > 0
+                                            ? _navyDark
+                                            : AppTypography.inkSecondary,
+                                        letterSpacing: -0.15,
+                                        height: 1.25,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Diatur melalui menu Kelola Jadwal Pelajaran',
+                                      style: AppTypography.supporting(
+                                        fontSize: 12,
+                                        color: AppTypography.inkMuted,
+                                        height: 1.3,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
                       },
                     ),
+                  ],
                 ],
                 if (_isEdit &&
                     widget.docId != null &&
                     widget.docId != FirebaseAuth.instance.currentUser?.uid) ...[
-                  const SizedBox(height: 18),
-                  const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 20),
+                  const Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: Color(0xFFE2E8F0),
+                  ),
+                  const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
@@ -2106,11 +2321,11 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
                         Icons.delete_forever_rounded,
                         size: 19,
                       ),
-                      label: const Text(
+                      label: Text(
                         'Hapus Akun Permanen',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
+                        style: AppTypography.button(
+                          fontSize: 13.5,
+                          color: _dangerRed,
                         ),
                       ),
                     ),

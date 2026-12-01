@@ -1,6 +1,9 @@
-import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import '../../core/theme/app_typography.dart';
+import '../../data/repositories/class_service.dart';
+import '../../widgets/common/class_level_filter.dart';
 import 'admin_user_form_sheet.dart';
 
 class AdminUsersScreen extends StatefulWidget {
@@ -11,23 +14,148 @@ class AdminUsersScreen extends StatefulWidget {
 }
 
 class _AdminUsersScreenState extends State<AdminUsersScreen> {
+  static const Color _navyPrimary = Color(0xFF0B1F4B);
+  static const Color _brightBlue = Color(0xFF1E5AA8);
+  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _greenSuccess = Color(0xFF19B77A);
+  static const Color _dangerRed = Color(0xFFDC2626);
+
+  late final TextEditingController _searchController;
+  late final FocusNode _searchFocusNode;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _usersStream;
+
   String _searchQuery = '';
-  String _selectedRole = 'Semua';
-  bool _onlyNonaktif = false;
+  String _selectedRole = 'Semua'; // 'Semua' | 'Siswa' | 'Guru' | 'Admin'
+  String _selectedAccountStatus = 'Semua'; // 'Semua' | 'Aktif' | 'Nonaktif'
+  ClassLevelFilter _selectedStudentLevel = ClassLevelFilter.all;
   bool _isBulkDeleting = false;
 
+  @override
+  void initState() {
+    super.initState();
+    _searchController = TextEditingController();
+    _searchFocusNode = FocusNode();
+    _usersStream = FirebaseFirestore.instance.collection('users').snapshots();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocusNode.dispose();
+    super.dispose();
+  }
+
+  bool get _hasActiveFilters =>
+      _searchQuery.trim().isNotEmpty ||
+      _selectedRole != 'Semua' ||
+      _selectedAccountStatus != 'Semua' ||
+      (_selectedRole == 'Siswa' &&
+          _selectedStudentLevel != ClassLevelFilter.all);
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _searchQuery = '');
+  }
+
+  void _resetAllFilters() {
+    _searchController.clear();
+    _searchFocusNode.unfocus();
+    setState(() {
+      _searchQuery = '';
+      _selectedRole = 'Semua';
+      _selectedAccountStatus = 'Semua';
+      _selectedStudentLevel = ClassLevelFilter.all;
+    });
+  }
+
+  void _selectRole(String role) {
+    setState(() {
+      _selectedRole = role;
+      if (role != 'Siswa') {
+        _selectedStudentLevel = ClassLevelFilter.all;
+      }
+    });
+  }
+
+  String _normalizeRole(Map<String, dynamic> data) {
+    final String rawRole =
+        (data['role'] ?? '').toString().toLowerCase().trim();
+    if (rawRole == 'operator') return 'admin';
+    if (rawRole == 'siswa' || rawRole == 'guru' || rawRole == 'admin') {
+      return rawRole;
+    }
+    return rawRole;
+  }
+
   String _extractAccountStatusLower(Map<String, dynamic> data) {
-    return (data['status_akun'] ?? data['status'] ?? 'Aktif')
+    final String raw = (data['status_akun'] ?? data['status'] ?? 'Aktif')
         .toString()
         .toLowerCase()
         .trim();
+    if (raw == 'non-aktif' || raw == 'tidak aktif') return 'nonaktif';
+    return raw.isEmpty ? 'aktif' : raw;
+  }
+
+  String _extractSubjectsSearchBlob(Map<String, dynamic> data) {
+    final List<String> parts = <String>[];
+
+    void addRaw(dynamic value) {
+      if (value == null) return;
+      if (value is Iterable) {
+        for (final dynamic item in value) {
+          final String text = (item ?? '').toString().trim();
+          if (text.isNotEmpty && text != '-') {
+            parts.add(text);
+          }
+        }
+      } else {
+        final String text = value.toString().trim();
+        if (text.isNotEmpty && text != '-') {
+          parts.add(text);
+        }
+      }
+    }
+
+    addRaw(data['mata_pelajaran']);
+    addRaw(data['mapel']);
+    addRaw(data['mapel_ampu']);
+    return parts.join(' ').toLowerCase();
+  }
+
+  bool _matchesSearchQuery(Map<String, dynamic> data, String normalizedQuery) {
+    if (normalizedQuery.isEmpty) return true;
+
+    final List<String> searchableFields = <String>[
+      (data['nama_lengkap'] ?? '').toString(),
+      (data['nama'] ?? '').toString(),
+      (data['name'] ?? '').toString(),
+      (data['nisn_nip'] ?? '').toString(),
+      (data['nis_nip'] ?? '').toString(),
+      (data['nisn'] ?? '').toString(),
+      (data['nis'] ?? '').toString(),
+      (data['nip'] ?? '').toString(),
+      (data['email'] ?? '').toString(),
+      (data['kelas'] ?? '').toString(),
+      (data['className'] ?? '').toString(),
+      (data['class'] ?? '').toString(),
+      (data['wali_kelas'] ?? '').toString(),
+      (data['waliKelas'] ?? '').toString(),
+      _extractSubjectsSearchBlob(data),
+    ];
+
+    for (final String field in searchableFields) {
+      if (field.toLowerCase().contains(normalizedQuery)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   Future<void> _confirmDeleteAllNonaktif(
-    List<QueryDocumentSnapshot> nonaktifDocs,
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> nonaktifDocs,
   ) async {
     final String currentUid = FirebaseAuth.instance.currentUser?.uid ?? '';
-    final List<QueryDocumentSnapshot> deletableDocs =
+    final List<QueryDocumentSnapshot<Map<String, dynamic>>> deletableDocs =
         nonaktifDocs.where((d) => d.id != currentUid).toList();
     if (deletableDocs.isEmpty || _isBulkDeleting) return;
 
@@ -38,21 +166,20 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
         ),
-        title: const Row(
+        title: Row(
           children: [
-            Icon(
+            const Icon(
               Icons.delete_sweep_rounded,
-              color: Color(0xFFDC2626),
+              color: _dangerRed,
               size: 24,
             ),
-            SizedBox(width: 8),
+            const SizedBox(width: 8),
             Expanded(
               child: Text(
                 'Hapus Semua Nonaktif',
-                style: TextStyle(
+                style: AppTypography.sectionTitle(
                   fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF0B2454),
+                  color: _navyPrimary,
                 ),
               ),
             ),
@@ -60,9 +187,9 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
         ),
         content: Text(
           'Hapus permanen ${deletableDocs.length} akun berstatus Nonaktif? Seluruh data akun dan perangkat tertaut akan dihapus dari sistem.',
-          style: const TextStyle(
+          style: AppTypography.body(
             fontSize: 13,
-            color: Color(0xFF334155),
+            color: AppTypography.inkSecondary,
             height: 1.45,
           ),
         ),
@@ -73,7 +200,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFDC2626),
+              backgroundColor: _dangerRed,
               foregroundColor: Colors.white,
               minimumSize: const Size(110, 40),
               shape: RoundedRectangleBorder(
@@ -81,9 +208,9 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
               ),
             ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text(
+            child: Text(
               'Hapus Semua',
-              style: TextStyle(fontWeight: FontWeight.bold),
+              style: AppTypography.button(fontSize: 13.5, color: Colors.white),
             ),
           ),
         ],
@@ -120,12 +247,14 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
       if (!mounted) return;
       setState(() {
         _isBulkDeleting = false;
-        _onlyNonaktif = false;
+        if (_selectedAccountStatus == 'Nonaktif') {
+          _selectedAccountStatus = 'Semua';
+        }
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           behavior: SnackBarBehavior.floating,
-          backgroundColor: const Color(0xFF19B77A),
+          backgroundColor: _greenSuccess,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
@@ -138,7 +267,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           behavior: SnackBarBehavior.floating,
-          backgroundColor: const Color(0xFFDC2626),
+          backgroundColor: _dangerRed,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
@@ -156,7 +285,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
         FirebaseAuth.instance.currentUser?.uid ?? '';
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF3F6FC),
+      backgroundColor: _bgSoft,
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => AdminUserFormSheet.showAddOptions(context),
         backgroundColor: const Color(0xFF1D6CE0),
@@ -164,106 +293,202 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
         elevation: 3,
         shape: const StadiumBorder(),
         icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
-        label: const Text(
+        label: Text(
           'Tambah',
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: 14,
-          ),
+          style: AppTypography.button(fontSize: 14, color: Colors.white),
         ),
       ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance.collection('users').snapshots(),
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: _usersStream,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
+          if (snapshot.connectionState == ConnectionState.waiting &&
+              !snapshot.hasData) {
             return const Center(
-              child: CircularProgressIndicator(color: Color(0xFF0B2454)),
+              child: CircularProgressIndicator(color: _navyPrimary),
             );
           }
-          if (snapshot.hasError) {
+          if (snapshot.hasError && !snapshot.hasData) {
             return Center(
               child: Text('Terjadi kesalahan: ${snapshot.error}'),
             );
           }
 
-          final allDocs = snapshot.data?.docs ?? [];
-          final int countSiswa = allDocs.where((d) {
-            final r = ((d.data() as Map)['role'] ?? '')
-                .toString()
-                .toLowerCase()
-                .trim();
-            return r == 'siswa';
-          }).length;
-          final int countGuru = allDocs.where((d) {
-            final r = ((d.data() as Map)['role'] ?? '')
-                .toString()
-                .toLowerCase()
-                .trim();
-            return r == 'guru';
-          }).length;
-          final int countAdmin = allDocs.where((d) {
-            final r = ((d.data() as Map)['role'] ?? '')
-                .toString()
-                .toLowerCase()
-                .trim();
-            return r == 'admin' || r == 'operator';
-          }).length;
+          final List<QueryDocumentSnapshot<Map<String, dynamic>>> allDocs =
+              snapshot.data?.docs ??
+                  const <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+
+          // Hitungan pada 4 kartu ringkasan selalu dihitung dari seluruh pengguna (sebelum filter)
+          int countSiswa = 0;
+          int countGuru = 0;
+          int countAdmin = 0;
+          final List<QueryDocumentSnapshot<Map<String, dynamic>>> nonaktifDocs =
+              <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+          final List<String> studentClassSamples = <String>[];
+          final Map<ClassLevelFilter, int> studentLevelCounts =
+              <ClassLevelFilter, int>{
+            ClassLevelFilter.all: 0,
+            ClassLevelFilter.x: 0,
+            ClassLevelFilter.xi: 0,
+            ClassLevelFilter.xii: 0,
+          };
+
+          for (final doc in allDocs) {
+            final Map<String, dynamic> data = doc.data();
+            final String role = _normalizeRole(data);
+            final String statusLower = _extractAccountStatusLower(data);
+
+            if (role == 'siswa') {
+              countSiswa++;
+              final String rawClass =
+                  (data['kelas'] ?? data['className'] ?? data['class'] ?? '')
+                      .toString()
+                      .trim();
+              if (rawClass.isNotEmpty && rawClass != '-') {
+                studentClassSamples.add(rawClass);
+              }
+              studentLevelCounts[ClassLevelFilter.all] =
+                  (studentLevelCounts[ClassLevelFilter.all] ?? 0) + 1;
+              final ClassLevelFilter? parsedLevel =
+                  ClassLevelFilterHelper.parseLevel(rawClass);
+              if (parsedLevel != null) {
+                studentLevelCounts[parsedLevel] =
+                    (studentLevelCounts[parsedLevel] ?? 0) + 1;
+              }
+            } else if (role == 'guru') {
+              countGuru++;
+            } else if (role == 'admin') {
+              countAdmin++;
+            }
+
+            if (statusLower == 'nonaktif' && doc.id != currentAdminUid) {
+              nonaktifDocs.add(doc);
+            }
+          }
+
           final int countTotal = countSiswa + countGuru + countAdmin;
-
-          final List<QueryDocumentSnapshot> nonaktifDocs = allDocs.where((d) {
-            final data = d.data() as Map<String, dynamic>;
-            return _extractAccountStatusLower(data) == 'nonaktif' &&
-                d.id != currentAdminUid;
-          }).toList();
           final int countNonaktif = nonaktifDocs.length;
-          final bool activeOnlyNonaktif = _onlyNonaktif && countNonaktif > 0;
 
-          // Filter berdasarkan role, status Nonaktif, & pencarian nama/NISN/NIP
-          final filteredDocs = allDocs.where((doc) {
-            final data = doc.data() as Map<String, dynamic>;
-            final rawRole =
-                (data['role'] ?? '').toString().toLowerCase().trim();
-            final role = rawRole == 'operator' ? 'admin' : rawRole;
-            final nama =
-                (data['nama_lengkap'] ?? '').toString().toLowerCase();
-            final id = (data['nisn_nip'] ?? data['nis_nip'] ?? '')
-                .toString()
-                .toLowerCase();
-            final String st = _extractAccountStatusLower(data);
+          // Pipeline filter tunggal berbasis logika AND: Role + Status Akun + Tingkat (Siswa) + Search Query
+          final String normalizedQuery = _searchQuery.trim().toLowerCase();
+          final ClassLevelFilter effectiveStudentLevel =
+              _selectedRole == 'Siswa' &&
+                      _selectedStudentLevel != ClassLevelFilter.all &&
+                      (studentLevelCounts[_selectedStudentLevel] ?? 0) > 0
+                  ? _selectedStudentLevel
+                  : ClassLevelFilter.all;
 
-            final matchesRole = _selectedRole == 'Semua' ||
+          final List<QueryDocumentSnapshot<Map<String, dynamic>>> filteredDocs =
+              allDocs.where((doc) {
+            final Map<String, dynamic> data = doc.data();
+            final String role = _normalizeRole(data);
+            final String statusLower = _extractAccountStatusLower(data);
+
+            // 1. Filter Peran
+            final bool matchesRole = _selectedRole == 'Semua' ||
                 role == _selectedRole.toLowerCase();
-            final matchesStatus = !activeOnlyNonaktif || st == 'nonaktif';
-            final matchesQuery = _searchQuery.isEmpty ||
-                nama.contains(_searchQuery.toLowerCase()) ||
-                id.contains(_searchQuery.toLowerCase());
+            if (!matchesRole) return false;
 
-            return matchesRole && matchesStatus && matchesQuery;
+            // 2. Filter Status Akun (Semua | Aktif | Nonaktif)
+            if (_selectedAccountStatus == 'Aktif' &&
+                (statusLower == 'nonaktif' || statusLower == 'lulus')) {
+              return false;
+            }
+            if (_selectedAccountStatus == 'Nonaktif' &&
+                statusLower != 'nonaktif') {
+              return false;
+            }
+
+            // 3. Filter Kontekstual Tingkat Kelas (khusus peran Siswa)
+            if (_selectedRole == 'Siswa' &&
+                effectiveStudentLevel != ClassLevelFilter.all) {
+              final String rawClass =
+                  (data['kelas'] ?? data['className'] ?? data['class'] ?? '')
+                      .toString()
+                      .trim();
+              if (!ClassLevelFilterHelper.matchesLevel(
+                rawClass,
+                effectiveStudentLevel,
+              )) {
+                return false;
+              }
+            }
+
+            // 4. Pencarian real-time multi-field (case-insensitive)
+            return _matchesSearchQuery(data, normalizedQuery);
           }).toList();
+
+          // Urutkan hasil secara alfabetis berdasarkan nama agar mudah dipindai
+          filteredDocs.sort((a, b) {
+            final String nameA =
+                (a.data()['nama_lengkap'] ?? a.data()['nama'] ?? '')
+                    .toString()
+                    .trim()
+                    .toLowerCase();
+            final String nameB =
+                (b.data()['nama_lengkap'] ?? b.data()['nama'] ?? '')
+                    .toString()
+                    .trim()
+                    .toLowerCase();
+            return nameA.compareTo(nameB);
+          });
+
+          final int rolePoolTotal = _selectedRole == 'Siswa'
+              ? countSiswa
+              : _selectedRole == 'Guru'
+                  ? countGuru
+                  : _selectedRole == 'Admin'
+                      ? countAdmin
+                      : countTotal;
+          final String rolePoolNoun = _selectedRole == 'Semua'
+              ? 'pengguna'
+              : _selectedRole.toLowerCase();
+          final bool showStudentLevelFilter = _selectedRole == 'Siswa' &&
+              ClassLevelFilterHelper.availableLevels(studentClassSamples)
+                      .length >
+                  1;
 
           return Padding(
-            padding: const EdgeInsets.all(16.0),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 1. KOLOM PENCARIAN
+                // 1. KOLOM PENCARIAN REAL-TIME MULTI-FIELD
                 TextField(
-                  onChanged: (val) => setState(() => _searchQuery = val),
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: Color(0xFF0B2454),
+                  controller: _searchController,
+                  focusNode: _searchFocusNode,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (String val) => setState(() => _searchQuery = val),
+                  onSubmitted: (_) => _searchFocusNode.unfocus(),
+                  style: AppTypography.body(
+                    fontSize: 13.5,
+                    color: _navyPrimary,
                   ),
                   decoration: InputDecoration(
-                    hintText: 'Cari nama, NISN, atau NIP...',
-                    hintStyle: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF94A3B8),
+                    hintText: 'Cari nama, NISN, NIP, kelas, atau mapel...',
+                    hintStyle: AppTypography.supporting(
+                      fontSize: 12.5,
+                      color: AppTypography.inkHint,
                     ),
-                    prefixIcon: const Icon(
-                      Icons.search_rounded,
-                      color: Color(0xFF64748B),
-                      size: 20,
+                    prefixIcon: IconButton(
+                      tooltip: 'Fokus pencarian',
+                      onPressed: () => _searchFocusNode.requestFocus(),
+                      icon: const Icon(
+                        Icons.search_rounded,
+                        color: AppTypography.inkMuted,
+                        size: 20,
+                      ),
                     ),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            tooltip: 'Hapus pencarian',
+                            onPressed: _clearSearch,
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              color: AppTypography.inkMuted,
+                              size: 18,
+                            ),
+                          )
+                        : null,
                     filled: true,
                     fillColor: Colors.white,
                     contentPadding: const EdgeInsets.symmetric(
@@ -271,90 +496,117 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                       horizontal: 14,
                     ),
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
+                      borderRadius: BorderRadius.circular(14),
                       borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
                     ),
                     enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
+                      borderRadius: BorderRadius.circular(14),
                       borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(
+                        color: _brightBlue,
+                        width: 1.4,
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
 
-                // 2. BARIS FILTER CHIP (Semua, Siswa, Guru, Admin + Status Nonaktif)
+                // 2. BARIS FILTER PERAN & STATUS AKUN (PIPELINE AND)
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      ...['Semua', 'Siswa', 'Guru', 'Admin'].map((roleLabel) {
+                      ...<String>['Semua', 'Siswa', 'Guru', 'Admin'].map(
+                        (String roleLabel) {
+                          final bool isSelected = _selectedRole == roleLabel;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text(roleLabel),
+                              selected: isSelected,
+                              showCheckmark: false,
+                              onSelected: (_) => _selectRole(roleLabel),
+                              selectedColor: _navyPrimary,
+                              backgroundColor: Colors.white,
+                              labelStyle: AppTypography.subtitle(
+                                color: isSelected ? Colors.white : _navyPrimary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(20),
+                                side: BorderSide(
+                                  color: isSelected
+                                      ? _navyPrimary
+                                      : const Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          );
+                        },
+                      ),
+                      Container(
+                        width: 1,
+                        height: 20,
+                        margin: const EdgeInsets.symmetric(horizontal: 4),
+                        color: const Color(0xFFCBD5E1),
+                      ),
+                      ...<String>['Aktif', 'Nonaktif'].map((String stLabel) {
                         final bool isSelected =
-                            !activeOnlyNonaktif && _selectedRole == roleLabel;
+                            _selectedAccountStatus == stLabel;
+                        final bool isNonaktif = stLabel == 'Nonaktif';
+                        final Color activeColor =
+                            isNonaktif ? _dangerRed : _greenSuccess;
+                        final Color idleBg = isNonaktif
+                            ? const Color(0xFFFEF2F2)
+                            : const Color(0xFFF0FDF4);
+                        final Color idleBorder = isNonaktif
+                            ? const Color(0xFFFECACA)
+                            : const Color(0xFFBBF7D0);
+                        final String chipText = isNonaktif && countNonaktif > 0
+                            ? 'Nonaktif ($countNonaktif)'
+                            : stLabel;
                         return Padding(
-                          padding: const EdgeInsets.only(right: 8),
+                          padding: const EdgeInsets.only(left: 4),
                           child: ChoiceChip(
-                            label: Text(roleLabel),
+                            label: Text(chipText),
                             selected: isSelected,
                             showCheckmark: false,
                             onSelected: (_) => setState(() {
-                              _selectedRole = roleLabel;
-                              _onlyNonaktif = false;
+                              _selectedAccountStatus =
+                                  isSelected ? 'Semua' : stLabel;
                             }),
-                            selectedColor: const Color(0xFF0B2454),
-                            backgroundColor: Colors.white,
-                            labelStyle: TextStyle(
-                              color: isSelected
-                                  ? Colors.white
-                                  : const Color(0xFF0B2454),
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
+                            selectedColor: activeColor,
+                            backgroundColor: idleBg,
+                            labelStyle: AppTypography.clockStatus(
+                              color: isSelected ? Colors.white : activeColor,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
                             ),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(20),
                               side: BorderSide(
-                                color: isSelected
-                                    ? const Color(0xFF0B2454)
-                                    : const Color(0xFFE2E8F0),
+                                color: isSelected ? activeColor : idleBorder,
                               ),
                             ),
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
                           ),
                         );
                       }),
-                      if (countNonaktif > 0)
-                        ChoiceChip(
-                          label: Text('Nonaktif ($countNonaktif)'),
-                          selected: activeOnlyNonaktif,
-                          showCheckmark: false,
-                          onSelected: (_) => setState(() {
-                            _onlyNonaktif = !activeOnlyNonaktif;
-                            if (_onlyNonaktif) {
-                              _selectedRole = 'Semua';
-                            }
-                          }),
-                          selectedColor: const Color(0xFFDC2626),
-                          backgroundColor: const Color(0xFFFEF2F2),
-                          labelStyle: TextStyle(
-                            color: activeOnlyNonaktif
-                                ? Colors.white
-                                : const Color(0xFFDC2626),
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(20),
-                            side: BorderSide(
-                              color: activeOnlyNonaktif
-                                  ? const Color(0xFFDC2626)
-                                  : const Color(0xFFFECACA),
-                            ),
-                          ),
-                        ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
 
-                // 3. 4 KARTU RINGKASAN RAMPING INTERAKTIF (Total, Siswa, Guru, Admin)
+                // 3. 4 KARTU RINGKASAN INTERAKTIF (Total, Siswa, Guru, Admin — dari seluruh pengguna)
                 Row(
                   children: [
                     Expanded(
@@ -362,14 +614,10 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                         label: 'Total',
                         count: '$countTotal',
                         icon: Icons.groups_rounded,
-                        iconColor: const Color(0xFF0B2454),
+                        iconColor: _navyPrimary,
                         bgColor: const Color(0xFFE8EEF8),
-                        isSelected:
-                            !activeOnlyNonaktif && _selectedRole == 'Semua',
-                        onTap: () => setState(() {
-                          _selectedRole = 'Semua';
-                          _onlyNonaktif = false;
-                        }),
+                        isSelected: _selectedRole == 'Semua',
+                        onTap: () => _selectRole('Semua'),
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -378,14 +626,10 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                         label: 'Siswa',
                         count: '$countSiswa',
                         icon: Icons.school_rounded,
-                        iconColor: const Color(0xFF1769D2),
+                        iconColor: _brightBlue,
                         bgColor: const Color(0xFFEAF2FF),
-                        isSelected:
-                            !activeOnlyNonaktif && _selectedRole == 'Siswa',
-                        onTap: () => setState(() {
-                          _selectedRole = 'Siswa';
-                          _onlyNonaktif = false;
-                        }),
+                        isSelected: _selectedRole == 'Siswa',
+                        onTap: () => _selectRole('Siswa'),
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -394,14 +638,10 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                         label: 'Guru',
                         count: '$countGuru',
                         icon: Icons.co_present_rounded,
-                        iconColor: const Color(0xFF19B77A),
+                        iconColor: _greenSuccess,
                         bgColor: const Color(0xFFE1F7EE),
-                        isSelected:
-                            !activeOnlyNonaktif && _selectedRole == 'Guru',
-                        onTap: () => setState(() {
-                          _selectedRole = 'Guru';
-                          _onlyNonaktif = false;
-                        }),
+                        isSelected: _selectedRole == 'Guru',
+                        onTap: () => _selectRole('Guru'),
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -412,47 +652,30 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                         icon: Icons.shield_rounded,
                         iconColor: const Color(0xFF7C3AED),
                         bgColor: const Color(0xFFF3E8FF),
-                        isSelected:
-                            !activeOnlyNonaktif && _selectedRole == 'Admin',
-                        onTap: () => setState(() {
-                          _selectedRole = 'Admin';
-                          _onlyNonaktif = false;
-                        }),
+                        isSelected: _selectedRole == 'Admin',
+                        onTap: () => _selectRole('Admin'),
                       ),
                     ),
                   ],
                 ),
-                if (activeOnlyNonaktif) ...[
-                  const SizedBox(height: 8),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.filter_list_rounded,
-                          size: 15,
-                          color: Color(0xFF64748B),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            'Menampilkan ${filteredDocs.length} akun Nonaktif',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF475569),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+
+                // 3A. FILTER TINGKAT KELAS KONTEKSTUAL (khusus saat peran Siswa aktif)
+                if (showStudentLevelFilter) ...[
+                  const SizedBox(height: 10),
+                  ClassLevelSegmentedFilter(
+                    classes: studentClassSamples,
+                    customCounts: studentLevelCounts,
+                    selectedLevel: effectiveStudentLevel,
+                    onChanged: (ClassLevelFilter next) {
+                      setState(() => _selectedStudentLevel = next);
+                    },
                   ),
                 ],
 
-                // 3B. TOMBOL PINTAS "HAPUS SEMUA NONAKTIF" JIKA ADA AKUN NONAKTIF
-                if (countNonaktif > 0) ...[
+                // 3B. BANNER AKSI CEPAT "HAPUS SEMUA NONAKTIF"
+                if (countNonaktif > 0 &&
+                    (_selectedAccountStatus == 'Nonaktif' ||
+                        _selectedAccountStatus == 'Semua')) ...[
                   const SizedBox(height: 10),
                   Container(
                     width: double.infinity,
@@ -470,25 +693,25 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                         const Icon(
                           Icons.person_off_outlined,
                           size: 17,
-                          color: Color(0xFFDC2626),
+                          color: _dangerRed,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             '$countNonaktif akun Nonaktif',
-                            maxLines: 2,
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: AppTypography.clockStatus(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: Color(0xFF991B1B),
+                              color: const Color(0xFF991B1B),
                             ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         TextButton.icon(
                           style: TextButton.styleFrom(
-                            foregroundColor: const Color(0xFFDC2626),
+                            foregroundColor: _dangerRed,
                             backgroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
@@ -510,18 +733,19 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                                   height: 12,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: Color(0xFFDC2626),
+                                    color: _dangerRed,
                                   ),
                                 )
                               : const Icon(
                                   Icons.delete_sweep_rounded,
                                   size: 15,
                                 ),
-                          label: const Text(
+                          label: Text(
                             'Hapus Semua Nonaktif',
-                            style: TextStyle(
+                            style: AppTypography.subtitle(
                               fontSize: 11,
-                              fontWeight: FontWeight.bold,
+                              fontWeight: FontWeight.w600,
+                              color: _dangerRed,
                             ),
                           ),
                         ),
@@ -529,50 +753,146 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 12),
+
+                // 3C. STATUS FEEDBACK HASIL PENCARIAN / FILTER
+                if (_hasActiveFilters) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.filter_list_rounded,
+                        size: 15,
+                        color: AppTypography.inkMuted,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Menampilkan ${filteredDocs.length} dari $rolePoolTotal $rolePoolNoun',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.clockStatus(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: AppTypography.inkSecondary,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: _brightBlue,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: _resetAllFilters,
+                        child: Text(
+                          'Reset',
+                          style: AppTypography.subtitle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: _brightBlue,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 10),
 
                 // 4. DAFTAR PENGGUNA REAL-TIME DARI FIRESTORE
                 Expanded(
                   child: filteredDocs.isEmpty
-                      ? Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(24),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.people_outline_rounded,
-                                size: 42,
-                                color: Colors.grey.shade400,
-                              ),
-                              const SizedBox(height: 8),
-                              const Text(
-                                'Belum ada pengguna yang sesuai pencarian.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: Color(0xFF64748B),
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
+                      ? Align(
+                          alignment: Alignment.topCenter,
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 28,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              border:
+                                  Border.all(color: const Color(0xFFE2E8F0)),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  _hasActiveFilters
+                                      ? Icons.search_off_rounded
+                                      : Icons.people_outline_rounded,
+                                  size: 40,
+                                  color: AppTypography.inkHint,
                                 ),
-                              ),
-                            ],
+                                const SizedBox(height: 10),
+                                Text(
+                                  _hasActiveFilters
+                                      ? 'Tidak ada pengguna yang cocok dengan filter saat ini'
+                                      : 'Belum ada pengguna terdaftar',
+                                  textAlign: TextAlign.center,
+                                  style: AppTypography.primaryInfo(
+                                    fontSize: 14,
+                                    color: _navyPrimary,
+                                  ),
+                                ),
+                                if (_hasActiveFilters) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Coba ubah kata kunci atau atur ulang filter peran dan status.',
+                                    textAlign: TextAlign.center,
+                                    style: AppTypography.supporting(
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: _navyPrimary,
+                                      side: const BorderSide(
+                                        color: Color(0xFFCBD5E1),
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 8,
+                                      ),
+                                    ),
+                                    onPressed: _resetAllFilters,
+                                    icon: const Icon(
+                                      Icons.restart_alt_rounded,
+                                      size: 16,
+                                    ),
+                                    label: Text(
+                                      'Reset Filter',
+                                      style: AppTypography.button(
+                                        fontSize: 12.5,
+                                        color: _navyPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
                         )
                       : ListView.builder(
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
                           padding: const EdgeInsets.only(bottom: 88),
                           itemCount: filteredDocs.length,
                           itemBuilder: (context, index) {
                             final doc = filteredDocs[index];
-                            final data = doc.data() as Map<String, dynamic>;
                             return _buildUserCard(
                               context,
                               doc.id,
-                              data,
+                              doc.data(),
                               currentAdminUid: currentAdminUid,
                             );
                           },
@@ -609,9 +929,8 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: isSelected
-                  ? iconColor
-                  : iconColor.withValues(alpha: 0.16),
+              color:
+                  isSelected ? iconColor : iconColor.withValues(alpha: 0.16),
               width: isSelected ? 1.8 : 1.0,
             ),
           ),
@@ -625,10 +944,10 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                 child: Text(
                   count,
                   maxLines: 1,
-                  style: const TextStyle(
+                  style: AppTypography.clockStatus(
                     fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF0B2454),
+                    fontWeight: FontWeight.w700,
+                    color: _navyPrimary,
                     height: 1.1,
                   ),
                 ),
@@ -638,12 +957,11 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
+                style: AppTypography.subtitle(
                   fontSize: 10.5,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                  color: isSelected
-                      ? const Color(0xFF0B2454)
-                      : const Color(0xFF475569),
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  color:
+                      isSelected ? _navyPrimary : AppTypography.inkSecondary,
                 ),
               ),
             ],
@@ -659,14 +977,27 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     Map<String, dynamic> data, {
     required String currentAdminUid,
   }) {
-    final String nama = (data['nama_lengkap'] ?? 'Tanpa Nama').toString();
-    final String rawRole =
-        (data['role'] ?? 'siswa').toString().toLowerCase().trim();
-    final String role = rawRole == 'operator' ? 'admin' : rawRole;
-    final String idNumber =
-        (data['nisn_nip'] ?? data['nis_nip'] ?? '').toString().trim();
+    final String nama =
+        (data['nama_lengkap'] ?? data['nama'] ?? data['name'] ?? 'Tanpa Nama')
+            .toString()
+            .trim();
+    final String role = _normalizeRole(data);
+    final String idNumber = (data['nisn_nip'] ??
+            data['nis_nip'] ??
+            data['nisn'] ??
+            data['nis'] ??
+            data['nip'] ??
+            '')
+        .toString()
+        .trim();
     final String mapel =
         (data['mapel'] ?? data['mata_pelajaran'] ?? '').toString().trim();
+    final String waliKelas = ClassService.normalizeWaliKelasValue(
+      data['wali_kelas'] ?? data['waliKelas'],
+    );
+    final String waliShort = waliKelas.isNotEmpty
+        ? ClassLevelFilterHelper.shortClassLabel(waliKelas)
+        : '';
     final String rawStudentClass =
         (data['kelas'] ?? data['className'] ?? data['class'] ?? '')
             .toString()
@@ -674,10 +1005,13 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     final bool hasValidStudentClass = rawStudentClass.isNotEmpty &&
         rawStudentClass != '-' &&
         rawStudentClass.toLowerCase() != 'null';
+    final String guruBaseInfo = mapel.isEmpty
+        ? 'Guru Pengampu'
+        : (mapel.toLowerCase().startsWith('guru') ? mapel : 'Guru $mapel');
     final String subInfo = role == 'guru'
-        ? (mapel.isEmpty
-            ? 'Guru Pengampu'
-            : (mapel.toLowerCase().startsWith('guru') ? mapel : 'Guru $mapel'))
+        ? (waliShort.isNotEmpty
+            ? '$guruBaseInfo • Wali Kelas $waliShort'
+            : guruBaseInfo)
         : role == 'siswa'
             ? (hasValidStudentClass ? rawStudentClass : 'Kelas belum diatur')
             : 'Administrator Sistem';
@@ -687,8 +1021,9 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
         : role == 'siswa'
             ? 'NISN: '
             : 'ID: ';
-    final bool hasValidId =
-        idNumber.isNotEmpty && idNumber != '-' && idNumber.toLowerCase() != 'null';
+    final bool hasValidId = idNumber.isNotEmpty &&
+        idNumber != '-' &&
+        idNumber.toLowerCase() != 'null';
     final bool showIdLine = role != 'guru' || hasValidId;
 
     final String lowerStatus = _extractAccountStatusLower(data);
@@ -703,21 +1038,21 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
             ? const Color(0xFFFEE2E2)
             : const Color(0xFFE1F7EE);
     final Color statusTextColor = lowerStatus == 'lulus'
-        ? const Color(0xFF1769D2)
+        ? _brightBlue
         : lowerStatus == 'nonaktif'
-            ? const Color(0xFFDC2626)
-            : const Color(0xFF19B77A);
+            ? _dangerRed
+            : _greenSuccess;
     final bool showQuickDelete =
         (lowerStatus == 'nonaktif' || lowerStatus == 'lulus') &&
             docId != currentAdminUid;
 
     Color avatarBg = const Color(0xFFEAF2FF);
-    Color avatarColor = const Color(0xFF1769D2);
+    Color avatarColor = _brightBlue;
     IconData avatarIcon = Icons.person_rounded;
 
     if (role == 'guru') {
       avatarBg = const Color(0xFFE1F7EE);
-      avatarColor = const Color(0xFF19B77A);
+      avatarColor = _greenSuccess;
       avatarIcon = Icons.co_present_rounded;
     } else if (role == 'admin') {
       avatarBg = const Color(0xFFF3E8FF);
@@ -752,11 +1087,11 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        nama,
-                        style: const TextStyle(
+                        nama.isNotEmpty ? nama : 'Tanpa Nama',
+                        style: AppTypography.primaryInfo(
                           fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF0B2454),
+                          color: _navyPrimary,
+                          height: 1.25,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -765,19 +1100,21 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                       if (showIdLine)
                         Text(
                           '$idPrefix${hasValidId ? idNumber : '-'}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF64748B),
+                          style: AppTypography.clockStatus(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w400,
+                            color: AppTypography.inkMuted,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       Text(
                         subInfo,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Color(0xFF64748B),
+                        style: AppTypography.supporting(
+                          fontSize: 11.5,
                           fontWeight: FontWeight.w500,
+                          color: AppTypography.inkMuted,
+                          height: 1.3,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -797,9 +1134,9 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                   ),
                   child: Text(
                     accountStatusLabel,
-                    style: TextStyle(
+                    style: AppTypography.subtitle(
                       fontSize: 11,
-                      fontWeight: FontWeight.bold,
+                      fontWeight: FontWeight.w600,
                       color: statusTextColor,
                     ),
                   ),
@@ -815,20 +1152,20 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                     padding: const EdgeInsets.all(6),
                     icon: const Icon(
                       Icons.delete_outline_rounded,
-                      color: Color(0xFFDC2626),
+                      color: _dangerRed,
                       size: 20,
                     ),
                     onPressed: () => AdminUserFormSheet.confirmAndDeleteUser(
                       context,
                       docId: docId,
-                      nama: nama,
+                      nama: nama.isNotEmpty ? nama : 'Pengguna',
                     ),
                   ),
                 ] else ...[
                   const SizedBox(width: 4),
                   const Icon(
                     Icons.chevron_right_rounded,
-                    color: Color(0xFF64748B),
+                    color: AppTypography.inkMuted,
                     size: 20,
                   ),
                 ],

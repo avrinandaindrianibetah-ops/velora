@@ -10,6 +10,7 @@ import 'core/theme/app_colors.dart';
 import 'core/theme/app_typography.dart';
 import 'firebase_options.dart';
 import 'screens/shared/login_screen.dart';
+import 'screens/shared/splash_screen.dart';
 import 'screens/student/dashboard_screen.dart';
 import 'screens/teacher/teacher_dashboard_screen.dart';
 import 'screens/admin/admin_dashboard_screen.dart';
@@ -59,6 +60,38 @@ void main() async {
 class VeloraApp extends StatelessWidget {
   const VeloraApp({super.key});
 
+  /// Resolusi awal sesi Firebase Auth & dokumen peran pengguna secara paralel
+  /// bersama animasi [VeloraSplashScreen] agar transisi menuju Login atau
+  /// Dashboard berlangsung langsung tanpa kedipan loading tambahan.
+  static Future<Widget> _resolveInitialDestination() async {
+    User? initialUser = FirebaseAuth.instance.currentUser;
+    try {
+      initialUser = await FirebaseAuth.instance
+          .authStateChanges()
+          .first
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {
+      initialUser = FirebaseAuth.instance.currentUser;
+    }
+
+    DocumentSnapshot<Map<String, dynamic>>? initialUserDoc;
+    if (initialUser != null) {
+      try {
+        initialUserDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(initialUser.uid)
+            .get()
+            .timeout(const Duration(seconds: 4));
+      } catch (_) {}
+    }
+
+    return AuthGate(
+      initialUser: initialUser,
+      initialUserDoc: initialUserDoc,
+      hasResolvedInitialAuth: true,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -74,13 +107,25 @@ class VeloraApp extends StatelessWidget {
         );
       },
       theme: AppTypography.buildTheme(),
-      home: const AuthGate(),
+      home: const VeloraSplashScreen(
+        resolveNextScreen: _resolveInitialDestination,
+        minimumDisplayDuration: Duration(milliseconds: 1100),
+      ),
     );
   }
 }
 
 class AuthGate extends StatelessWidget {
-  const AuthGate({super.key});
+  final User? initialUser;
+  final DocumentSnapshot<Map<String, dynamic>>? initialUserDoc;
+  final bool hasResolvedInitialAuth;
+
+  const AuthGate({
+    super.key,
+    this.initialUser,
+    this.initialUserDoc,
+    this.hasResolvedInitialAuth = false,
+  });
 
   String _detectFallbackRole(String email) {
     final String lower = email.toLowerCase();
@@ -100,13 +145,16 @@ class AuthGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder(
+    return StreamBuilder<User?>(
       stream: FirebaseAuth.instance.authStateChanges(),
+      initialData: initialUser,
       builder: (context, authSnapshot) {
-        if (authSnapshot.connectionState == ConnectionState.waiting) {
+        if (!hasResolvedInitialAuth &&
+            authSnapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
+            backgroundColor: Color(0xFF081636),
             body: Center(
-              child: CircularProgressIndicator(color: AppColors.primary),
+              child: CircularProgressIndicator(color: Colors.white),
             ),
           );
         }
@@ -117,21 +165,29 @@ class AuthGate extends StatelessWidget {
           return const LoginScreen(key: ValueKey<String>('login_screen'));
         }
 
-       return StreamBuilder<DocumentSnapshot>(
+        final DocumentSnapshot<Map<String, dynamic>>? seedUserDoc =
+            (initialUserDoc != null && initialUserDoc!.id == currentUser.uid)
+                ? initialUserDoc
+                : null;
+
+        return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
           stream: FirebaseFirestore.instance
               .collection('users')
               .doc(currentUser.uid)
               .snapshots(),
+          initialData: seedUserDoc,
           builder: (context, userSnapshot) {
-            if (userSnapshot.connectionState == ConnectionState.waiting) {
+            if (userSnapshot.connectionState == ConnectionState.waiting &&
+                !userSnapshot.hasData) {
               return const Scaffold(
+                backgroundColor: AppColors.background,
                 body: Center(
                   child: CircularProgressIndicator(color: AppColors.primary),
                 ),
               );
             }
             // Jika dokumen pengguna sudah dihapus dari Firestore, langsung keluarkan akun
-if (!userSnapshot.hasError &&
+            if (!userSnapshot.hasError &&
                 (!userSnapshot.hasData || !userSnapshot.data!.exists)) {
               return _RevokedAccountSignOutGate(
                 key: ValueKey<String>('revoked_${currentUser.uid}'),
@@ -143,8 +199,7 @@ if (!userSnapshot.hasError &&
             String role = _detectFallbackRole(currentUser.email ?? '');
 
             if (userSnapshot.hasData && userSnapshot.data!.exists) {
-              final Map<String, dynamic>? rawData =
-                  userSnapshot.data!.data() as Map<String, dynamic>?;
+              final Map<String, dynamic>? rawData = userSnapshot.data!.data();
               if (rawData != null) {
                 final String accountStatus =
                     (rawData['status_akun'] ?? rawData['status'] ?? 'Aktif')

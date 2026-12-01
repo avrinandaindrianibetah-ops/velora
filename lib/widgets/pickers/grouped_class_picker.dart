@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/theme/app_typography.dart';
+import '../common/class_level_filter.dart';
 
 /// Nilai baku opsi "Semua Kelas" saat mode filter (`allowAllOption: true`).
 const String kAllClassesOptionValue = 'Semua Kelas';
@@ -36,7 +37,7 @@ class GroupedClassHelper {
     final Set<String> seenLower = <String>{};
 
     for (final String raw in rawClasses) {
-      final String clean = raw.trim();
+      final String clean = ClassLevelFilterHelper.normalizeLegacyClassName(raw);
       if (clean.isEmpty || clean == '-') continue;
       if (!seenLower.add(clean.toLowerCase())) continue;
 
@@ -168,7 +169,11 @@ class _GroupedClassPickerSheet extends StatelessWidget {
   });
 
   bool _isSameOption(String? a, String b) {
-    return (a ?? '').trim().toLowerCase() == b.trim().toLowerCase();
+    final String normA =
+        ClassLevelFilterHelper.normalizeLegacyClassName(a ?? '').toLowerCase();
+    final String normB =
+        ClassLevelFilterHelper.normalizeLegacyClassName(b).toLowerCase();
+    return normA == normB;
   }
 
   void _selectAndClose(BuildContext context, String value) {
@@ -520,8 +525,16 @@ class GroupedClassSelectorField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final String? normalizedInitial = selectedClass == null
+        ? null
+        : (allowAllOption &&
+                selectedClass!.trim().toLowerCase() ==
+                    allOptionLabel.trim().toLowerCase()
+            ? selectedClass
+            : ClassLevelFilterHelper.normalizeLegacyClassName(selectedClass!));
+
     return _GroupedClassFormField(
-      initialValue: selectedClass,
+      initialValue: normalizedInitial,
       validator: validator,
       enabled: enabled,
       builder: (FormFieldState<String> field) {
@@ -667,9 +680,14 @@ Future<List<String>?> showMultiGroupedClassPicker({
   String title = 'Kelas Mengajar',
   String subtitle = 'Dikelompokkan berdasarkan tingkat',
 }) {
+  final List<String> normalizedSelected = selectedClasses
+      .map(ClassLevelFilterHelper.normalizeLegacyClassName)
+      .where((c) => c.isNotEmpty && c != '-')
+      .toSet()
+      .toList();
   final List<String> mergedClasses = <String>[
     ...classes,
-    ...selectedClasses,
+    ...normalizedSelected,
   ];
   final List<GroupedClassSection> sections =
       GroupedClassHelper.groupClasses(mergedClasses);
@@ -686,7 +704,7 @@ Future<List<String>?> showMultiGroupedClassPicker({
     builder: (BuildContext sheetContext) {
       return _MultiGroupedClassPickerSheet(
         sections: sections,
-        initialSelected: selectedClasses,
+        initialSelected: normalizedSelected,
         title: title,
         subtitle: subtitle,
       );
@@ -721,6 +739,46 @@ class _MultiGroupedClassPickerSheetState
   static const Color _dividerColor = Color(0xFFE8EEF5);
 
   late Map<String, String> _selectedByLower;
+  ClassLevelFilter _activeLevel = ClassLevelFilter.all;
+
+  List<String> get _allClasses => <String>[
+        for (final GroupedClassSection sec in widget.sections) ...sec.classes,
+      ];
+
+  List<String> get _visibleClasses =>
+      ClassLevelFilterHelper.filterClasses(_allClasses, _activeLevel);
+
+  List<GroupedClassSection> get _visibleSections {
+    if (_activeLevel == ClassLevelFilter.all) return widget.sections;
+    final List<String> filtered = _visibleClasses;
+    if (filtered.isEmpty) return const <GroupedClassSection>[];
+    return <GroupedClassSection>[
+      GroupedClassSection(
+        title: ClassLevelFilterHelper.sectionTitleFor(_activeLevel),
+        classes: filtered,
+      ),
+    ];
+  }
+
+  void _selectAllVisible(List<String> targetClasses) {
+    if (targetClasses.isEmpty) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      for (final String cls in targetClasses) {
+        _selectedByLower[cls.trim().toLowerCase()] = cls;
+      }
+    });
+  }
+
+  void _clearVisible(List<String> targetClasses) {
+    if (targetClasses.isEmpty) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      for (final String cls in targetClasses) {
+        _selectedByLower.remove(cls.trim().toLowerCase());
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -790,8 +848,17 @@ class _MultiGroupedClassPickerSheetState
 
   @override
   Widget build(BuildContext context) {
-    final double maxSheetHeight = MediaQuery.sizeOf(context).height * 0.78;
+    final double maxSheetHeight = MediaQuery.sizeOf(context).height * 0.80;
     final int selectedCount = _selectedByLower.length;
+    final List<String> allClasses = _allClasses;
+    final List<String> visibleClasses = _visibleClasses;
+    final List<GroupedClassSection> visibleSections = _visibleSections;
+    final int selectedInFilterCount = visibleClasses
+        .where((c) => _selectedByLower.containsKey(c.trim().toLowerCase()))
+        .length;
+    final bool allVisibleSelected = visibleClasses.isNotEmpty &&
+        selectedInFilterCount == visibleClasses.length;
+    final bool hasAnyVisibleSelected = selectedInFilterCount > 0;
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxSheetHeight),
@@ -826,7 +893,7 @@ class _MultiGroupedClassPickerSheetState
                         widget.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.headingStyle(
+                        style: AppTypography.sectionTitle(
                           fontSize: 16.5,
                           fontWeight: FontWeight.w700,
                           color: _navyPrimary,
@@ -837,7 +904,7 @@ class _MultiGroupedClassPickerSheetState
                         widget.subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.bodyStyle(
+                        style: AppTypography.supporting(
                           fontSize: 12,
                           color: AppTypography.inkMuted,
                           height: 1.3,
@@ -862,11 +929,86 @@ class _MultiGroupedClassPickerSheetState
           ),
           const Divider(height: 1, thickness: 0.8, color: _dividerColor),
 
+          // Filter Tingkat Kelas (`ClassLevelSegmentedFilter`) + Aksi Cepat (`Pilih Semua` / `Reset`)
+          if (allClasses.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              child: ClassLevelSegmentedFilter(
+                classes: allClasses,
+                selectedLevel: _activeLevel,
+                showAllLevelsWhenEmpty: true,
+                onChanged: (ClassLevelFilter next) {
+                  setState(() => _activeLevel = next);
+                },
+              ),
+            ),
+            if (visibleClasses.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 14, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${ClassLevelFilterHelper.sectionTitleFor(_activeLevel)} • $selectedInFilterCount/${visibleClasses.length} dipilih',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.clockStatus(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: AppTypography.inkMuted,
+                        ),
+                      ),
+                    ),
+                    if (!allVisibleSelected)
+                      TextButton(
+                        onPressed: () => _selectAllVisible(visibleClasses),
+                        style: TextButton.styleFrom(
+                          foregroundColor: _accentBlue,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: const Size(0, 30),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          'Pilih Semua',
+                          style: AppTypography.button(
+                            fontSize: 12,
+                            color: _accentBlue,
+                          ),
+                        ),
+                      ),
+                    if (hasAnyVisibleSelected)
+                      TextButton(
+                        onPressed: () => _clearVisible(visibleClasses),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppTypography.inkMuted,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: const Size(0, 30),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          'Reset',
+                          style: AppTypography.button(
+                            fontSize: 12,
+                            color: AppTypography.inkMuted,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+
           // Daftar grup tingkat (grid 3 kolom sama lebar)
           Flexible(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-              child: widget.sections.isEmpty
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+              child: visibleSections.isEmpty
                   ? Container(
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
@@ -875,9 +1017,11 @@ class _MultiGroupedClassPickerSheetState
                         border: Border.all(color: _chipBorder),
                       ),
                       child: Text(
-                        'Belum ada data kelas tersedia.',
+                        allClasses.isEmpty
+                            ? 'Belum ada data kelas tersedia.'
+                            : 'Belum ada kelas pada ${ClassLevelFilterHelper.labelFor(_activeLevel)}.',
                         textAlign: TextAlign.center,
-                        style: AppTypography.bodyStyle(
+                        style: AppTypography.supporting(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
                           color: AppTypography.inkMuted,
@@ -887,9 +1031,13 @@ class _MultiGroupedClassPickerSheetState
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        for (int i = 0; i < widget.sections.length; i++) ...[
-                          _buildMultiSectionBlock(widget.sections[i]),
-                          if (i < widget.sections.length - 1)
+                        for (int i = 0; i < visibleSections.length; i++) ...[
+                          _buildMultiSectionBlock(
+                            visibleSections[i],
+                            showSectionHeader:
+                                _activeLevel == ClassLevelFilter.all,
+                          ),
+                          if (i < visibleSections.length - 1)
                             const SizedBox(height: 18),
                         ],
                       ],
@@ -968,7 +1116,10 @@ class _MultiGroupedClassPickerSheetState
     );
   }
 
-  Widget _buildMultiSectionBlock(GroupedClassSection section) {
+  Widget _buildMultiSectionBlock(
+    GroupedClassSection section, {
+    bool showSectionHeader = true,
+  }) {
     final bool allSelected = section.classes.isNotEmpty &&
         section.classes
             .every((c) => _selectedByLower.containsKey(c.trim().toLowerCase()));
@@ -994,41 +1145,42 @@ class _MultiGroupedClassPickerSheetState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                section.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.headingStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: _navyPrimary,
+        if (showSectionHeader) ...[
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  section.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.primaryInfo(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: _navyPrimary,
+                  ),
                 ),
               ),
-            ),
-            TextButton(
-              onPressed: () => _toggleSection(section, allSelected),
-              style: TextButton.styleFrom(
-                foregroundColor:
-                    allSelected ? AppTypography.inkMuted : _accentBlue,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                minimumSize: const Size(0, 30),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: Text(
-                allSelected ? 'Hapus' : 'Pilih semua',
-                style: AppTypography.headingStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: allSelected ? AppTypography.inkMuted : _accentBlue,
+              TextButton(
+                onPressed: () => _toggleSection(section, allSelected),
+                style: TextButton.styleFrom(
+                  foregroundColor:
+                      allSelected ? AppTypography.inkMuted : _accentBlue,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: const Size(0, 30),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(
+                  allSelected ? 'Hapus' : 'Pilih semua',
+                  style: AppTypography.button(
+                    fontSize: 12,
+                    color: allSelected ? AppTypography.inkMuted : _accentBlue,
+                  ),
                 ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
         ...gridRows,
       ],
     );

@@ -4,6 +4,7 @@ import '../../core/theme/app_typography.dart';
 import '../../core/utils/schedule_format_helper.dart';
 import '../../data/repositories/class_service.dart';
 import '../../data/repositories/data_migration_service.dart';
+import '../../widgets/common/class_level_filter.dart';
 import '../../widgets/common/responsive_container.dart';
 
 class TeacherSchedulesScreen extends StatefulWidget {
@@ -37,7 +38,16 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
     'Jumat',
   ];
 
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _schedulesStream;
   String _selectedDay = 'Semua';
+  ClassLevelFilter _selectedLevel = ClassLevelFilter.all;
+
+  @override
+  void initState() {
+    super.initState();
+    _schedulesStream =
+        FirebaseFirestore.instance.collection('schedules').snapshots();
+  }
 
   String _todayIndonesianDay() {
     switch (DateTime.now().weekday) {
@@ -158,9 +168,7 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
       body: ResponsiveContainer(
         maxWidth: 960,
         child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance
-              .collection('schedules')
-              .snapshots(),
+          stream: _schedulesStream,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting &&
                 !snapshot.hasData) {
@@ -181,17 +189,17 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                   continue;
                 }
 
-                final String docGuruId = (data['guruId'] ??
+                final String docGuruId = (data['guru_uid'] ??
+                        data['guruId'] ??
                         data['guru_id'] ??
-                        data['guru_uid'] ??
                         '')
                     .toString()
                     .trim();
                 final String docGuruName = _normalizeTeacherName(
-                  (data['guruName'] ??
+                  (data['guru_nama'] ??
+                          data['guruName'] ??
                           data['nama_guru'] ??
                           data['guru'] ??
-                          data['guru_nama'] ??
                           '')
                       .toString(),
                 );
@@ -199,7 +207,8 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                 final bool matchesTeacher =
                     (widget.teacherUid.isNotEmpty &&
                             docGuruId == widget.teacherUid) ||
-                        (normTeacherName.isNotEmpty &&
+                        (docGuruId.isEmpty &&
+                            normTeacherName.isNotEmpty &&
                             docGuruName.isNotEmpty &&
                             docGuruName == normTeacherName);
                 if (!matchesTeacher) continue;
@@ -219,16 +228,44 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
               return _parseStartMinutes(a).compareTo(_parseStartMinutes(b));
             });
 
-            // Hitung jumlah jadwal per hari untuk label chip
+            // Daftar kelas unik yang diampu guru dari seluruh jadwalnya
+            final List<String> taughtClasses =
+                ClassLevelFilterHelper.normalizeAndSort(
+              allTeacherSchedules.map(
+                (item) => (item['kelas'] ?? '').toString(),
+              ),
+            );
+            final ClassLevelFilter effectiveLevel =
+                _selectedLevel != ClassLevelFilter.all &&
+                        ClassLevelFilterHelper.filterClasses(
+                          taughtClasses,
+                          _selectedLevel,
+                        ).isNotEmpty
+                    ? _selectedLevel
+                    : ClassLevelFilter.all;
+
+            final List<Map<String, dynamic>> levelFilteredSchedules =
+                effectiveLevel == ClassLevelFilter.all
+                    ? allTeacherSchedules
+                    : allTeacherSchedules.where((item) {
+                        final String rawKelas =
+                            (item['kelas'] ?? '').toString().trim();
+                        return ClassLevelFilterHelper.matchesLevel(
+                          rawKelas,
+                          effectiveLevel,
+                        );
+                      }).toList();
+
+            // Hitung jumlah jadwal per hari berdasarkan tingkat aktif
             final Map<String, int> countByDay = <String, int>{
-              'Semua': allTeacherSchedules.length,
+              'Semua': levelFilteredSchedules.length,
               'Senin': 0,
               'Selasa': 0,
               'Rabu': 0,
               'Kamis': 0,
               'Jumat': 0,
             };
-            for (final item in allTeacherSchedules) {
+            for (final item in levelFilteredSchedules) {
               final String h = (item['hari'] ?? '').toString().trim();
               for (final day in _dayFilters.skip(1)) {
                 if (h.toLowerCase() == day.toLowerCase()) {
@@ -239,8 +276,8 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
 
             final List<Map<String, dynamic>> filteredSchedules =
                 _selectedDay == 'Semua'
-                    ? allTeacherSchedules
-                    : allTeacherSchedules.where((item) {
+                    ? levelFilteredSchedules
+                    : levelFilteredSchedules.where((item) {
                         final String h =
                             (item['hari'] ?? '').toString().trim().toLowerCase();
                         return h == _selectedDay.toLowerCase();
@@ -249,7 +286,7 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 1. HEADER RINGKAS + CHIP FILTER HARI HORIZONTAL
+                // 1. HEADER RINGKAS + CHIP FILTER TINGKAT & HARI HORIZONTAL
                 Container(
                   width: double.infinity,
                   color: Colors.white,
@@ -277,22 +314,23 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Total ${allTeacherSchedules.length} Jadwal Mengajar',
+                                  effectiveLevel == ClassLevelFilter.all
+                                      ? 'Total ${allTeacherSchedules.length} Jadwal Mengajar'
+                                      : '${filteredSchedules.length} Jadwal • ${ClassLevelFilterHelper.labelFor(effectiveLevel)}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: AppTypography.primaryInfo(
                                     fontSize: 13.5,
-                                    fontWeight: FontWeight.bold,
                                     color: _navyDark,
                                   ),
                                 ),
-                                const Text(
+                                Text(
                                   'Ketuk salah satu jadwal untuk memilih kelas aktif di Beranda.',
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: Color(0xFF64748B),
+                                  style: AppTypography.supporting(
+                                    fontSize: 11.5,
+                                    color: AppTypography.inkMuted,
                                   ),
                                 ),
                               ],
@@ -300,7 +338,19 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
+                      if (ClassLevelFilterHelper.availableLevels(taughtClasses)
+                              .length >
+                          1) ...[
+                        const SizedBox(height: 11),
+                        ClassLevelSegmentedFilter(
+                          classes: taughtClasses,
+                          selectedLevel: effectiveLevel,
+                          onChanged: (ClassLevelFilter next) {
+                            setState(() => _selectedLevel = next);
+                          },
+                        ),
+                      ],
+                      const SizedBox(height: 9),
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
@@ -319,9 +369,9 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                                     setState(() => _selectedDay = day),
                                 selectedColor: _navyDark,
                                 backgroundColor: _bgSoft,
-                                labelStyle: TextStyle(
+                                labelStyle: AppTypography.clockStatus(
                                   fontSize: 11.5,
-                                  fontWeight: FontWeight.bold,
+                                  fontWeight: FontWeight.w600,
                                   color: isSelected ? Colors.white : _navyDark,
                                 ),
                                 shape: RoundedRectangleBorder(
@@ -358,9 +408,12 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                       : filteredSchedules.isEmpty
                           ? _buildEmptyState(
                               icon: Icons.event_available_rounded,
-                              title: 'Tidak Ada Jadwal Hari $_selectedDay',
-                              subtitle:
-                                  'Anda tidak memiliki sesi mengajar terjadwal pada hari $_selectedDay.',
+                              title: _selectedDay == 'Semua'
+                                  ? 'Tidak Ada Jadwal ${ClassLevelFilterHelper.labelFor(effectiveLevel)}'
+                                  : 'Tidak Ada Jadwal Hari $_selectedDay',
+                              subtitle: effectiveLevel == ClassLevelFilter.all
+                                  ? 'Anda tidak memiliki sesi mengajar terjadwal pada hari $_selectedDay.'
+                                  : 'Tidak ada jadwal untuk ${ClassLevelFilterHelper.labelFor(effectiveLevel)} pada filter yang dipilih.',
                               showResetButton: true,
                             )
                           : ListView.separated(
@@ -761,12 +814,15 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                       borderRadius: BorderRadius.circular(20),
                     ),
                   ),
-                  onPressed: () => setState(() => _selectedDay = 'Semua'),
-                  child: const Text(
-                    'Tampilkan Semua Hari',
-                    style: TextStyle(
+                  onPressed: () => setState(() {
+                    _selectedDay = 'Semua';
+                    _selectedLevel = ClassLevelFilter.all;
+                  }),
+                  child: Text(
+                    'Tampilkan Semua Jadwal',
+                    style: AppTypography.button(
                       fontSize: 12,
-                      fontWeight: FontWeight.bold,
+                      color: _brightBlue,
                     ),
                   ),
                 ),

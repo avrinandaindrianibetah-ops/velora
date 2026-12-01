@@ -843,9 +843,10 @@ class _ClassFormPageState extends State<_ClassFormPage> {
         ClassService.normalizeRombelInput(_selectedTingkat, _rombelCtrl.text);
     final String formattedName =
         ClassService.formatClassName(_selectedTingkat, cleanRombel);
-    if (cleanRombel.isEmpty || formattedName.isEmpty) {
+    if (formattedName.isEmpty) {
       setState(() {
-        _bannerError = 'Kode rombel kelas wajib diisi (contoh: A, B, C, atau 1).';
+        _bannerError =
+            'Kode rombel kelas wajib diisi untuk Tingkat $_selectedTingkat (contoh: A, B, C).';
       });
       return;
     }
@@ -929,6 +930,14 @@ class _ClassFormPageState extends State<_ClassFormPage> {
           'waliKelasNama': waliNama,
           'createdAt': FieldValue.serverTimestamp(),
         });
+
+        if (waliId.isNotEmpty) {
+          await ClassService.assignTeacherWaliKelas(
+            targetUid: waliId,
+            targetTeacherName: waliNama,
+            rawWaliKelas: formattedName,
+          );
+        }
 
         try {
           await db.collection('audit_logs').add({
@@ -1109,22 +1118,30 @@ class _ClassFormPageState extends State<_ClassFormPage> {
                       ),
                       const SizedBox(height: 14),
 
-                      // 2. KODE ROMBEL / NAMA KELAS (WAJIB & UNIK)
+                      // 2. KODE ROMBEL / NAMA KELAS (Opsional untuk Tingkat X -> Kelas X)
                       TextFormField(
                         controller: _rombelCtrl,
                         enabled: !_isSaving,
                         textCapitalization: TextCapitalization.characters,
                         decoration: _inputDecoration(
-                          label: 'Kode Rombel',
-                          hint: 'Masukkan kode rombel (A, B, C, atau 1)',
+                          label: _selectedTingkat == 'X'
+                              ? 'Kode Rombel (Opsional untuk Kelas X)'
+                              : 'Kode Rombel',
+                          hint: _selectedTingkat == 'X'
+                              ? 'Kosongkan untuk Kelas X (1 Rombel)'
+                              : 'Masukkan kode rombel (A, B, C, atau 1)',
                           icon: Icons.tag_rounded,
                         ),
                         validator: (value) {
                           final String text = (value ?? '').trim();
                           if (text.isEmpty) {
-                            return 'Kode rombel wajib diisi (contoh: A, B, C)';
-                          }
-                          if (!RegExp(r'^[A-Za-z0-9\-\s]+$').hasMatch(text)) {
+                            if (_selectedTingkat == 'X') {
+                              // Tingkat X sah tanpa kode rombel -> "Kelas X"
+                            } else {
+                              return 'Kode rombel wajib diisi (contoh: A, B, C)';
+                            }
+                          } else if (!RegExp(r'^[A-Za-z0-9\-\s]+$')
+                              .hasMatch(text)) {
                             return 'Gunakan huruf atau angka saja';
                           }
                           final String rombelClean =
@@ -1132,13 +1149,13 @@ class _ClassFormPageState extends State<_ClassFormPage> {
                             _selectedTingkat,
                             text,
                           );
-                          if (rombelClean.isEmpty) {
-                            return 'Kode rombel wajib diisi (contoh: A, B, C)';
-                          }
                           final String candidate = ClassService.formatClassName(
                             _selectedTingkat,
                             rombelClean,
                           );
+                          if (candidate.isEmpty) {
+                            return 'Kode rombel wajib diisi (contoh: A, B, C)';
+                          }
                           final String normCandidate =
                               ClassService.normalizeClassName(candidate);
                           final bool duplicate = widget.existingClasses.any((c) {

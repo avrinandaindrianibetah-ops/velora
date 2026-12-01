@@ -6,7 +6,7 @@ import 'schedule_import_service.dart';
 import 'subject_service.dart';
 
 /// Layanan pembersihan akun uji coba dan orkestrasi migrasi data resmi berversi
-/// untuk 9 rombel simetris (`Kelas X-A..C`, `Kelas XI-A..C`, `Kelas XII-A..C`) tanpa jadwal simulasi.
+/// untuk 7 kelas resmi (`Kelas X`, `Kelas XI-A..C`, `Kelas XII-A..C`) tanpa jadwal simulasi.
 class DataMigrationService {
   DataMigrationService._();
 
@@ -140,7 +140,7 @@ class DataMigrationService {
     }
   }
 
-  /// Menjalankan migrasi otomatis berversi (`semester_ganjil_2026_rombel9_v4`)
+  /// Menjalankan migrasi otomatis berversi (7 Kelas Resmi / 131 sesi)
   /// beserta pembersihan akun uji coba secara idempoten dan aman untuk semua role.
   static Future<void> runOnceIfNeeded() async {
     final String currentUid = FirebaseAuth.instance.currentUser?.uid ?? '';

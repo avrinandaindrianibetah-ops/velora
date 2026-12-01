@@ -831,69 +831,84 @@ class _LoginScreenState extends State<LoginScreen> {
                                     width: 1.0,
                                   ),
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    // 1. KOLOM EMAIL
-                                    TextField(
-                                      controller: _emailController,
-                                      enabled: !_isLoading,
-                                      keyboardType: TextInputType.emailAddress,
-                                      textInputAction: TextInputAction.next,
-                                      onSubmitted: (_) =>
-                                          _passwordFocusNode.requestFocus(),
-                                      style: AppTypography.body(
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w500,
-                                        color: const Color(0xFF0B1F4B),
-                                      ),
-                                      decoration: _buildGlassInputDecoration(
-                                        labelText: 'Email',
-                                        prefixIcon: Icons.person_outline_rounded,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 16),
-
-                                    // 2. KOLOM KATA SANDI
-                                    TextField(
-                                      controller: _passwordController,
-                                      focusNode: _passwordFocusNode,
-                                      enabled: !_isLoading,
-                                      obscureText: _obscurePassword,
-                                      textInputAction: TextInputAction.done,
-                                      onSubmitted: (_) {
-                                        if (!_isLoading) _handleLogin();
-                                      },
-                                      style: AppTypography.body(
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w500,
-                                        color: const Color(0xFF0B1F4B),
-                                      ),
-                                      decoration: _buildGlassInputDecoration(
-                                        labelText: 'Kata Sandi',
-                                        prefixIcon: Icons.lock_outline_rounded,
-                                        suffixIcon: IconButton(
-                                          tooltip: _obscurePassword
-                                              ? 'Tampilkan kata sandi'
-                                              : 'Sembunyikan kata sandi',
-                                          icon: Icon(
-                                            _obscurePassword
-                                                ? Icons.visibility_off_outlined
-                                                : Icons.visibility_outlined,
-                                            color: AppTypography.inkMuted,
-                                            size: 20,
-                                          ),
-                                          onPressed: _isLoading
-                                              ? null
-                                              : () {
-                                                  setState(() {
-                                                    _obscurePassword =
-                                                        !_obscurePassword;
-                                                  });
-                                                },
+                                child: AutofillGroup(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      // 1. KOLOM EMAIL
+                                      TextFormField(
+                                        controller: _emailController,
+                                        enabled: !_isLoading,
+                                        keyboardType:
+                                            TextInputType.emailAddress,
+                                        textInputAction: TextInputAction.next,
+                                        autocorrect: false,
+                                        enableSuggestions: false,
+                                        autofillHints: const <String>[
+                                          AutofillHints.email,
+                                        ],
+                                        onFieldSubmitted: (_) =>
+                                            _passwordFocusNode.requestFocus(),
+                                        style: AppTypography.body(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w500,
+                                          color: const Color(0xFF0B1F4B),
+                                        ),
+                                        decoration: _buildGlassInputDecoration(
+                                          labelText: 'Email',
+                                          prefixIcon:
+                                              Icons.mail_outline_rounded,
                                         ),
                                       ),
-                                    ),
+                                      const SizedBox(height: 16),
+
+                                      // 2. KOLOM KATA SANDI
+                                      TextFormField(
+                                        controller: _passwordController,
+                                        focusNode: _passwordFocusNode,
+                                        enabled: !_isLoading,
+                                        obscureText: _obscurePassword,
+                                        autocorrect: false,
+                                        enableSuggestions: false,
+                                        textInputAction: TextInputAction.done,
+                                        autofillHints: const <String>[
+                                          AutofillHints.password,
+                                        ],
+                                        onFieldSubmitted: (_) {
+                                          if (!_isLoading) _handleLogin();
+                                        },
+                                        style: AppTypography.body(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w500,
+                                          color: const Color(0xFF0B1F4B),
+                                        ),
+                                        decoration: _buildGlassInputDecoration(
+                                          labelText: 'Kata Sandi',
+                                          prefixIcon:
+                                              Icons.lock_outline_rounded,
+                                          suffixIcon: IconButton(
+                                            tooltip: _obscurePassword
+                                                ? 'Tampilkan kata sandi'
+                                                : 'Sembunyikan kata sandi',
+                                            icon: Icon(
+                                              _obscurePassword
+                                                  ? Icons
+                                                      .visibility_off_outlined
+                                                  : Icons.visibility_outlined,
+                                              color: AppTypography.inkMuted,
+                                              size: 20,
+                                            ),
+                                            onPressed: _isLoading
+                                                ? null
+                                                : () {
+                                                    setState(() {
+                                                      _obscurePassword =
+                                                          !_obscurePassword;
+                                                    });
+                                                  },
+                                          ),
+                                        ),
+                                      ),
                                     const SizedBox(height: 14),
 
                                     // 3. BARIS OPSI: INGAT SAYA & LUPA KATA SANDI?
@@ -1094,6 +1109,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                       ),
                                     ),
                                   ],
+                                ),
                                 ),
                               ),
                             ),

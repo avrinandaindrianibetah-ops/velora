@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../core/theme/app_typography.dart';
 import '../../data/repositories/security_settings_service.dart';
 import '../../services/device_binding_service.dart';
 import '../../services/notification_service.dart';
@@ -8,6 +9,8 @@ import '../../services/notification_service.dart';
 class _AdminDeviceSlot {
   final String docId;
   final String ownerName;
+  final String ownerNisn;
+  final String ownerClass;
   final String deviceId;
   final String deviceName;
   final Timestamp? lastActive;
@@ -18,6 +21,8 @@ class _AdminDeviceSlot {
   const _AdminDeviceSlot({
     required this.docId,
     required this.ownerName,
+    required this.ownerNisn,
+    required this.ownerClass,
     required this.deviceId,
     required this.deviceName,
     required this.lastActive,
@@ -35,8 +40,49 @@ class AdminDevicesScreen extends StatefulWidget {
 }
 
 class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
+  late final TextEditingController _searchController;
+  late final FocusNode _searchFocusNode;
+  late final Stream<SecuritySettings> _securityStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _studentsStream;
+
   String _searchQuery = '';
   String _selectedStatusFilter = 'Semua';
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController = TextEditingController();
+    _searchFocusNode = FocusNode();
+    _securityStream = SecuritySettingsService.watchSettings();
+    _studentsStream = FirebaseFirestore.instance
+        .collection('users')
+        .where('role', isEqualTo: 'siswa')
+        .snapshots();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocusNode.dispose();
+    super.dispose();
+  }
+
+  bool get _hasActiveFilters =>
+      _searchQuery.trim().isNotEmpty || _selectedStatusFilter != 'Semua';
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _searchQuery = '');
+  }
+
+  void _resetFilters() {
+    _searchController.clear();
+    _searchFocusNode.unfocus();
+    setState(() {
+      _searchQuery = '';
+      _selectedStatusFilter = 'Semua';
+    });
+  }
 
   bool _isStudentAccountActive(Map<String, dynamic> data) {
     final String status =
@@ -44,7 +90,10 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
             .toString()
             .toLowerCase()
             .trim();
-    return status != 'lulus' && status != 'nonaktif';
+    return status != 'lulus' &&
+        status != 'nonaktif' &&
+        status != 'non-aktif' &&
+        status != 'tidak aktif';
   }
 
   @override
@@ -52,7 +101,7 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
     return Container(
       color: const Color(0xFFF3F6FC),
       child: StreamBuilder<SecuritySettings>(
-        stream: SecuritySettingsService.watchSettings(),
+        stream: _securityStream,
         initialData: SecuritySettingsService.cached,
         builder: (context, securitySnapshot) {
           final int activeMaxDevices =
@@ -60,226 +109,354 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
                   .maxStudentDevices;
 
           return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance
-            .collection('users')
-            .where('role', isEqualTo: 'siswa')
-            .snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(
-              child: CircularProgressIndicator(color: Color(0xFF0B2454)),
-            );
-          }
-          if (snapshot.hasError) {
-            return Center(
-              child: Text('Gagal memuat data perangkat: ${snapshot.error}'),
-            );
-          }
-
-          final allStudents = snapshot.data?.docs ?? const [];
-          final List<_AdminDeviceSlot> allSlots = [];
-          int aktifDevicesCount = 0;
-          int belumTertautCount = 0;
-
-          for (final doc in allStudents) {
-            final Map<String, dynamic> data = doc.data();
-            // Jangan tampilkan siswa berstatus Lulus atau Nonaktif
-            if (!_isStudentAccountActive(data)) continue;
-
-            final String ownerName =
-                (data['nama_lengkap'] ?? data['nama'] ?? 'Siswa')
-                    .toString()
-                    .trim();
-            final List<RegisteredDevice> devices =
-                DeviceBindingService.parseStudentDevices(data);
-
-            if (devices.isEmpty) {
-              belumTertautCount++;
-              allSlots.add(
-                _AdminDeviceSlot(
-                  docId: doc.id,
-                  ownerName: ownerName.isNotEmpty ? ownerName : 'Siswa',
-                  deviceId: '',
-                  deviceName: 'Belum Ada Perangkat',
-                  lastActive: null,
-                  isBound: false,
-                  slotNumber: 0,
-                  ownerDeviceCount: 0,
-                ),
-              );
-            } else {
-              aktifDevicesCount += devices.length;
-              for (int i = 0; i < devices.length; i++) {
-                final RegisteredDevice dev = devices[i];
-                allSlots.add(
-                  _AdminDeviceSlot(
-                    docId: doc.id,
-                    ownerName: ownerName.isNotEmpty ? ownerName : 'Siswa',
-                    deviceId: dev.deviceId,
-                    deviceName: dev.deviceName,
-                    lastActive: dev.lastActive,
-                    isBound: true,
-                    slotNumber: i + 1,
-                    ownerDeviceCount: devices.length,
-                  ),
+            stream: _studentsStream,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting &&
+                  !snapshot.hasData) {
+                return const Center(
+                  child: CircularProgressIndicator(color: Color(0xFF0B2454)),
                 );
               }
-            }
-          }
+              if (snapshot.hasError && !snapshot.hasData) {
+                return Center(
+                  child: Text('Gagal memuat data perangkat: ${snapshot.error}'),
+                );
+              }
 
-          allSlots.sort((a, b) {
-            if (a.isBound != b.isBound) {
-              return a.isBound ? -1 : 1;
-            }
-            final int nameCmp = a.ownerName
-                .toLowerCase()
-                .compareTo(b.ownerName.toLowerCase());
-            if (nameCmp != 0) return nameCmp;
-            return a.slotNumber.compareTo(b.slotNumber);
-          });
+              final allStudents = snapshot.data?.docs ?? const [];
+              final List<_AdminDeviceSlot> allSlots = [];
+              int aktifDevicesCount = 0;
+              int belumTertautCount = 0;
 
-          final int totalPerangkat = aktifDevicesCount + belumTertautCount;
+              for (final doc in allStudents) {
+                final Map<String, dynamic> data = doc.data();
+                // Jangan tampilkan siswa berstatus Lulus atau Nonaktif
+                if (!_isStudentAccountActive(data)) continue;
 
-          final String q = _searchQuery.trim().toLowerCase();
-          final List<_AdminDeviceSlot> filteredSlots = allSlots.where((slot) {
-            if (_selectedStatusFilter == 'Aktif' && !slot.isBound) {
-              return false;
-            }
-            if (_selectedStatusFilter == 'Tidak Aktif' && slot.isBound) {
-              return false;
-            }
-            if (q.isEmpty) return true;
-            return slot.ownerName.toLowerCase().contains(q) ||
-                slot.deviceId.toLowerCase().contains(q) ||
-                slot.deviceName.toLowerCase().contains(q);
-          }).toList();
+                final String ownerName =
+                    (data['nama_lengkap'] ?? data['nama'] ?? 'Siswa')
+                        .toString()
+                        .trim();
+                final String ownerNisn = (data['nisn_nip'] ??
+                        data['nis_nip'] ??
+                        data['nisn'] ??
+                        '')
+                    .toString()
+                    .trim();
+                final String ownerClass =
+                    (data['kelas'] ?? data['className'] ?? data['class'] ?? '')
+                        .toString()
+                        .trim();
+                final List<RegisteredDevice> devices =
+                    DeviceBindingService.parseStudentDevices(data);
 
-          return Column(
-            children: [
-              // 1. 3 KARTU FILTER STATISTIK PERANGKAT INTERAKTIF REAL-TIME
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _buildPastelDeviceStat(
-                        label: 'Total Perangkat',
-                        value: '$totalPerangkat',
-                        icon: Icons.smartphone_rounded,
-                        iconColor: const Color(0xFF1769D2),
-                        bgColor: const Color(0xFFEAF2FF),
-                        isSelected: _selectedStatusFilter == 'Semua',
-                        onTap: () =>
-                            setState(() => _selectedStatusFilter = 'Semua'),
-                      ),
+                if (devices.isEmpty) {
+                  belumTertautCount++;
+                  allSlots.add(
+                    _AdminDeviceSlot(
+                      docId: doc.id,
+                      ownerName: ownerName.isNotEmpty ? ownerName : 'Siswa',
+                      ownerNisn: ownerNisn,
+                      ownerClass: ownerClass,
+                      deviceId: '',
+                      deviceName: 'Belum Ada Perangkat',
+                      lastActive: null,
+                      isBound: false,
+                      slotNumber: 0,
+                      ownerDeviceCount: 0,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _buildPastelDeviceStat(
-                        label: 'Aktif',
-                        value: '$aktifDevicesCount',
-                        icon: Icons.check_circle_rounded,
-                        iconColor: const Color(0xFF19B77A),
-                        bgColor: const Color(0xFFE1F7EE),
-                        isSelected: _selectedStatusFilter == 'Aktif',
-                        onTap: () =>
-                            setState(() => _selectedStatusFilter = 'Aktif'),
+                  );
+                } else {
+                  aktifDevicesCount += devices.length;
+                  for (int i = 0; i < devices.length; i++) {
+                    final RegisteredDevice dev = devices[i];
+                    allSlots.add(
+                      _AdminDeviceSlot(
+                        docId: doc.id,
+                        ownerName: ownerName.isNotEmpty ? ownerName : 'Siswa',
+                        ownerNisn: ownerNisn,
+                        ownerClass: ownerClass,
+                        deviceId: dev.deviceId,
+                        deviceName: dev.deviceName,
+                        lastActive: dev.lastActive,
+                        isBound: true,
+                        slotNumber: i + 1,
+                        ownerDeviceCount: devices.length,
                       ),
+                    );
+                  }
+                }
+              }
+
+              allSlots.sort((a, b) {
+                if (a.isBound != b.isBound) {
+                  return a.isBound ? -1 : 1;
+                }
+                final int nameCmp = a.ownerName
+                    .toLowerCase()
+                    .compareTo(b.ownerName.toLowerCase());
+                if (nameCmp != 0) return nameCmp;
+                return a.slotNumber.compareTo(b.slotNumber);
+              });
+
+              final int totalPerangkat = aktifDevicesCount + belumTertautCount;
+
+              final String q = _searchQuery.trim().toLowerCase();
+              final List<_AdminDeviceSlot> filteredSlots =
+                  allSlots.where((slot) {
+                if (_selectedStatusFilter == 'Aktif' && !slot.isBound) {
+                  return false;
+                }
+                if (_selectedStatusFilter == 'Tidak Aktif' && slot.isBound) {
+                  return false;
+                }
+                if (q.isEmpty) return true;
+                return slot.ownerName.toLowerCase().contains(q) ||
+                    slot.ownerNisn.toLowerCase().contains(q) ||
+                    slot.ownerClass.toLowerCase().contains(q) ||
+                    slot.deviceId.toLowerCase().contains(q) ||
+                    slot.deviceName.toLowerCase().contains(q);
+              }).toList();
+
+              return Column(
+                children: [
+                  // 1. 3 KARTU FILTER STATISTIK PERANGKAT INTERAKTIF REAL-TIME
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _buildPastelDeviceStat(
+                            label: 'Total Perangkat',
+                            value: '$totalPerangkat',
+                            icon: Icons.smartphone_rounded,
+                            iconColor: const Color(0xFF1769D2),
+                            bgColor: const Color(0xFFEAF2FF),
+                            isSelected: _selectedStatusFilter == 'Semua',
+                            onTap: () =>
+                                setState(() => _selectedStatusFilter = 'Semua'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _buildPastelDeviceStat(
+                            label: 'Terikat',
+                            value: '$aktifDevicesCount',
+                            icon: Icons.check_circle_rounded,
+                            iconColor: const Color(0xFF19B77A),
+                            bgColor: const Color(0xFFE1F7EE),
+                            isSelected: _selectedStatusFilter == 'Aktif',
+                            onTap: () =>
+                                setState(() => _selectedStatusFilter = 'Aktif'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _buildPastelDeviceStat(
+                            label: 'Belum Terikat',
+                            value: '$belumTertautCount',
+                            icon: Icons.power_settings_new_rounded,
+                            iconColor: const Color(0xFF64748B),
+                            bgColor: const Color(0xFFF1F5F9),
+                            isSelected: _selectedStatusFilter == 'Tidak Aktif',
+                            onTap: () => setState(
+                              () => _selectedStatusFilter = 'Tidak Aktif',
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _buildPastelDeviceStat(
-                        label: 'Tidak Aktif',
-                        value: '$belumTertautCount',
-                        icon: Icons.power_settings_new_rounded,
-                        iconColor: const Color(0xFF64748B),
-                        bgColor: const Color(0xFFF1F5F9),
-                        isSelected: _selectedStatusFilter == 'Tidak Aktif',
-                        onTap: () => setState(
-                          () => _selectedStatusFilter = 'Tidak Aktif',
+                  ),
+
+                  // 2. KOLOM PENCARIAN PERANGKAT REAL-TIME
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: TextField(
+                      controller: _searchController,
+                      focusNode: _searchFocusNode,
+                      textInputAction: TextInputAction.search,
+                      onChanged: (val) => setState(() => _searchQuery = val),
+                      onSubmitted: (_) => _searchFocusNode.unfocus(),
+                      style: AppTypography.body(
+                        fontSize: 13.5,
+                        color: const Color(0xFF0B2454),
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'Cari nama siswa, NISN, ID, atau perangkat...',
+                        hintStyle: AppTypography.supporting(
+                          fontSize: 12.5,
+                          color: AppTypography.inkHint,
+                        ),
+                        prefixIcon: IconButton(
+                          tooltip: 'Fokus pencarian',
+                          onPressed: () => _searchFocusNode.requestFocus(),
+                          icon: const Icon(
+                            Icons.search_rounded,
+                            color: AppTypography.inkMuted,
+                            size: 20,
+                          ),
+                        ),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                tooltip: 'Hapus pencarian',
+                                onPressed: _clearSearch,
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  color: AppTypography.inkMuted,
+                                  size: 18,
+                                ),
+                              )
+                            : null,
+                        filled: true,
+                        fillColor: Colors.white,
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: 10,
+                          horizontal: 14,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide:
+                              const BorderSide(color: Color(0xFFE2E8F0)),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide:
+                              const BorderSide(color: Color(0xFFE2E8F0)),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: const BorderSide(
+                            color: Color(0xFF1E5AA8),
+                            width: 1.4,
+                          ),
                         ),
                       ),
                     ),
-                  ],
-                ),
-              ),
-
-              // 2. KOLOM PENCARIAN PERANGKAT
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: TextField(
-                  onChanged: (val) => setState(() => _searchQuery = val),
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: Color(0xFF0B2454),
                   ),
-                  decoration: InputDecoration(
-                    hintText: 'Cari ID perangkat, model, atau pemilik...',
-                    hintStyle: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF94A3B8),
-                    ),
-                    prefixIcon: const Icon(
-                      Icons.search_rounded,
-                      color: Color(0xFF64748B),
-                      size: 20,
-                    ),
-                    filled: true,
-                    fillColor: Colors.white,
-                    contentPadding: const EdgeInsets.symmetric(
-                      vertical: 10,
-                      horizontal: 14,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
-                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
-                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              // 3. DAFTAR PERANGKAT MULTI-SLOT REAL-TIME (AKSI LEPAS TAUTAN LANGSUNG PER KARTU)
-              Expanded(
-                child: filteredSlots.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                        child: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(24),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                  if (_hasActiveFilters)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 8, 16, 0),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.filter_list_rounded,
+                            size: 15,
+                            color: AppTypography.inkMuted,
                           ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.devices_other_rounded,
-                                size: 42,
-                                color: Colors.grey.shade400,
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Menampilkan ${filteredSlots.length} dari ${allSlots.length} perangkat',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.clockStatus(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: AppTypography.inkSecondary,
                               ),
-                              const SizedBox(height: 8),
-                              const Text(
-                                'Belum ada perangkat siswa yang sesuai pencarian.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: Color(0xFF64748B),
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              foregroundColor: const Color(0xFF1E5AA8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: _resetFilters,
+                            child: Text(
+                              'Reset',
+                              style: AppTypography.subtitle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF1E5AA8),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 10),
+
+                  // 3. DAFTAR PERANGKAT MULTI-SLOT REAL-TIME (AKSI LEPAS TAUTAN LANGSUNG PER KARTU)
+                  Expanded(
+                    child: filteredSlots.isEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                            child: Align(
+                              alignment: Alignment.topCenter,
+                              child: Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 28,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.devices_other_rounded,
+                                      size: 40,
+                                      color: AppTypography.inkHint,
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      _hasActiveFilters
+                                          ? 'Tidak ada perangkat yang cocok dengan filter saat ini'
+                                          : 'Belum ada data perangkat siswa',
+                                      textAlign: TextAlign.center,
+                                      style: AppTypography.primaryInfo(
+                                        fontSize: 14,
+                                        color: const Color(0xFF0B1F4B),
+                                      ),
+                                    ),
+                                    if (_hasActiveFilters) ...[
+                                      const SizedBox(height: 12),
+                                      OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor:
+                                              const Color(0xFF0B1F4B),
+                                          side: const BorderSide(
+                                            color: Color(0xFFCBD5E1),
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                        ),
+                                        onPressed: _resetFilters,
+                                        icon: const Icon(
+                                          Icons.restart_alt_rounded,
+                                          size: 16,
+                                        ),
+                                        label: Text(
+                                          'Reset Filter',
+                                          style: AppTypography.button(
+                                            fontSize: 12.5,
+                                            color: const Color(0xFF0B1F4B),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                            ),
+                          )
+                        : ListView.builder(
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
                         itemCount: filteredSlots.length,
                         itemBuilder: (context, index) {
                           final _AdminDeviceSlot slot = filteredSlots[index];

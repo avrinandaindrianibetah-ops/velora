@@ -86,9 +86,15 @@ class _AdminAttendanceMonitorScreenState
   late DateTime _selectedDate;
   String _selectedDailyClass = kAllClassesOptionValue;
   late String _selectedStatusFilter;
+  late final TextEditingController _dailySearchController;
+  late final FocusNode _dailySearchFocusNode;
+  String _dailySearchQuery = '';
 
   // Filter Tab 2: Pantau EWS
   String _selectedEwsClass = kAllClassesOptionValue;
+  late final TextEditingController _ewsSearchController;
+  late final FocusNode _ewsSearchFocusNode;
+  String _ewsSearchQuery = '';
 
   @override
   void initState() {
@@ -96,6 +102,10 @@ class _AdminAttendanceMonitorScreenState
     final DateTime now = DateTime.now();
     _selectedDate = DateTime(now.year, now.month, now.day);
     _selectedStatusFilter = _normalizeInitialFilter(widget.initialStatusFilter);
+    _dailySearchController = TextEditingController();
+    _dailySearchFocusNode = FocusNode();
+    _ewsSearchController = TextEditingController();
+    _ewsSearchFocusNode = FocusNode();
     _tabController = TabController(
       length: 2,
       vsync: this,
@@ -106,6 +116,10 @@ class _AdminAttendanceMonitorScreenState
 
   @override
   void dispose() {
+    _dailySearchController.dispose();
+    _dailySearchFocusNode.dispose();
+    _ewsSearchController.dispose();
+    _ewsSearchFocusNode.dispose();
     _tabController.dispose();
     _classesSub?.cancel();
     _studentsSub?.cancel();
@@ -875,9 +889,19 @@ class _AdminAttendanceMonitorScreenState
       'Alpa': countAlpa,
     };
 
-    final List<_DailyAttendanceRecord> filtered =
-        allForDateAndClass.where(_matchesActiveStatusFilter).toList();
+    final String dailyQ = _dailySearchQuery.trim().toLowerCase();
+    final List<_DailyAttendanceRecord> filtered = allForDateAndClass.where((r) {
+      if (!_matchesActiveStatusFilter(r)) return false;
+      if (dailyQ.isEmpty) return true;
+      return r.studentName.toLowerCase().contains(dailyQ) ||
+          r.nisn.toLowerCase().contains(dailyQ) ||
+          r.mapel.toLowerCase().contains(dailyQ) ||
+          r.kelas.toLowerCase().contains(dailyQ);
+    }).toList();
     final bool isToday = _isSameCalendarDay(_selectedDate, DateTime.now());
+    final bool hasDailyFilters = dailyQ.isNotEmpty ||
+        _selectedStatusFilter != 'Semua' ||
+        _selectedDailyClass != kAllClassesOptionValue;
 
     return Column(
       children: [
@@ -897,6 +921,72 @@ class _AdminAttendanceMonitorScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // Baris 0: Pencarian Nama Siswa / Mapel (Real-Time AND)
+                  TextField(
+                    controller: _dailySearchController,
+                    focusNode: _dailySearchFocusNode,
+                    textInputAction: TextInputAction.search,
+                    onChanged: (String val) =>
+                        setState(() => _dailySearchQuery = val),
+                    onSubmitted: (_) => _dailySearchFocusNode.unfocus(),
+                    style: AppTypography.body(
+                      fontSize: 13,
+                      color: _navyPrimary,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'Cari nama siswa, NISN, atau mata pelajaran...',
+                      hintStyle: AppTypography.supporting(
+                        fontSize: 12,
+                        color: AppTypography.inkHint,
+                      ),
+                      prefixIcon: IconButton(
+                        tooltip: 'Fokus pencarian',
+                        onPressed: () => _dailySearchFocusNode.requestFocus(),
+                        icon: const Icon(
+                          Icons.search_rounded,
+                          size: 19,
+                          color: AppTypography.inkMuted,
+                        ),
+                      ),
+                      suffixIcon: _dailySearchQuery.isNotEmpty
+                          ? IconButton(
+                              tooltip: 'Hapus pencarian',
+                              onPressed: () {
+                                _dailySearchController.clear();
+                                setState(() => _dailySearchQuery = '');
+                              },
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                size: 18,
+                                color: AppTypography.inkMuted,
+                              ),
+                            )
+                          : null,
+                      filled: true,
+                      fillColor: _bgSoft,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        vertical: 9,
+                        horizontal: 12,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(
+                          color: _accentBlue,
+                          width: 1.3,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   // Baris 1: Pemilih Tanggal + Pemilih Kelas
                   LayoutBuilder(
                     builder: (BuildContext context, BoxConstraints box) {
@@ -1137,13 +1227,27 @@ class _AdminAttendanceMonitorScreenState
                           padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
                           children: <Widget>[
                             _buildCalmEmptyState(
-                              _selectedStatusFilter == 'Semua'
-                                  ? 'Belum ada catatan presensi pada tanggal ini'
-                                  : 'Tidak ada catatan berstatus $_selectedStatusFilter pada tanggal ini',
+                              hasDailyFilters
+                                  ? 'Tidak ada catatan kehadiran yang cocok dengan filter saat ini.'
+                                  : 'Belum ada catatan presensi pada tanggal ini',
+                              onReset: hasDailyFilters
+                                  ? () {
+                                      _dailySearchController.clear();
+                                      _dailySearchFocusNode.unfocus();
+                                      setState(() {
+                                        _dailySearchQuery = '';
+                                        _selectedStatusFilter = 'Semua';
+                                        _selectedDailyClass =
+                                            kAllClassesOptionValue;
+                                      });
+                                    }
+                                  : null,
                             ),
                           ],
                         )
                       : ListView(
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
                           physics: const AlwaysScrollableScrollPhysics(),
                           padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
                           children: <Widget>[
@@ -1644,7 +1748,15 @@ class _AdminAttendanceMonitorScreenState
   // ==================== TAB 2: PANTAU EWS ====================
 
   Widget _buildEwsTab() {
-    final List<_StudentEwsRow> rows = _buildEwsRows();
+    final List<_StudentEwsRow> allRows = _buildEwsRows();
+    final String ewsQ = _ewsSearchQuery.trim().toLowerCase();
+    final List<_StudentEwsRow> rows = ewsQ.isEmpty
+        ? allRows
+        : allRows.where((r) {
+            return r.nama.toLowerCase().contains(ewsQ) ||
+                r.nisn.toLowerCase().contains(ewsQ) ||
+                r.kelas.toLowerCase().contains(ewsQ);
+          }).toList();
     int countCritical = 0;
     int countWarning = 0;
     for (final _StudentEwsRow r in rows) {
@@ -1657,7 +1769,7 @@ class _AdminAttendanceMonitorScreenState
 
     return Column(
       children: [
-        // Sticky Filter Kelas + Ringkasan EWS 1 Baris
+        // Sticky Pencarian + Filter Kelas + Ringkasan EWS
         Container(
           width: double.infinity,
           decoration: const BoxDecoration(
@@ -1673,6 +1785,71 @@ class _AdminAttendanceMonitorScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  TextField(
+                    controller: _ewsSearchController,
+                    focusNode: _ewsSearchFocusNode,
+                    textInputAction: TextInputAction.search,
+                    onChanged: (String val) =>
+                        setState(() => _ewsSearchQuery = val),
+                    onSubmitted: (_) => _ewsSearchFocusNode.unfocus(),
+                    style: AppTypography.body(
+                      fontSize: 13,
+                      color: _navyPrimary,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'Cari nama siswa, NISN, atau kelas...',
+                      hintStyle: AppTypography.supporting(
+                        fontSize: 12,
+                        color: AppTypography.inkHint,
+                      ),
+                      prefixIcon: IconButton(
+                        tooltip: 'Fokus pencarian',
+                        onPressed: () => _ewsSearchFocusNode.requestFocus(),
+                        icon: const Icon(
+                          Icons.search_rounded,
+                          size: 19,
+                          color: AppTypography.inkMuted,
+                        ),
+                      ),
+                      suffixIcon: _ewsSearchQuery.isNotEmpty
+                          ? IconButton(
+                              tooltip: 'Hapus pencarian',
+                              onPressed: () {
+                                _ewsSearchController.clear();
+                                setState(() => _ewsSearchQuery = '');
+                              },
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                size: 18,
+                                color: AppTypography.inkMuted,
+                              ),
+                            )
+                          : null,
+                      filled: true,
+                      fillColor: _bgSoft,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        vertical: 9,
+                        horizontal: 12,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(
+                          color: _accentBlue,
+                          width: 1.3,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   GroupedClassSelectorField(
                     classes: _availableClasses,
                     selectedClass: _selectedEwsClass,
@@ -1747,11 +1924,30 @@ class _AdminAttendanceMonitorScreenState
                           padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
                           children: <Widget>[
                             _buildCalmEmptyState(
-                              'Belum ada data siswa aktif pada pilihan kelas ini',
+                              (ewsQ.isNotEmpty ||
+                                      _selectedEwsClass !=
+                                          kAllClassesOptionValue)
+                                  ? 'Tidak ada siswa yang cocok dengan filter saat ini.'
+                                  : 'Belum ada data siswa aktif pada pilihan kelas ini',
+                              onReset: (ewsQ.isNotEmpty ||
+                                      _selectedEwsClass !=
+                                          kAllClassesOptionValue)
+                                  ? () {
+                                      _ewsSearchController.clear();
+                                      _ewsSearchFocusNode.unfocus();
+                                      setState(() {
+                                        _ewsSearchQuery = '';
+                                        _selectedEwsClass =
+                                            kAllClassesOptionValue;
+                                      });
+                                    }
+                                  : null,
                             ),
                           ],
                         )
                       : ListView(
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
                           physics: const AlwaysScrollableScrollPhysics(),
                           padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
                           children: <Widget>[
@@ -2217,7 +2413,7 @@ class _AdminAttendanceMonitorScreenState
     );
   }
 
-  Widget _buildCalmEmptyState(String message) {
+  Widget _buildCalmEmptyState(String message, {VoidCallback? onReset}) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
@@ -2226,15 +2422,41 @@ class _AdminAttendanceMonitorScreenState
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: _borderSoft),
       ),
-      child: Text(
-        message,
-        textAlign: TextAlign.center,
-        style: AppTypography.bodyStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w500,
-          color: AppTypography.inkMuted,
-          height: 1.4,
-        ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: AppTypography.bodyStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: AppTypography.inkMuted,
+              height: 1.4,
+            ),
+          ),
+          if (onReset != null) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _navyPrimary,
+                side: const BorderSide(color: Color(0xFFCBD5E1)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: onReset,
+              icon: const Icon(Icons.restart_alt_rounded, size: 16),
+              label: Text(
+                'Reset Filter',
+                style: AppTypography.button(
+                  fontSize: 12.5,
+                  color: _navyPrimary,
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

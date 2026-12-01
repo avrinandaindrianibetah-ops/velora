@@ -1,12 +1,13 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
+import '../../services/teacher_schedule_sync_service.dart';
 import '../master/master_schedules.dart';
 import 'class_service.dart';
 import 'subject_service.dart';
 
-/// Layanan migrasi otomatis berversi (v4) dan sinkronisasi pengampu jadwal
-/// untuk 9 Rombel Simetris (`X-A..C`, `XI-A..C`, `XII-A..C` = 165 sesi resmi Semester Ganjil 2026/2027).
+/// Layanan migrasi otomatis berversi (v4/v5) dan sinkronisasi pengampu jadwal
+/// untuk 7 Kelas Resmi (`Kelas X`, `XI-A..C`, `XII-A..C` = 131 sesi resmi Semester Ganjil 2026/2027).
 class ScheduleImportService {
   ScheduleImportService._();
 
@@ -16,27 +17,35 @@ class ScheduleImportService {
   static const String _fallbackMigrationCollection = 'settings';
   static const String _migrationDocId = 'migrations';
   static const String _migrationFlagKey = 'semester_ganjil_2026_rombel9_v4';
+  static const String _migrationV5ClassXFlagKey =
+      'semester_ganjil_2026_rombel7_kelas_x_v5';
 
   static bool _v4VerifiedThisSession = false;
+  static bool _v5VerifiedThisSession = false;
   static Future<void>? _inFlightMigration;
 
-  /// Migrasi otomatis berversi v4 (9 Rombel Simetris, idempoten 1x):
-  /// - Cek `system_metadata/migrations` (`semester_ganjil_2026_rombel9_v4 == true`); jika sudah `true`, langsung return.
-  /// - Hanya dieksekusi penuh saat role `admin`/`operator` aktif agar user non-admin tidak mengalami error Firestore Rules.
-  /// - Sinkronkan 20 mapel master, reset & tulis 9 kelas deterministik (`kelas_x_a..c`, `kelas_xi_a..c`, `kelas_xii_a..c`),
-  ///   reset & tulis 165 sesi resmi dengan Deterministic Document ID (`ganjil2627_<kelasSlug>_<hari>_<jamMulai>_<mapelSlug>`),
-  ///   simpan pengampu murni (tanpa placeholder "Guru (KODE)"), normalisasi kelas akun siswa,
-  ///   kunci flag v4, dan catat 1 log ke `audit_logs`.
+  /// Migrasi otomatis berversi (7 Kelas Resmi / 131 sesi, idempoten 1x):
+  /// - Jika database baru (`v4 == false`): sinkronkan 20 mapel master, tulis 7 kelas
+  ///   resmi (`kelas_x`, `kelas_xi_a..c`, `kelas_xii_a..c`), dan tulis 131 sesi resmi.
+  /// - Jika database lama sudah menjalankan `v4` (`v5 == false`): jalankan migrasi aman
+  ///   in-place untuk menyatukan `Kelas X-A/B/C` -> `Kelas X` (`Ruang X`, 131 sesi)
+  ///   pada `classes`, `users`, dan `schedules` tanpa kehilangan tautan guru maupun data XI/XII.
   static Future<void> runOfficialScheduleMigrationV4() {
-    if (_v4VerifiedThisSession) return Future<void>.value();
+    if (_v4VerifiedThisSession && _v5VerifiedThisSession) {
+      return Future<void>.value();
+    }
     if (_inFlightMigration != null) return _inFlightMigration!;
 
-    final Future<void> task = _executeOfficialScheduleMigrationV4();
+    final Future<void> task = _executeOfficialScheduleMigrationV4AndV5();
     _inFlightMigration = task;
     return task.whenComplete(() {
       _inFlightMigration = null;
     });
   }
+
+  /// Alias eksplisit ke migrasi terbaru (7 Kelas Resmi / 131 sesi).
+  static Future<void> runOfficialScheduleMigrationV5() =>
+      runOfficialScheduleMigrationV4();
 
   /// Alias kompatibel ke migrasi versi terbaru (`runOfficialScheduleMigrationV4`).
   static Future<void> runOfficialScheduleMigrationV3() =>
@@ -48,17 +57,20 @@ class ScheduleImportService {
   static Future<void> runOfficialScheduleMigrationV1() =>
       runOfficialScheduleMigrationV4();
 
-  static Future<void> _executeOfficialScheduleMigrationV4() async {
+  static Future<void> _executeOfficialScheduleMigrationV4AndV5() async {
     try {
       final User? currentUser = FirebaseAuth.instance.currentUser;
       if (currentUser == null) return;
 
       final FirebaseFirestore db = FirebaseFirestore.instance;
 
-      // 1. Cek apakah migrasi v4 sudah selesai
-      final bool alreadyMigrated = await _isMigrationV4Completed(db);
-      if (alreadyMigrated) {
+      // 1. Cek status migrasi v4 dan v5
+      final bool v4Done = await _isMigrationFlagCompleted(db, _migrationFlagKey);
+      final bool v5Done =
+          await _isMigrationFlagCompleted(db, _migrationV5ClassXFlagKey);
+      if (v4Done && v5Done) {
         _v4VerifiedThisSession = true;
+        _v5VerifiedThisSession = true;
         return;
       }
 
@@ -68,17 +80,55 @@ class ScheduleImportService {
         return;
       }
 
+      final String actorName = currentUser.email?.split('@').first ?? 'Admin';
+
+      // Jalur A: Database lama sudah v4 -> jalankan migrasi in-place v5 (satukan Kelas X-A/B/C -> Kelas X)
+      if (v4Done && !v5Done) {
+        _v4VerifiedThisSession = true;
+        await TeacherScheduleSyncService.consolidateLegacyClassXInFirestore(
+          firestore: db,
+          actorName: actorName,
+          recordAuditLog: true,
+        );
+        await _markMigrationFlagCompleted(db, _migrationV5ClassXFlagKey);
+        _v5VerifiedThisSession = true;
+        return;
+      }
+
+      // Jalur B: Database baru -> seed langsung 7 kelas resmi + 131 sesi resmi
       // 3. Sinkronkan 20 mata pelajaran standar di koleksi `subjects`
       await SubjectService.ensureDefaultSubjectsExist();
 
-      // 4. Reset & tulis tepat 9 kelas simetris resmi dengan Deterministic Document ID
-      await _resetToNineStandardClasses(db);
+      // 4. Reset & tulis tepat 7 kelas resmi dengan Deterministic Document ID
+      await _resetToStandardClasses(db);
 
-      // 5. Reset jadwal lama & tulis tepat 165 sesi resmi dengan Deterministic Document ID
-      //    Isolasi data master Excel: biarkan `guru_uid` dan `guru_nama` murni kosong ('')
-      //    hingga Admin secara eksplisit menautkannya ke akun guru asli.
+      // 5. Reset jadwal lama & tulis tepat 131 sesi resmi dengan Deterministic Document ID.
+      //    Setiap sesi membawa `guruNama` resmi dari `MasterSchedules` dan langsung
+      //    ditautkan ke `guru_uid` apabila akun guru yang bersangkutan sudah tersedia di `users`.
       final List<MasterOfficialScheduleSession> officialSessions =
-          MasterSchedules.buildOfficial165Sessions();
+          MasterSchedules.buildOfficial131Sessions();
+
+      final Map<String, String> existingTeacherUidByCoreName =
+          <String, String>{};
+      try {
+        final QuerySnapshot<Map<String, dynamic>> usersSnap = await db
+            .collection('users')
+            .where('role', isEqualTo: 'guru')
+            .get()
+            .timeout(const Duration(seconds: 10));
+        for (final QueryDocumentSnapshot<Map<String, dynamic>> uDoc
+            in usersSnap.docs) {
+          final Map<String, dynamic> uData = uDoc.data();
+          final String rawName =
+              (uData['nama_lengkap'] ?? uData['nama'] ?? uData['name'] ?? '')
+                  .toString()
+                  .trim();
+          final String core = normalizePersonCoreName(rawName);
+          if (core.isNotEmpty) {
+            existingTeacherUidByCoreName.putIfAbsent(core, () => uDoc.id);
+          }
+        }
+      } catch (_) {}
 
       final QuerySnapshot<Map<String, dynamic>> oldSchedulesSnap = await db
           .collection('schedules')
@@ -111,9 +161,15 @@ class ScheduleImportService {
       }
       await flushBatch();
 
-      // Tulis 165 sesi resmi via batch.set (pengampu murni tanpa auto-match akun lama)
+      // Tulis 165 sesi resmi via batch.set dengan `guruNama` resmi (& `guru_uid` jika tersedia)
       for (final MasterOfficialScheduleSession s in officialSessions) {
         final String docId = _buildDeterministicDocId(s);
+        final String officialGuruNama = s.guruNama.trim();
+        final String matchedGuruUid = officialGuruNama.isNotEmpty
+            ? (existingTeacherUidByCoreName[
+                    normalizePersonCoreName(officialGuruNama)] ??
+                '')
+            : '';
 
         batch.set(
           db.collection('schedules').doc(docId),
@@ -124,13 +180,13 @@ class ScheduleImportService {
             'mataPelajaran': s.mapel,
             'mapel': s.mapel,
             'mata_pelajaran': s.mapel,
-            'guruId': '',
-            'guru_id': '',
-            'guru_uid': '',
-            'guruName': '',
-            'nama_guru': '',
-            'guru': '',
-            'guru_nama': '',
+            'guruId': matchedGuruUid,
+            'guru_id': matchedGuruUid,
+            'guru_uid': matchedGuruUid,
+            'guruName': officialGuruNama,
+            'nama_guru': officialGuruNama,
+            'guru': officialGuruNama,
+            'guru_nama': officialGuruNama,
             'jamMulai': s.jamMulai,
             'jamSelesai': s.jamSelesai,
             'jam_mulai': s.jamMulai,
@@ -153,19 +209,20 @@ class ScheduleImportService {
       }
       await flushBatch();
 
-      // 6. Normalisasi integritas field `kelas` akun siswa lama ke 9 rombel simetris resmi
+      // 6. Normalisasi integritas field `kelas` akun siswa & wali kelas ke 7 kelas resmi
       await _normalizeStudentClasses(db);
 
-      // 8. Kunci flag migrasi v4 di Firestore
-      await _markMigrationV4Completed(db);
+      // 7. Kunci flag migrasi v4 & v5 di Firestore
+      await _markMigrationFlagCompleted(db, _migrationFlagKey);
+      await _markMigrationFlagCompleted(db, _migrationV5ClassXFlagKey);
       _v4VerifiedThisSession = true;
+      _v5VerifiedThisSession = true;
 
-      // 9. Catat 1 log audit saat migrasi resmi v4 selesai
-      final String actorName = currentUser.email?.split('@').first ?? 'Admin';
+      // 8. Catat 1 log audit saat migrasi resmi selesai
       try {
         await db.collection('audit_logs').add(<String, dynamic>{
           'action':
-              'Migrasi otomatis v4 (9 Rombel Simetris) selesai: 9 kelas resmi, 20 mapel, dan ${officialSessions.length} jadwal Semester $semesterLabel',
+              'Migrasi otomatis (7 Kelas Resmi) selesai: 7 kelas resmi, 20 mapel, dan ${officialSessions.length} jadwal Semester $semesterLabel',
           'actor_name': actorName,
           'actor_role': 'Administrator',
           'category': 'Migrasi Sistem',
@@ -173,10 +230,10 @@ class ScheduleImportService {
           'timestamp': FieldValue.serverTimestamp(),
         });
       } catch (e, st) {
-        debugPrint('MIGRATION V4 AUDIT LOG WARNING: $e\n$st');
+        debugPrint('MIGRATION AUDIT LOG WARNING: $e\n$st');
       }
     } catch (e, st) {
-      debugPrint('MIGRATION V4 ERROR: $e\n$st');
+      debugPrint('MIGRATION ERROR: $e\n$st');
     }
   }
 
@@ -324,18 +381,21 @@ class ScheduleImportService {
         .replaceAll(RegExp(r'^_+|_+$'), '');
   }
 
-  static Future<bool> _isMigrationV4Completed(FirebaseFirestore db) async {
+  static Future<bool> _isMigrationFlagCompleted(
+    FirebaseFirestore db,
+    String flagKey,
+  ) async {
     try {
       final DocumentSnapshot<Map<String, dynamic>> primaryDoc = await db
           .collection(_migrationCollection)
           .doc(_migrationDocId)
           .get()
           .timeout(const Duration(seconds: 5));
-      if (primaryDoc.data()?[_migrationFlagKey] == true) {
+      if (primaryDoc.data()?[flagKey] == true) {
         return true;
       }
     } catch (e) {
-      debugPrint('MIGRATION V4 READ PRIMARY WARNING: $e');
+      debugPrint('MIGRATION READ PRIMARY WARNING ($flagKey): $e');
     }
 
     try {
@@ -344,7 +404,7 @@ class ScheduleImportService {
           .doc(_migrationDocId)
           .get()
           .timeout(const Duration(seconds: 5));
-      if (fallbackDoc.data()?[_migrationFlagKey] == true) {
+      if (fallbackDoc.data()?[flagKey] == true) {
         return true;
       }
     } catch (_) {}
@@ -352,9 +412,12 @@ class ScheduleImportService {
     return false;
   }
 
-  static Future<void> _markMigrationV4Completed(FirebaseFirestore db) async {
+  static Future<void> _markMigrationFlagCompleted(
+    FirebaseFirestore db,
+    String flagKey,
+  ) async {
     final Map<String, dynamic> payload = <String, dynamic>{
-      _migrationFlagKey: true,
+      flagKey: true,
       'updated_at': FieldValue.serverTimestamp(),
     };
     try {
@@ -365,7 +428,7 @@ class ScheduleImportService {
           .timeout(const Duration(seconds: 5));
       return;
     } catch (e) {
-      debugPrint('MIGRATION V4 WRITE PRIMARY WARNING: $e');
+      debugPrint('MIGRATION WRITE PRIMARY WARNING ($flagKey): $e');
     }
 
     // Fallback aman jika Firestore Rules hanya mengizinkan koleksi `settings`
@@ -402,7 +465,7 @@ class ScheduleImportService {
     return emailLower.contains('admin') || emailLower.contains('operator');
   }
 
-  static Future<void> _resetToNineStandardClasses(FirebaseFirestore db) async {
+  static Future<void> _resetToStandardClasses(FirebaseFirestore db) async {
     final QuerySnapshot<Map<String, dynamic>> snap = await db
         .collection('classes')
         .get()
@@ -430,7 +493,9 @@ class ScheduleImportService {
     for (final doc in snap.docs) {
       final Map<String, dynamic> data = doc.data();
       final String nama = (data['nama'] ?? '').toString().trim();
-      final String norm = ClassService.normalizeClassName(nama);
+      final String normalizedNama =
+          ClassService.normalizeToStandardClassName(nama) ?? nama;
+      final String norm = ClassService.normalizeClassName(normalizedNama);
       final String? matchedId = idByNormName[norm];
       if (matchedId != null) {
         final String wId = (data['waliKelasId'] ?? '').toString().trim();
