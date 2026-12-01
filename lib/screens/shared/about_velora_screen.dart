@@ -98,11 +98,11 @@ class AboutVeloraScreen extends StatelessWidget {
               padding: const EdgeInsets.only(top: 3),
               child: Text(
                 text,
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  color: Color(0xFF334155),
+                style: AppTypography.body(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w400,
+                  color: AppTypography.inkSecondary,
                   height: 1.4,
-                  fontWeight: FontWeight.w500,
                 ),
               ),
             ),
@@ -125,10 +125,10 @@ class AboutVeloraScreen extends StatelessWidget {
             label,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 12.5,
-              color: Color(0xFF64748B),
-              fontWeight: FontWeight.w500,
+            style: AppTypography.supporting(
+              fontSize: 13,
+              fontWeight: FontWeight.w400,
+              color: AppTypography.inkMuted,
             ),
           ),
         ),
@@ -140,10 +140,10 @@ class AboutVeloraScreen extends StatelessWidget {
             textAlign: TextAlign.end,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.bold,
-              color: _navyDark,
+            style: AppTypography.dataValue(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: AppTypography.inkHeading,
             ),
           ),
         ),

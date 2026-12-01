@@ -225,8 +225,8 @@ class _GroupedClassPickerSheet extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.sectionTitle(
                             fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: _navyPrimary,
+                            fontWeight: FontWeight.w700,
+                            color: AppTypography.inkHeading,
                           ),
                         ),
                         const SizedBox(height: 2),
@@ -371,10 +371,10 @@ class _GroupedClassPickerSheet extends StatelessWidget {
                 section.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppTypography.primaryInfo(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w600,
-                  color: _navyPrimary,
+                style: AppTypography.cardTitle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppTypography.inkHeading,
                 ),
               ),
             ),
@@ -387,9 +387,9 @@ class _GroupedClassPickerSheet extends StatelessWidget {
               ),
               child: Text(
                 '${section.classes.length} Rombel',
-                style: AppTypography.clockStatus(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
+                style: AppTypography.subtitle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
                   color: _accentBlue,
                 ),
               ),
@@ -451,11 +451,9 @@ class _GroupedClassPickerSheet extends StatelessWidget {
                                 Text(
                                   className,
                                   maxLines: 1,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: isSelected
-                                        ? FontWeight.bold
-                                        : FontWeight.w600,
+                                  style: AppTypography.subtitle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
                                     color: isSelected
                                         ? Colors.white
                                         : _navyPrimary,
@@ -1153,10 +1151,10 @@ class _MultiGroupedClassPickerSheetState
                   section.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTypography.primaryInfo(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: _navyPrimary,
+                  style: AppTypography.cardTitle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppTypography.inkHeading,
                   ),
                 ),
               ),

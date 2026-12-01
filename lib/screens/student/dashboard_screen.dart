@@ -2654,8 +2654,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               child: Text(
                                 'Sesi Presensi Aktif',
                                 style: AppTypography.sectionTitle(
-                                  fontSize: 15,
-                                  color: navyDark,
+                                  fontSize: 16,
+                                  color: AppTypography.inkHeading,
                                 ),
                               ),
                             ),
@@ -2698,8 +2698,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           Text(
                             preview.title,
                             style: AppTypography.sectionTitle(
-                              fontSize: 15,
-                              color: navyDark,
+                              fontSize: 16,
+                              color: AppTypography.inkHeading,
                             ),
                           ),
                           Material(
@@ -2890,8 +2890,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       Text(
                         'Akses Cepat',
                         style: AppTypography.sectionTitle(
-                          fontSize: 15,
-                          color: navyDark,
+                          fontSize: 16,
+                          color: AppTypography.inkHeading,
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -3854,11 +3854,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               child: Text(
                                 hari,
                                 maxLines: 1,
-                                style: AppTypography.primaryInfo(
+                                style: AppTypography.subtitle(
                                   color: isSelected ? Colors.white : navyDark,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                  letterSpacing: 0.0,
                                 ),
                               ),
                             ),
@@ -3897,8 +3897,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTypography.sectionTitle(
-                    fontSize: 14.5,
-                    color: navyDark,
+                    fontSize: 16,
+                    color: AppTypography.inkHeading,
                   ),
                 ),
               ),

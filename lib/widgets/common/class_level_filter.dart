@@ -400,27 +400,25 @@ class ClassLevelSegmentedFilter extends StatelessWidget {
                         children: <InlineSpan>[
                           TextSpan(
                             text: shortLabel,
-                            style: AppTypography.clockStatus(
-                              fontSize: 12,
-                              fontWeight: isSelected
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
+                            style: AppTypography.subtitle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
                               color: isSelected ? _navyPrimary : _inactiveText,
-                              letterSpacing: -0.15,
-                              height: 1.1,
+                              letterSpacing: 0.0,
+                              height: 1.15,
                             ),
                           ),
                           if (showLevelCount)
                             TextSpan(
                               text: ' ($count)',
-                              style: AppTypography.clockStatus(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
+                              style: AppTypography.supporting(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w400,
                                 color: isSelected
                                     ? _mutedCountActive
                                     : _mutedCountInactive,
-                                letterSpacing: -0.15,
-                                height: 1.1,
+                                letterSpacing: 0.0,
+                                height: 1.15,
                               ),
                             ),
                         ],

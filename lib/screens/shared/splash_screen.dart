@@ -196,9 +196,9 @@ class _VeloraSplashScreenState extends State<VeloraSplashScreen>
                                       maxLines: 1,
                                       style: AppTypography.pageTitle(
                                         fontSize: 25,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                         color: _navyWordmark,
-                                        letterSpacing: -0.6,
+                                        letterSpacing: 0.0,
                                         height: 1.05,
                                       ),
                                     ),
@@ -210,7 +210,7 @@ class _VeloraSplashScreenState extends State<VeloraSplashScreen>
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w500,
                                         color: _slateMuted,
-                                        letterSpacing: 0.1,
+                                        letterSpacing: 0.05,
                                         height: 1.2,
                                       ),
                                     ),
@@ -272,11 +272,11 @@ class _VeloraSplashScreenState extends State<VeloraSplashScreen>
                             Text(
                               '2026/2027',
                               maxLines: 1,
-                              style: AppTypography.clockStatus(
+                              style: AppTypography.supporting(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w400,
                                 color: _slateSubtle,
-                                letterSpacing: 0,
+                                letterSpacing: 0.0,
                                 height: 1.2,
                               ),
                             ),

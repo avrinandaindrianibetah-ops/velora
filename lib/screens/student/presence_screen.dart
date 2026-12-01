@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:camera/camera.dart';
@@ -51,7 +50,6 @@ class _PresenceScreenState extends State<PresenceScreen>
   static const Color _accentBlue = Color(0xFF1E5AA8);
   static const Color _tealValid = Color(0xFF14B8A6);
   static const Color _tealDark = Color(0xFF0F766E);
-  static const Color _softRed = Color(0xFFF87171);
   static const Color _dangerRed = Color(0xFFDC2626);
   static const Color _amberWarn = Color(0xFFD97706);
 
@@ -1300,13 +1298,7 @@ class _PresenceScreenState extends State<PresenceScreen>
     );
   }
 
-  // ==================== ZONA ATAS: IMMERSIVE VIEWFINDER ====================
-
-  Color _resolveOvalStrokeColor() {
-    if (_isAllRequirementsMet) return _tealValid;
-    if (_isHardLocationError) return _softRed;
-    return Colors.white70;
-  }
+  // ==================== ZONA ATAS: FULL-BLEED CAMERA VIEWFINDER ====================
 
   Widget _buildBackgroundMediaLayer() {
     if (_capturedPhotoBytes != null) {
@@ -1320,7 +1312,7 @@ class _PresenceScreenState extends State<PresenceScreen>
 
   Widget _buildImmersiveViewfinderOverlay() {
     final bool isPreviewMode = _capturedPhotoBytes != null;
-    final Color ovalColor = _resolveOvalStrokeColor();
+    final double topSafeInset = MediaQuery.paddingOf(context).top;
 
     return SizedBox(
       width: double.infinity,
@@ -1331,81 +1323,7 @@ class _PresenceScreenState extends State<PresenceScreen>
           // 1. Placeholder loading / izin kamera ditolak (hanya bila kamera belum siap & belum ada foto)
           if (!isPreviewMode && !_isCameraReady) _buildCameraStatePlaceholder(),
 
-          // 2. Face Guide Oval dengan Scrim CustomPainter (hanya pada mode live)
-          if (!isPreviewMode && _isCameraReady)
-            IgnorePointer(
-              child: LayoutBuilder(
-                builder: (BuildContext context, BoxConstraints constraints) {
-                  final double topSafe = MediaQuery.paddingOf(context).top;
-                  final double hudReserve = topSafe + 64;
-                  final double availableHeight =
-                      math.max(160, constraints.maxHeight - hudReserve - 44);
-                  final double ovalWidth = math.min(
-                    constraints.maxWidth * 0.6,
-                    math.min(232, availableHeight * 0.72),
-                  );
-                  final double ovalHeight = ovalWidth * 1.28;
-                  final Offset ovalCenter = Offset(
-                    constraints.maxWidth / 2,
-                    hudReserve + (availableHeight / 2) - 4,
-                  );
-                  final Rect ovalRect = Rect.fromCenter(
-                    center: ovalCenter,
-                    width: ovalWidth,
-                    height: ovalHeight,
-                  );
-                  final double guideTextTop = math.min(
-                    ovalRect.bottom + 14,
-                    constraints.maxHeight - 30,
-                  );
-
-                  return Stack(
-                    fit: StackFit.expand,
-                    clipBehavior: Clip.none,
-                    children: [
-                      CustomPaint(
-                        painter: _FaceOvalScrimPainter(
-                          ovalRect: ovalRect,
-                          borderColor: ovalColor,
-                          isReady: _isAllRequirementsMet,
-                        ),
-                      ),
-                      Positioned(
-                        top: guideTextTop,
-                        left: 24,
-                        right: 24,
-                        child: Text(
-                          widget.isTeacher &&
-                                  _selectedLensDirection ==
-                                      CameraLensDirection.back
-                              ? 'Arahkan kamera ke area ruang kelas'
-                              : 'Arahkan wajah ke dalam bingkai',
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.bodyStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
-                            color: Colors.white.withValues(alpha: 0.92),
-                            height: 1.3,
-                          ).copyWith(
-                            shadows: const <Shadow>[
-                              Shadow(
-                                color: Color(0x99000000),
-                                blurRadius: 8,
-                                offset: Offset(0, 1),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-
-          // 3. Watermark Strip Transparan saat Mode Pratinjau Hasil Foto
+          // 2. Watermark Strip Transparan saat Mode Pratinjau Hasil Foto
           if (isPreviewMode)
             Positioned(
               left: 0,
@@ -1457,8 +1375,8 @@ class _PresenceScreenState extends State<PresenceScreen>
                       '$_displayClass • $_capturedTimeWita • ${_formatDistance(_capturedDistanceMeters)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTypography.tabularNumStyle(
-                        fontSize: 11.5,
+                      style: AppTypography.subtitle(
+                        fontSize: 12,
                         fontWeight: FontWeight.w500,
                         color: Colors.white.withValues(alpha: 0.86),
                       ),
@@ -1468,143 +1386,152 @@ class _PresenceScreenState extends State<PresenceScreen>
               ),
             ),
 
-          // 4. Top Floating HUD (Transparan di atas gradien tipis, dalam SafeArea)
+          // 3. Top Gradient Scrim Halus (khusus keterbacaan header di atas kamera penuh)
           Positioned(
             top: 0,
             left: 0,
             right: 0,
-            child: Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: <Color>[
-                    Color(0xC2090E1A),
-                    Color(0x55090E1A),
-                    Colors.transparent,
-                  ],
+            child: IgnorePointer(
+              child: Container(
+                height: topSafeInset + 120,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: <Color>[
+                      Colors.black.withValues(alpha: 0.50),
+                      Colors.transparent,
+                    ],
+                  ),
                 ),
               ),
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
+            ),
+          ),
+
+          // 4. Top Floating HUD (tombol kembali, judul, kelas, dan kapsul jam WITA)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Material(
+                      color: Colors.black.withValues(alpha: 0.28),
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: _isSubmitting
+                            ? null
+                            : () => Navigator.maybePop(context),
+                        child: const SizedBox(
+                          width: 38,
+                          height: 38,
+                          child: Icon(
+                            Icons.arrow_back_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            widget.isTeacher
+                                ? 'Verifikasi Mengajar'
+                                : 'Verifikasi Kehadiran',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.headingStyle(
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                          Text(
+                            _displayClass,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.subtitle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.white.withValues(alpha: 0.85),
+                              height: 1.25,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (widget.isTeacher &&
+                        !isPreviewMode &&
+                        _isCameraReady &&
+                        _cameras.length > 1) ...[
                       Material(
-                        color: Colors.white.withValues(alpha: 0.14),
+                        color: Colors.black.withValues(alpha: 0.28),
                         shape: const CircleBorder(),
                         child: InkWell(
                           customBorder: const CircleBorder(),
-                          onTap: _isSubmitting
-                              ? null
-                              : () => Navigator.maybePop(context),
+                          onTap: _switchTeacherCamera,
                           child: const SizedBox(
-                            width: 38,
-                            height: 38,
+                            width: 36,
+                            height: 36,
                             child: Icon(
-                              Icons.arrow_back_rounded,
+                              Icons.cameraswitch_outlined,
                               color: Colors.white,
-                              size: 20,
+                              size: 18,
                             ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              widget.isTeacher
-                                  ? 'Verifikasi Mengajar'
-                                  : 'Verifikasi Kehadiran',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.headingStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                              ),
-                            ),
-                            Text(
-                              _displayClass,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.bodyStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white.withValues(alpha: 0.78),
-                                height: 1.25,
-                              ),
-                            ),
-                          ],
                         ),
                       ),
                       const SizedBox(width: 8),
-                      if (widget.isTeacher &&
-                          !isPreviewMode &&
-                          _isCameraReady &&
-                          _cameras.length > 1) ...[
-                        Material(
-                          color: Colors.white.withValues(alpha: 0.14),
-                          shape: const CircleBorder(),
-                          child: InkWell(
-                            customBorder: const CircleBorder(),
-                            onTap: _switchTeacherCamera,
-                            child: const SizedBox(
-                              width: 36,
-                              height: 36,
-                              child: Icon(
-                                Icons.cameraswitch_outlined,
-                                color: Colors.white,
-                                size: 18,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                      // Pil Jam Live WITA (tabular figures, 1 detik interval)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.36),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.18),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 6,
-                              height: 6,
-                              decoration: const BoxDecoration(
-                                color: _tealValid,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              _formatWitaClock(_nowWita),
-                              style: AppTypography.clockStatus(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ],
+                    ],
+                    // Pil Jam Live WITA
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.36),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.18),
                         ),
                       ),
-                    ],
-                  ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: const BoxDecoration(
+                              color: _tealValid,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            _formatWitaClock(_nowWita),
+                            style: AppTypography.clockStatus(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -2396,54 +2323,5 @@ class _PresenceScreenState extends State<PresenceScreen>
         ),
       ),
     );
-  }
-}
-
-/// CustomPainter profesional bergaya e-KYC yang menggelapkan area di luar oval
-/// dengan scrim transparan dan memotong bersih bingkai oval wajah.
-class _FaceOvalScrimPainter extends CustomPainter {
-  final Rect ovalRect;
-  final Color borderColor;
-  final bool isReady;
-
-  const _FaceOvalScrimPainter({
-    required this.ovalRect,
-    required this.borderColor,
-    required this.isReady,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    // Perluas 32px ke bawah agar sudut lengkung dock bawah tetap menyatu dengan scrim
-    final Path scrimPath = Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect(Rect.fromLTWH(0, 0, size.width, size.height + 32))
-      ..addOval(ovalRect);
-
-    final Paint scrimPaint = Paint()
-      ..color = Colors.black.withValues(alpha: 0.52)
-      ..style = PaintingStyle.fill;
-    canvas.drawPath(scrimPath, scrimPaint);
-
-    if (isReady) {
-      final Paint glowPaint = Paint()
-        ..color = borderColor.withValues(alpha: 0.28)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 7;
-      canvas.drawOval(ovalRect, glowPaint);
-    }
-
-    final Paint borderPaint = Paint()
-      ..color = borderColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = isReady ? 2.8 : 2.2;
-    canvas.drawOval(ovalRect, borderPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _FaceOvalScrimPainter oldDelegate) {
-    return oldDelegate.ovalRect != ovalRect ||
-        oldDelegate.borderColor != borderColor ||
-        oldDelegate.isReady != isReady;
   }
 }

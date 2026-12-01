@@ -223,20 +223,21 @@ class HelpGuideScreen extends StatelessWidget {
                               _roleBadgeLabel,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                                color: _navyDark,
+                              style: AppTypography.cardTitle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppTypography.inkHeading,
                               ),
                             ),
                             const SizedBox(height: 2),
-                            const Text(
+                            Text(
                               'VELORA • SMA Negeri 2 Tondano',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: Color(0xFF64748B),
+                              style: AppTypography.subtitle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                color: AppTypography.inkSecondary,
                               ),
                             ),
                           ],

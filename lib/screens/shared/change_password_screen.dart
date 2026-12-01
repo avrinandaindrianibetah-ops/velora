@@ -49,16 +49,19 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     return InputDecoration(
       labelText: label,
       hintText: hint,
-      hintStyle: const TextStyle(fontSize: 14, color: Color(0xFF94A3B8)),
-      labelStyle: const TextStyle(
+      hintStyle: AppTypography.supporting(
         fontSize: 13.5,
-        color: Color(0xFF475569),
-        fontWeight: FontWeight.w600,
+        color: AppTypography.inkHint,
       ),
-      floatingLabelStyle: const TextStyle(
+      labelStyle: AppTypography.supporting(
         fontSize: 13.5,
+        color: AppTypography.inkMuted,
+        fontWeight: FontWeight.w400,
+      ),
+      floatingLabelStyle: AppTypography.subtitle(
+        fontSize: 13,
         color: _navyDark,
-        fontWeight: FontWeight.bold,
+        fontWeight: FontWeight.w500,
       ),
       prefixIcon: const Icon(
         Icons.lock_outline_rounded,

@@ -1087,13 +1087,10 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
                                   child: Text(
                                     group.headerLabel,
                                     style: AppTypography.groupLabel(
-                                      fontSize: 11.5,
+                                      fontSize: 12,
                                       fontWeight: FontWeight.w500,
                                       color: AppTypography.inkMuted,
-                                      letterSpacing: 0.5,
-                                    ).copyWith(
-                                      fontFeatures:
-                                          AppTypography.tabularFeatures,
+                                      letterSpacing: 0.15,
                                     ),
                                   ),
                                 ),
@@ -1175,11 +1172,11 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
                       item.action,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTypography.primaryInfo(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: _navyPrimary,
-                        height: 1.32,
+                      style: AppTypography.cardTitle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTypography.inkHeading,
+                        height: 1.3,
                       ),
                     ),
                     const SizedBox(height: 4),

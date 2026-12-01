@@ -73,10 +73,10 @@ class ProfileSharedWidgets {
                   ? Text(
                       initials,
                       style: AppTypography.primaryInfo(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
                         color: Colors.white,
-                        letterSpacing: 0.4,
+                        letterSpacing: 0.0,
                       ),
                     )
                   : Icon(roleIcon, size: 30, color: Colors.white),
@@ -91,10 +91,10 @@ class ProfileSharedWidgets {
                   namaLengkap,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTypography.primaryInfo(
+                  style: AppTypography.cardTitle(
                     fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: navyDark,
+                    fontWeight: FontWeight.w700,
+                    color: AppTypography.inkHeading,
                     height: 1.25,
                   ),
                 ),
@@ -158,8 +158,8 @@ class ProfileSharedWidgets {
                             Text(
                               secondaryBadgeLabel.trim(),
                               style: AppTypography.subtitle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
                                 color: secondaryBadgeTextColor,
                                 height: 1.2,
                               ),
@@ -237,9 +237,9 @@ class ProfileSharedWidgets {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTypography.sectionTitle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w600,
-                    color: navyDark,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppTypography.inkHeading,
                   ),
                 ),
               ),
@@ -260,19 +260,12 @@ class ProfileSharedWidgets {
     bool isNumericOrCode = false,
     Widget? trailingWidget,
   }) {
-    final TextStyle valueStyle = isNumericOrCode
-        ? AppTypography.clockStatus(
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-            color: isMutedValue ? AppTypography.inkHint : navyDark,
-            letterSpacing: 0.25,
-          )
-        : AppTypography.subtitle(
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-            color: isMutedValue ? AppTypography.inkHint : AppTypography.inkBody,
-            height: 1.35,
-          );
+    final TextStyle valueStyle = AppTypography.dataValue(
+      fontSize: 13.5,
+      fontWeight: isMutedValue ? FontWeight.w400 : FontWeight.w600,
+      color: isMutedValue ? AppTypography.inkHint : AppTypography.inkHeading,
+      height: 1.35,
+    );
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -290,7 +283,7 @@ class ProfileSharedWidgets {
         Text(
           label,
           style: AppTypography.supporting(
-            fontSize: 12.5,
+            fontSize: 13.5,
             fontWeight: FontWeight.w400,
             color: AppTypography.inkMuted,
           ),
@@ -441,9 +434,9 @@ class ProfileSharedWidgets {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.sectionTitle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: navyDark,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppTypography.inkHeading,
                     ),
                   ),
                 ),
@@ -485,10 +478,10 @@ class ProfileSharedWidgets {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTypography.primaryInfo(
-                    fontSize: 14.5,
+                  style: AppTypography.dataValue(
+                    fontSize: 14,
                     fontWeight: FontWeight.w600,
-                    color: navyDark,
+                    color: AppTypography.inkHeading,
                   ),
                 ),
               ),

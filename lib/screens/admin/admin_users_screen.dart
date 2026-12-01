@@ -835,9 +835,10 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                                       ? 'Tidak ada pengguna yang cocok dengan filter saat ini'
                                       : 'Belum ada pengguna terdaftar',
                                   textAlign: TextAlign.center,
-                                  style: AppTypography.primaryInfo(
-                                    fontSize: 14,
-                                    color: _navyPrimary,
+                                  style: AppTypography.subtitle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppTypography.inkSecondary,
                                   ),
                                 ),
                                 if (_hasActiveFilters) ...[
@@ -1088,9 +1089,10 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                     children: [
                       Text(
                         nama.isNotEmpty ? nama : 'Tanpa Nama',
-                        style: AppTypography.primaryInfo(
-                          fontSize: 14,
-                          color: _navyPrimary,
+                        style: AppTypography.cardTitle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppTypography.inkHeading,
                           height: 1.25,
                         ),
                         maxLines: 1,
@@ -1100,8 +1102,8 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                       if (showIdLine)
                         Text(
                           '$idPrefix${hasValidId ? idNumber : '-'}',
-                          style: AppTypography.clockStatus(
-                            fontSize: 11.5,
+                          style: AppTypography.supporting(
+                            fontSize: 12,
                             fontWeight: FontWeight.w400,
                             color: AppTypography.inkMuted,
                           ),
@@ -1110,10 +1112,10 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                         ),
                       Text(
                         subInfo,
-                        style: AppTypography.supporting(
-                          fontSize: 11.5,
+                        style: AppTypography.subtitle(
+                          fontSize: 12.5,
                           fontWeight: FontWeight.w500,
-                          color: AppTypography.inkMuted,
+                          color: AppTypography.inkSecondary,
                           height: 1.3,
                         ),
                         maxLines: 1,

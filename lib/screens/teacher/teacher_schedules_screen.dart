@@ -369,9 +369,9 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                                     setState(() => _selectedDay = day),
                                 selectedColor: _navyDark,
                                 backgroundColor: _bgSoft,
-                                labelStyle: AppTypography.clockStatus(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
+                                labelStyle: AppTypography.subtitle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
                                   color: isSelected ? Colors.white : _navyDark,
                                 ),
                                 shape: RoundedRectangleBorder(

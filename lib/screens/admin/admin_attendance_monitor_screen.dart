@@ -823,14 +823,14 @@ class _AdminAttendanceMonitorScreenState
                 indicatorColor: _navyPrimary,
                 indicatorWeight: 2.5,
                 dividerColor: _dividerColor,
-                labelStyle: AppTypography.headingStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
+                labelStyle: AppTypography.subtitle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
                   color: _navyPrimary,
                 ),
-                unselectedLabelStyle: AppTypography.headingStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w500,
+                unselectedLabelStyle: AppTypography.supporting(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w400,
                   color: AppTypography.inkMuted,
                 ),
                 tabs: const <Tab>[

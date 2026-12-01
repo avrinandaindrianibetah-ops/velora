@@ -415,9 +415,9 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
                                           ? 'Tidak ada perangkat yang cocok dengan filter saat ini'
                                           : 'Belum ada data perangkat siswa',
                                       textAlign: TextAlign.center,
-                                      style: AppTypography.primaryInfo(
-                                        fontSize: 14,
-                                        color: const Color(0xFF0B1F4B),
+                                      style: AppTypography.supporting(
+                                        fontSize: 13.5,
+                                        color: AppTypography.inkMuted,
                                       ),
                                     ),
                                     if (_hasActiveFilters) ...[

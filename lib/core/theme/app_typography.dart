@@ -1,33 +1,39 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
 
-/// Sistem tipografi institusional global VELORA (SMA Negeri 2 Tondano).
+/// Ekstensi kompatibel agar pemanggilan `.tabularFigures()` yang tersisa
+/// tetap mengembalikan [TextStyle] normal tanpa `fontFeatures`.
+extension VeloraTypographyCompatExtension on TextStyle {
+  TextStyle tabularFigures() => this;
+}
+
+/// Sistem tipografi institusional global VELORA (`SMA Negeri 2 Tondano`)
+/// berbasis **Roboto native standar Android (Material 3)** — 100% offline,
+/// tanpa `GoogleFonts` maupun `FontFeature.tabularFigures()`.
 ///
-/// Kombinasi **Plus Jakarta Sans + Inter (bergaya SF Pro)** lintas seluruh layar
-/// (Auth, Admin, Guru, Siswa, Shared, dan Widgets) pada Android & Web:
-///
-/// 1. **Plus Jakarta Sans (Judul & Informasi Utama — Menonjol):**
-///    - [pageTitle], [heroMetric], [sectionTitle], [primaryInfo], [button].
-/// 2. **Inter (Subjudul, Deskripsi, & Jam/Status Bergaya SF Pro):**
-///    - [subtitle], [groupLabel], [body], [supporting], [clockStatus].
-/// 3. **Angka & Jam Presisi (`tabular-nums`):**
-///    - [clockStatus], [heroMetric], dan [tabularNumStyle] wajib menyertakan
-///      `FontFeature.tabularFigures()` agar jam live WITA, persentase EWS,
-///      jarak GPS (`m`/`km`), NIP/NISN, dan hitungan sesi stabil tidak bergetar.
+/// Hierarki bobot 4 lapis profesional di seluruh role (`Admin`, `Guru`, `Siswa`,
+/// `Auth`, `Splash`, `Dialog`, `BottomSheet`, dan `Widgets`):
+/// 1. **Judul (`FontWeight.w700` Bold):** [pageTitle], [appBarTitle], [sectionTitle],
+///    [cardTitle], [headingStyle], [primaryInfo], [heroMetric].
+/// 2. **Subjudul & Kontrol UI (`FontWeight.w500` Medium):** [subtitle], [groupLabel],
+///    subjudul AppBar, chip filter, tab aktif, badge status, tombol sekunder.
+/// 3. **Nilai Data Kunci & Tombol Utama (`FontWeight.w600` SemiBold):**
+///    [dataValue], [button], [clockStatus], [tabularNumStyle].
+/// 4. **Label Field, Paragraf & Metadata Ringan (`FontWeight.w400` Regular):**
+///    [body], [bodyStyle], [supporting].
 class AppTypography {
   AppTypography._();
 
   static const Color inkPrimary = Color(0xFF0B1F4B);
-  static const Color inkBody = Color(0xFF0F172A);
+  static const Color inkHeading = Color(0xFF111827);
+  static const Color inkBody = Color(0xFF111827);
   static const Color inkSecondary = Color(0xFF475569);
   static const Color inkMuted = Color(0xFF64748B);
   static const Color inkHint = Color(0xFF94A3B8);
 
-  static const List<FontFeature> tabularFeatures = <FontFeature>[
-    FontFeature.tabularFigures(),
-  ];
+  /// Dipertahankan kosong demi kompatibilitas mundur tanpa `FontFeature.tabularFigures()`.
+  static const List<FontFeature> tabularFeatures = <FontFeature>[];
 
   static const SystemUiOverlayStyle navyStatusBarOverlay = SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
@@ -35,17 +41,17 @@ class AppTypography {
     statusBarBrightness: Brightness.dark,
   );
 
-  // ==================== KELOMPOK PLUS JAKARTA SANS ====================
+  // ==================== LAPIS 1: JUDUL (BOLD w700) ====================
 
-  /// Judul AppBar / Layar (`Plus Jakarta Sans`, Bold `w700`, `20–22 sp`, `letterSpacing: -0.4`).
+  /// Judul AppBar / Layar (`Roboto`, Bold `w700`, `19.5 sp`, `height: 1.2`).
   static TextStyle pageTitle({
-    double fontSize = 20,
+    double fontSize = 19.5,
     FontWeight fontWeight = FontWeight.w700,
     Color color = Colors.white,
-    double letterSpacing = -0.4,
+    double letterSpacing = 0.0,
     double height = 1.2,
   }) {
-    return GoogleFonts.plusJakartaSans(
+    return TextStyle(
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -54,68 +60,51 @@ class AppTypography {
     );
   }
 
-  /// Angka Utama / Persentase EWS & Hero Beranda
-  /// (`Plus Jakarta Sans`, Bold `w700`, `24–32 sp`, `letterSpacing: -0.5`, `tabularFigures`).
+  /// Alias eksplisit judul AppBar (`19.5 sp`, Bold `w700`, `height: 1.2`).
+  static TextStyle appBarTitle({
+    double fontSize = 19.5,
+    FontWeight fontWeight = FontWeight.w700,
+    Color color = Colors.white,
+    double letterSpacing = 0.0,
+    double height = 1.2,
+  }) {
+    return pageTitle(
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      color: color,
+      letterSpacing: letterSpacing,
+      height: height,
+    );
+  }
+
+  /// Angka KPI / Statistik Besar (kartu ringkasan Admin, persentase kehadiran)
+  /// (`Roboto`, Bold `w700`, `20–24 sp`, natural spacing tanpa `tabularFigures`).
   static TextStyle heroMetric({
-    double fontSize = 28,
+    double fontSize = 24,
     FontWeight fontWeight = FontWeight.w700,
     Color color = inkPrimary,
-    double letterSpacing = -0.5,
-    double height = 1.1,
+    double letterSpacing = 0.0,
+    double height = 1.15,
   }) {
-    return GoogleFonts.plusJakartaSans(
+    return TextStyle(
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
       letterSpacing: letterSpacing,
       height: height,
-    ).copyWith(fontFeatures: tabularFeatures);
+    );
   }
 
-  /// Judul Seksi / Kartu (`Plus Jakarta Sans`, SemiBold `w600`, `15–16 sp`, `letterSpacing: -0.25`).
+  /// Judul Seksi (`Informasi Akun`, `Jadwal Hari Ini`, `Ringkasan Kehadiran`)
+  /// (`Roboto`, Bold `w700`, `16 sp`, `#111827`).
   static TextStyle sectionTitle({
-    double fontSize = 15.5,
-    FontWeight fontWeight = FontWeight.w600,
-    Color color = inkPrimary,
-    double letterSpacing = -0.25,
-    double height = 1.3,
-  }) {
-    return GoogleFonts.plusJakartaSans(
-      fontSize: fontSize,
-      fontWeight: fontWeight,
-      color: color,
-      letterSpacing: letterSpacing,
-      height: height,
-    );
-  }
-
-  /// Informasi Utama: Nama Pengguna, Nama Mapel, Judul Aktivitas, Inisial Avatar
-  /// (`Plus Jakarta Sans`, SemiBold `w600`, `15–16 sp`, `letterSpacing: -0.2`).
-  static TextStyle primaryInfo({
-    double fontSize = 15,
-    FontWeight fontWeight = FontWeight.w600,
-    Color color = inkPrimary,
-    double letterSpacing = -0.2,
-    double height = 1.3,
-  }) {
-    return GoogleFonts.plusJakartaSans(
-      fontSize: fontSize,
-      fontWeight: fontWeight,
-      color: color,
-      letterSpacing: letterSpacing,
-      height: height,
-    );
-  }
-
-  /// Teks Tombol Aksi (`Plus Jakarta Sans`, SemiBold `w600`, `14–15 sp`, `letterSpacing: -0.1`).
-  static TextStyle button({
-    double fontSize = 14.5,
-    FontWeight fontWeight = FontWeight.w600,
-    Color color = Colors.white,
-    double letterSpacing = -0.1,
+    double fontSize = 16,
+    FontWeight fontWeight = FontWeight.w700,
+    Color color = inkHeading,
+    double letterSpacing = 0.0,
     double height = 1.25,
   }) {
-    return GoogleFonts.plusJakartaSans(
+    return TextStyle(
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -124,18 +113,72 @@ class AppTypography {
     );
   }
 
-  // ==================== KELOMPOK INTER (BERGAYA SF PRO) ====================
+  /// Judul Kartu / Nama Utama / Nama Mapel / Judul Dialog & BottomSheet
+  /// (`Roboto`, Bold `w700`, `15.5–16.5 sp`, `height: 1.25`, `#111827`).
+  static TextStyle cardTitle({
+    double fontSize = 15.5,
+    FontWeight fontWeight = FontWeight.w700,
+    Color color = inkHeading,
+    double letterSpacing = 0.0,
+    double height = 1.25,
+  }) {
+    return TextStyle(
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      color: color,
+      letterSpacing: letterSpacing,
+      height: height,
+    );
+  }
 
-  /// Subjudul AppBar (`SMA Negeri 2 Tondano`), label chip/badge, dan subjudul ringan
-  /// (`Inter`, Medium `w500`, `12–14 sp`, `letterSpacing: -0.1`).
+  /// Informasi Utama: Nama Pengguna, Nama Mapel, Judul Kartu, Judul Aktivitas
+  /// (`Roboto`, Bold `w700`, `15.5 sp`, `height: 1.25`, `#111827`).
+  static TextStyle primaryInfo({
+    double fontSize = 15.5,
+    FontWeight fontWeight = FontWeight.w700,
+    Color color = inkHeading,
+    double letterSpacing = 0.0,
+    double height = 1.25,
+  }) {
+    return TextStyle(
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      color: color,
+      letterSpacing: letterSpacing,
+      height: height,
+    );
+  }
+
+  /// Helper judul / heading utama (`Roboto`, Bold `w700`, `16 sp`, `#111827`).
+  static TextStyle headingStyle({
+    double fontSize = 16,
+    FontWeight fontWeight = FontWeight.w700,
+    Color color = inkHeading,
+    double height = 1.25,
+    double letterSpacing = 0.0,
+  }) {
+    return TextStyle(
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      color: color,
+      height: height,
+      letterSpacing: letterSpacing,
+    );
+  }
+
+  // ==================== LAPIS 2: SUBJUDUL & KONTROL UI (MEDIUM w500) ====================
+
+  /// Subjudul AppBar, Subjudul Kartu (nama guru, kelas/NISN ringkas, status),
+  /// chip filter, segmented control, tab aktif, badge status, dan tombol sekunder
+  /// (`Roboto`, Medium `w500`, `12.5–13.5 sp`, `#475569`).
   static TextStyle subtitle({
-    double fontSize = 12.5,
+    double fontSize = 13,
     FontWeight fontWeight = FontWeight.w500,
     Color color = inkSecondary,
-    double letterSpacing = -0.1,
+    double letterSpacing = 0.0,
     double height = 1.3,
   }) {
-    return GoogleFonts.inter(
+    return TextStyle(
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -144,16 +187,16 @@ class AppTypography {
     );
   }
 
-  /// Label Grup Kapital Kecil (`PEMANTAUAN HARIAN`, `KELOLA DATA`, `SESI PRESENSI AKTIF`)
-  /// (`Inter`, Medium `w500`, `12 sp`, `letterSpacing: 0.5`).
+  /// Label Grup (`PEMANTAUAN HARIAN`, `KELOLA DATA`, `SESI PRESENSI AKTIF`)
+  /// (`Roboto`, Medium `w500`, `12 sp`, `letterSpacing: 0.15`).
   static TextStyle groupLabel({
     double fontSize = 12,
     FontWeight fontWeight = FontWeight.w500,
     Color color = inkMuted,
-    double letterSpacing = 0.5,
+    double letterSpacing = 0.15,
     double height = 1.25,
   }) {
-    return GoogleFonts.inter(
+    return TextStyle(
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -162,27 +205,119 @@ class AppTypography {
     );
   }
 
-  /// Teks Isi / Nilai Data Standar seperti Email, Alamat, Alasan Izin
-  /// (`Inter`, Regular `w400`, `14 sp`, `height: 1.45`).
+  // ==================== LAPIS 3: NILAI DATA KUNCI & TOMBOL UTAMA (SEMIBOLD w600) ====================
+
+  /// Nilai Data Kunci pada baris informasi (`NISN`, `Kelas`, `2026/2027`, `Ganjil`,
+  /// Email, waktu utama sesi) (`Roboto`, SemiBold `w600`, `13.5–14 sp`, `#111827`).
+  static TextStyle dataValue({
+    double fontSize = 13.5,
+    FontWeight fontWeight = FontWeight.w600,
+    Color color = inkHeading,
+    double letterSpacing = 0.0,
+    double height = 1.3,
+  }) {
+    return TextStyle(
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      color: color,
+      letterSpacing: letterSpacing,
+      height: height,
+    );
+  }
+
+  /// Teks Tombol Aksi Utama (`MASUK`, `Presensi Sekarang`, `Simpan`, `Tambah`)
+  /// (`Roboto`, SemiBold `w600`, `14.5–15 sp`).
+  static TextStyle button({
+    double fontSize = 14.5,
+    FontWeight fontWeight = FontWeight.w600,
+    Color color = Colors.white,
+    double letterSpacing = 0.0,
+    double height = 1.25,
+  }) {
+    return TextStyle(
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      color: color,
+      letterSpacing: letterSpacing,
+      height: height,
+    );
+  }
+
+  /// Nilai waktu WITA, durasi jadwal, jarak GPS, kode NIP/NISN, dan hitungan sesi
+  /// (`Roboto`, SemiBold `w600`, natural spacing tanpa `tabularFigures`).
+  static TextStyle clockStatus({
+    double fontSize = 13,
+    FontWeight fontWeight = FontWeight.w600,
+    Color color = inkHeading,
+    double letterSpacing = 0.0,
+    double? height,
+  }) {
+    return TextStyle(
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      color: color,
+      letterSpacing: letterSpacing,
+      height: height,
+    );
+  }
+
+  /// Alias kompatibel untuk angka/kode data tanpa `tabularFigures`.
+  static TextStyle tabularNumStyle({
+    double fontSize = 13.5,
+    FontWeight fontWeight = FontWeight.w600,
+    Color color = inkHeading,
+    double? height,
+    double? letterSpacing,
+    bool useDisplayFont = false,
+  }) {
+    return TextStyle(
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      color: color,
+      height: height,
+      letterSpacing: letterSpacing ?? 0.0,
+    );
+  }
+
+  // ==================== LAPIS 4: LABEL FIELD, PARAGRAF & METADATA (REGULAR w400) ====================
+
+  /// Teks Isi / Paragraf / Input Standar (`Roboto`, Regular `w400`, `13.5 sp`, `height: 1.4`).
   static TextStyle body({
-    double fontSize = 14,
+    double fontSize = 13.5,
     FontWeight fontWeight = FontWeight.w400,
     Color color = inkBody,
-    double height = 1.45,
+    double height = 1.4,
     double? letterSpacing,
   }) {
-    return GoogleFonts.inter(
+    return TextStyle(
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
       height: height,
-      letterSpacing: letterSpacing,
+      letterSpacing: letterSpacing ?? 0.05,
     );
   }
 
-  /// Deskripsi & Informasi Pendukung: `Guru belum ditetapkan`, `Belum ada presensi hari ini`,
-  /// label baris `NIP`/`Email`, ruang, catatan kaki `© 2026 VELORA`
-  /// (`Inter`, Regular `w400`, `12–13 sp`, `height: 1.4`, `#64748B`).
+  /// Alias teks isi standar (`Roboto`, Regular `w400`, `13.5 sp`, `height: 1.4`).
+  static TextStyle bodyStyle({
+    double fontSize = 13.5,
+    FontWeight fontWeight = FontWeight.w400,
+    Color color = inkBody,
+    double height = 1.4,
+    double? letterSpacing,
+  }) {
+    return TextStyle(
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      color: color,
+      height: height,
+      letterSpacing: letterSpacing ?? 0.05,
+    );
+  }
+
+  /// Label kiri baris info (`NISN`, `Kelas`, `Tahun Ajaran`, `Semester`, `Email`),
+  /// deskripsi, catatan bantuan, placeholder, teks kosong, dan footer (`© 2026 VELORA`)
+  /// (`Roboto`, Regular `w400`, `12–13.5 sp`, `height: 1.4`, `#64748B`).
   static TextStyle supporting({
     double fontSize = 12.5,
     FontWeight fontWeight = FontWeight.w400,
@@ -190,44 +325,25 @@ class AppTypography {
     double height = 1.4,
     double? letterSpacing,
   }) {
-    return GoogleFonts.inter(
+    return TextStyle(
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
       height: height,
-      letterSpacing: letterSpacing,
+      letterSpacing: letterSpacing ?? 0.05,
     );
-  }
-
-  /// Jam WITA, durasi jadwal, status bar internal (`Aktif • 06:35 WITA`), jam live kamera,
-  /// jarak `m`/`km`, angka NIP/NISN & hitungan sesi
-  /// (`Inter`, Medium–SemiBold `w500`–`w600`, `letterSpacing: -0.25` bergaya SF Pro, `tabularFigures`).
-  static TextStyle clockStatus({
-    double fontSize = 12.5,
-    FontWeight fontWeight = FontWeight.w500,
-    Color color = inkPrimary,
-    double letterSpacing = -0.25,
-    double? height,
-  }) {
-    return GoogleFonts.inter(
-      fontSize: fontSize,
-      fontWeight: fontWeight,
-      color: color,
-      letterSpacing: letterSpacing,
-      height: height,
-    ).copyWith(fontFeatures: tabularFeatures);
   }
 
   // ==================== HELPER HEADER APPBAR SERAGAM ====================
 
-  /// Widget judul + subjudul AppBar seragam lintas role (Admin, Guru, Siswa)
-  /// menggunakan [pageTitle] (`Plus Jakarta Sans` Bold 20sp) + jarak 2.5px +
-  /// [subtitle] (`Inter` Medium 12sp putih alpha 0.78).
+  /// Widget judul + subjudul AppBar seragam lintas role (Admin, Guru, Siswa):
+  /// - Judul: `Roboto` Bold `w700`, `19.5 sp`, `height: 1.2`, putih.
+  /// - Subjudul: `Roboto` Medium `w500`, `12.5 sp`, putih opacity `0.85`.
   static Widget buildAppBarTitle({
     required String title,
     String subtitle = 'SMA Negeri 2 Tondano',
-    double titleFontSize = 20,
-    double subtitleFontSize = 12,
+    double titleFontSize = 19.5,
+    double subtitleFontSize = 12.5,
   }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -239,11 +355,14 @@ class AppTypography {
           overflow: TextOverflow.ellipsis,
           style: pageTitle(
             fontSize: titleFontSize,
+            fontWeight: FontWeight.w700,
             color: Colors.white,
+            letterSpacing: 0.0,
+            height: 1.2,
           ),
         ),
         if (subtitle.trim().isNotEmpty) ...[
-          const SizedBox(height: 2.5),
+          const SizedBox(height: 2),
           Text(
             subtitle,
             maxLines: 1,
@@ -251,7 +370,8 @@ class AppTypography {
             style: AppTypography.subtitle(
               fontSize: subtitleFontSize,
               fontWeight: FontWeight.w500,
-              color: Colors.white.withValues(alpha: 0.78),
+              color: Colors.white.withValues(alpha: 0.85),
+              letterSpacing: 0.0,
               height: 1.2,
             ),
           ),
@@ -260,189 +380,125 @@ class AppTypography {
     );
   }
 
-  // ==================== ALIAS KOMPATIBEL (ZERO REGRESSION) ====================
+  // ==================== TEXT THEME & THEME DATA GLOBAL (ROBOTO MATERIAL 3) ====================
 
-  /// Helper angka presisi dengan lebar digit seragam (`tabular-nums`).
-  /// Menggunakan `Plus Jakarta Sans` bila [useDisplayFont] bernilai `true`,
-  /// atau `Inter` bergaya SF Pro (`letterSpacing: -0.25`) untuk jam/status/metrik kecil.
-  static TextStyle tabularNumStyle({
-    double fontSize = 13,
-    FontWeight fontWeight = FontWeight.w600,
-    Color color = inkPrimary,
-    double? height,
-    double? letterSpacing,
-    bool useDisplayFont = false,
-  }) {
-    final TextStyle base = useDisplayFont
-        ? GoogleFonts.plusJakartaSans(
-            fontSize: fontSize,
-            fontWeight: fontWeight,
-            color: color,
-            height: height,
-            letterSpacing: letterSpacing ?? -0.35,
-          )
-        : GoogleFonts.inter(
-            fontSize: fontSize,
-            fontWeight: fontWeight,
-            color: color,
-            height: height,
-            letterSpacing: letterSpacing ?? -0.25,
-          );
-    return base.copyWith(fontFeatures: tabularFeatures);
-  }
-
-  /// Helper judul / informasi utama menggunakan `Plus Jakarta Sans`.
-  static TextStyle headingStyle({
-    double fontSize = 16,
-    FontWeight fontWeight = FontWeight.w700,
-    Color color = inkPrimary,
-    double? height,
-    double letterSpacing = -0.2,
-  }) {
-    return GoogleFonts.plusJakartaSans(
-      fontSize: fontSize,
-      fontWeight: fontWeight,
-      color: color,
-      height: height,
-      letterSpacing: letterSpacing,
-    );
-  }
-
-  /// Helper teks isi / label menggunakan `Inter`.
-  static TextStyle bodyStyle({
-    double fontSize = 13.5,
-    FontWeight fontWeight = FontWeight.w400,
-    Color color = inkBody,
-    double height = 1.45,
-    double? letterSpacing,
-  }) {
-    return GoogleFonts.inter(
-      fontSize: fontSize,
-      fontWeight: fontWeight,
-      color: color,
-      height: height,
-      letterSpacing: letterSpacing,
-    );
-  }
-
-  // ==================== TEXT THEME & THEME DATA GLOBAL ====================
-
-  /// Membangun [TextTheme] lengkap Material 3 berbasis `GoogleFonts.interTextTheme(...)`
-  /// dengan seluruh slot judul (`display*`, `headline*`, `title*`, `labelLarge`)
-  /// dikunci ke `Plus Jakarta Sans` sehingga mustahil jatuh ke font sistem Roboto.
+  /// Membangun [TextTheme] global berbasis **Roboto native Material 3** dengan
+  /// hierarki bobot 4 lapis (`titleLarge`/`titleMedium` = `w700`, `titleSmall`/`labelLarge`
+  /// = `w500`–`w600`, `bodyMedium`/`bodySmall` = `w400`).
   static TextTheme buildTextTheme([TextTheme? base]) {
-    final TextTheme interBase = GoogleFonts.interTextTheme(base);
-    return interBase.copyWith(
-      displayLarge: GoogleFonts.plusJakartaSans(
-        fontSize: 32,
+    final TextTheme root = base ?? ThemeData.light(useMaterial3: true).textTheme;
+    return root.copyWith(
+      displayLarge: const TextStyle(
+        fontSize: 30,
         fontWeight: FontWeight.w700,
-        letterSpacing: -0.5,
+        letterSpacing: 0.0,
         height: 1.15,
-        color: inkPrimary,
+        color: inkHeading,
       ),
-      displayMedium: GoogleFonts.plusJakartaSans(
-        fontSize: 28,
+      displayMedium: const TextStyle(
+        fontSize: 26,
         fontWeight: FontWeight.w700,
-        letterSpacing: -0.5,
+        letterSpacing: 0.0,
         height: 1.18,
-        color: inkPrimary,
+        color: inkHeading,
       ),
-      displaySmall: GoogleFonts.plusJakartaSans(
+      displaySmall: const TextStyle(
         fontSize: 24,
         fontWeight: FontWeight.w700,
-        letterSpacing: -0.45,
+        letterSpacing: 0.0,
         height: 1.2,
-        color: inkPrimary,
+        color: inkHeading,
       ),
-      headlineLarge: GoogleFonts.plusJakartaSans(
+      headlineLarge: const TextStyle(
         fontSize: 22,
         fontWeight: FontWeight.w700,
-        letterSpacing: -0.4,
+        letterSpacing: 0.0,
         height: 1.2,
-        color: inkPrimary,
+        color: inkHeading,
       ),
-      headlineMedium: GoogleFonts.plusJakartaSans(
+      headlineMedium: const TextStyle(
         fontSize: 20,
         fontWeight: FontWeight.w700,
-        letterSpacing: -0.4,
+        letterSpacing: 0.0,
         height: 1.2,
-        color: inkPrimary,
+        color: inkHeading,
       ),
-      headlineSmall: GoogleFonts.plusJakartaSans(
+      headlineSmall: const TextStyle(
         fontSize: 18,
         fontWeight: FontWeight.w700,
-        letterSpacing: -0.3,
+        letterSpacing: 0.0,
         height: 1.25,
-        color: inkPrimary,
+        color: inkHeading,
       ),
-      titleLarge: GoogleFonts.plusJakartaSans(
+      titleLarge: const TextStyle(
         fontSize: 16,
-        fontWeight: FontWeight.w600,
-        letterSpacing: -0.25,
-        height: 1.3,
-        color: inkPrimary,
-      ),
-      titleMedium: GoogleFonts.plusJakartaSans(
-        fontSize: 15,
-        fontWeight: FontWeight.w600,
-        letterSpacing: -0.2,
-        height: 1.32,
-        color: inkPrimary,
-      ),
-      titleSmall: GoogleFonts.plusJakartaSans(
-        fontSize: 13.5,
-        fontWeight: FontWeight.w600,
-        letterSpacing: -0.15,
-        height: 1.35,
-        color: inkPrimary,
-      ),
-      bodyLarge: GoogleFonts.inter(
-        fontSize: 15,
-        fontWeight: FontWeight.w400,
-        height: 1.45,
-        color: inkBody,
-      ),
-      bodyMedium: GoogleFonts.inter(
-        fontSize: 14,
-        fontWeight: FontWeight.w400,
-        height: 1.45,
-        color: inkBody,
-      ),
-      bodySmall: GoogleFonts.inter(
-        fontSize: 12.5,
-        fontWeight: FontWeight.w400,
-        height: 1.4,
-        color: inkMuted,
-      ),
-      labelLarge: GoogleFonts.plusJakartaSans(
-        fontSize: 14.5,
-        fontWeight: FontWeight.w600,
-        letterSpacing: -0.1,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.0,
         height: 1.25,
-        color: inkPrimary,
+        color: inkHeading,
       ),
-      labelMedium: GoogleFonts.inter(
-        fontSize: 12.5,
+      titleMedium: const TextStyle(
+        fontSize: 15.5,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.0,
+        height: 1.25,
+        color: inkHeading,
+      ),
+      titleSmall: const TextStyle(
+        fontSize: 13.5,
         fontWeight: FontWeight.w500,
-        letterSpacing: -0.1,
+        letterSpacing: 0.0,
         height: 1.3,
         color: inkSecondary,
       ),
-      labelSmall: GoogleFonts.inter(
-        fontSize: 11.5,
+      bodyLarge: const TextStyle(
+        fontSize: 14.5,
+        fontWeight: FontWeight.w400,
+        letterSpacing: 0.05,
+        height: 1.4,
+        color: inkBody,
+      ),
+      bodyMedium: const TextStyle(
+        fontSize: 13.5,
+        fontWeight: FontWeight.w400,
+        letterSpacing: 0.05,
+        height: 1.4,
+        color: inkBody,
+      ),
+      bodySmall: const TextStyle(
+        fontSize: 12.5,
+        fontWeight: FontWeight.w400,
+        letterSpacing: 0.05,
+        height: 1.4,
+        color: inkMuted,
+      ),
+      labelLarge: const TextStyle(
+        fontSize: 14.5,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.0,
+        height: 1.25,
+        color: inkHeading,
+      ),
+      labelMedium: const TextStyle(
+        fontSize: 12.5,
         fontWeight: FontWeight.w500,
-        letterSpacing: -0.1,
+        letterSpacing: 0.05,
+        height: 1.3,
+        color: inkSecondary,
+      ),
+      labelSmall: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        letterSpacing: 0.05,
         height: 1.3,
         color: inkMuted,
       ),
     );
   }
 
-  /// Membangun [ThemeData] global VELORA (Android Mobile & Web) dengan basis
-  /// `Inter` dan hierarki judul `Plus Jakarta Sans` di seluruh komponen Material 3.
+  /// Membangun [ThemeData] global VELORA (Material 3 Roboto native standar Android).
   static ThemeData buildTheme() {
     final TextTheme textTheme = buildTextTheme();
-    final String? defaultFontFamily = GoogleFonts.inter().fontFamily;
 
     return ThemeData(
       useMaterial3: true,
@@ -453,7 +509,6 @@ class AppTypography {
         secondary: AppColors.secondary,
         surface: Colors.white,
       ),
-      fontFamily: defaultFontFamily,
       textTheme: textTheme,
       primaryTextTheme: textTheme,
       appBarTheme: AppBarTheme(
@@ -462,9 +517,14 @@ class AppTypography {
         elevation: 0,
         scrolledUnderElevation: 0,
         systemOverlayStyle: navyStatusBarOverlay,
-        titleTextStyle: pageTitle(color: Colors.white),
+        titleTextStyle: pageTitle(
+          fontSize: 19.5,
+          fontWeight: FontWeight.w700,
+          color: Colors.white,
+        ),
         toolbarTextStyle: subtitle(
           fontSize: 13,
+          fontWeight: FontWeight.w500,
           color: Colors.white,
         ),
       ),
@@ -476,50 +536,68 @@ class AppTypography {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppColors.borderRadius),
           ),
-          textStyle: button(color: Colors.white),
+          textStyle: button(
+            fontSize: 14.5,
+            fontWeight: FontWeight.w600,
+            color: Colors.white,
+          ),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: AppColors.primary,
           foregroundColor: Colors.white,
-          textStyle: button(color: Colors.white),
+          textStyle: button(
+            fontSize: 14.5,
+            fontWeight: FontWeight.w600,
+            color: Colors.white,
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.primary,
-          textStyle: button(fontSize: 14, color: AppColors.primary),
+          textStyle: subtitle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w500,
+            color: AppColors.primary,
+          ),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: AppColors.secondary,
-          textStyle: button(fontSize: 14, color: AppColors.secondary),
+          textStyle: subtitle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w500,
+            color: AppColors.secondary,
+          ),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
-        labelStyle: subtitle(
-          fontSize: 13,
-          fontWeight: FontWeight.w500,
-          color: inkSecondary,
+        labelStyle: supporting(
+          fontSize: 13.5,
+          fontWeight: FontWeight.w400,
+          color: inkMuted,
           height: 1.35,
         ),
-        floatingLabelStyle: GoogleFonts.plusJakartaSans(
+        floatingLabelStyle: const TextStyle(
           fontSize: 13,
-          fontWeight: FontWeight.w600,
-          letterSpacing: -0.1,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0.0,
           color: inkPrimary,
         ),
-        hintStyle: body(
+        hintStyle: supporting(
           fontSize: 13.5,
+          fontWeight: FontWeight.w400,
           color: inkHint,
           height: 1.4,
         ),
         helperStyle: supporting(
           fontSize: 12,
+          fontWeight: FontWeight.w400,
           color: inkMuted,
-          height: 1.35,
+          height: 1.4,
         ),
         errorStyle: subtitle(
           fontSize: 12,
@@ -532,7 +610,7 @@ class AppTypography {
         labelStyle: subtitle(
           fontSize: 12.5,
           fontWeight: FontWeight.w500,
-          color: inkPrimary,
+          color: inkHeading,
         ),
         secondaryLabelStyle: subtitle(
           fontSize: 12.5,
@@ -540,19 +618,19 @@ class AppTypography {
           color: Colors.white,
         ),
       ),
-      bottomNavigationBarTheme: BottomNavigationBarThemeData(
+      bottomNavigationBarTheme: const BottomNavigationBarThemeData(
         backgroundColor: Colors.white,
         selectedItemColor: AppColors.primary,
         unselectedItemColor: inkMuted,
-        selectedLabelStyle: GoogleFonts.plusJakartaSans(
-          fontSize: 11.5,
+        selectedLabelStyle: TextStyle(
+          fontSize: 12,
           fontWeight: FontWeight.w600,
-          letterSpacing: -0.1,
+          letterSpacing: 0.0,
         ),
-        unselectedLabelStyle: GoogleFonts.inter(
-          fontSize: 11.5,
-          fontWeight: FontWeight.w500,
-          letterSpacing: -0.1,
+        unselectedLabelStyle: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w400,
+          letterSpacing: 0.0,
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
@@ -560,17 +638,17 @@ class AppTypography {
         labelTextStyle: WidgetStateProperty.resolveWith<TextStyle>(
           (Set<WidgetState> states) {
             if (states.contains(WidgetState.selected)) {
-              return GoogleFonts.plusJakartaSans(
-                fontSize: 11.5,
+              return const TextStyle(
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
-                letterSpacing: -0.1,
+                letterSpacing: 0.0,
                 color: AppColors.primary,
               );
             }
-            return GoogleFonts.inter(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w500,
-              letterSpacing: -0.1,
+            return const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w400,
+              letterSpacing: 0.0,
               color: inkMuted,
             );
           },
@@ -596,12 +674,13 @@ class AppTypography {
         titleTextStyle: sectionTitle(
           fontSize: 16,
           fontWeight: FontWeight.w700,
-          color: inkPrimary,
+          color: inkHeading,
         ),
         contentTextStyle: body(
-          fontSize: 14,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w400,
           color: inkSecondary,
-          height: 1.45,
+          height: 1.4,
         ),
       ),
     );

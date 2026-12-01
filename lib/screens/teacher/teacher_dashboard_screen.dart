@@ -2426,9 +2426,9 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                   Text(
                     'Mata Pelajaran: ',
                     style: AppTypography.supporting(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: AppTypography.inkSecondary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w400,
+                      color: AppTypography.inkMuted,
                     ),
                   ),
                   Expanded(
@@ -2436,9 +2436,9 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                       teacherMapel,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTypography.primaryInfo(
-                        fontSize: 12.5,
-                        color: navyDark,
+                      style: AppTypography.dataValue(
+                        fontSize: 13.5,
+                        color: AppTypography.inkHeading,
                       ),
                     ),
                   ),
@@ -5481,7 +5481,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                     nama.isNotEmpty ? nama[0].toUpperCase() : 'S',
                     style: AppTypography.primaryInfo(
                       fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                       color: statusColor,
                     ),
                   ),
@@ -5496,9 +5496,9 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTypography.primaryInfo(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w600,
-                          color: navyDark,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppTypography.inkHeading,
                         ),
                       ),
                       const SizedBox(height: 2),

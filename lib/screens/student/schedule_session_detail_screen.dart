@@ -2103,7 +2103,7 @@ class _ScheduleSessionDetailScreenState
               valueWidget: Text(
                 'Hadir',
                 textAlign: TextAlign.right,
-                style: AppTypography.primaryInfo(
+                style: AppTypography.dataValue(
                   fontSize: 13.5,
                   color: _greenText,
                 ),
@@ -2242,7 +2242,7 @@ class _ScheduleSessionDetailScreenState
                     ? '${d.attendanceStatus} (Satu Hari Penuh)'
                     : d.attendanceStatus,
                 textAlign: TextAlign.right,
-                style: AppTypography.primaryInfo(
+                style: AppTypography.dataValue(
                   fontSize: 13.5,
                   color: accent,
                 ),
@@ -2263,8 +2263,8 @@ class _ScheduleSessionDetailScreenState
                 child: Text(
                   verifLabel,
                   style: AppTypography.subtitle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
                     color: verifText,
                   ),
                 ),

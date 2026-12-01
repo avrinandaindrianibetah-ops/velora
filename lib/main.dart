@@ -378,8 +378,8 @@ class _StudentMobileOnlyScreen extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: AppTypography.sectionTitle(
                         fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primary,
+                        fontWeight: FontWeight.w700,
+                        color: AppTypography.inkHeading,
                       ),
                     ),
                     const SizedBox(height: 10),

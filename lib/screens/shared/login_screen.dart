@@ -632,15 +632,15 @@ class _LoginScreenState extends State<LoginScreen> {
     return InputDecoration(
       labelText: labelText,
       floatingLabelBehavior: FloatingLabelBehavior.auto,
-      labelStyle: AppTypography.subtitle(
+      labelStyle: AppTypography.supporting(
         color: AppTypography.inkMuted,
-        fontSize: 14,
-        fontWeight: FontWeight.w500,
-      ),
-      floatingLabelStyle: AppTypography.primaryInfo(
-        color: brightBlue,
         fontSize: 13.5,
-        fontWeight: FontWeight.w600,
+        fontWeight: FontWeight.w400,
+      ),
+      floatingLabelStyle: AppTypography.subtitle(
+        color: brightBlue,
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
       ),
       prefixIcon: _buildInputPrefix(prefixIcon),
       prefixIconConstraints: const BoxConstraints(
@@ -761,10 +761,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           'VELORA',
                           textAlign: TextAlign.center,
                           style: AppTypography.pageTitle(
-                            fontSize: 32,
-                            fontWeight: FontWeight.w800,
+                            fontSize: 30,
+                            fontWeight: FontWeight.w700,
                             color: Colors.white,
-                            letterSpacing: 2.8,
+                            letterSpacing: 0.5,
                             height: 1.15,
                           ).copyWith(
                             shadows: [
@@ -1090,9 +1090,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                                             .button(
                                                           fontSize: 15,
                                                           fontWeight:
-                                                              FontWeight.w600,
+                                                              FontWeight.w700,
                                                           color: Colors.white,
-                                                          letterSpacing: 1.4,
+                                                          letterSpacing: 0.5,
                                                         ),
                                                       ),
                                                       const SizedBox(width: 8),

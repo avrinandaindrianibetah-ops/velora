@@ -1045,10 +1045,8 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
                                 overflow: TextOverflow.ellipsis,
                                 style: AppTypography.supporting(
                                   fontSize: 12.5,
-                                  color: Colors.white.withValues(alpha: 0.78),
+                                  color: Colors.white.withValues(alpha: 0.80),
                                   height: 1.3,
-                                ).copyWith(
-                                  fontFeatures: AppTypography.tabularFeatures,
                                 ),
                               ),
                             ],
@@ -1059,11 +1057,10 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
                           padding: const EdgeInsets.only(bottom: 2),
                           child: Text(
                             'Lihat Detail ›',
-                            style: AppTypography.headingStyle(
+                            style: AppTypography.subtitle(
                               fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white.withValues(alpha: 0.88),
-                              letterSpacing: -0.1,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.white.withValues(alpha: 0.90),
                             ),
                           ),
                         ),
