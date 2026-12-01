@@ -120,17 +120,15 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
             'Mata Pelajaran')
         .toString()
         .trim();
-    final String rawGuruNama = (data['guruName'] ??
+    final String rawGuruNama = (data['guru_nama'] ??
+            data['guruName'] ??
             data['nama_guru'] ??
             data['guru'] ??
-            data['guru_nama'] ??
             '')
         .toString()
         .trim();
-    final String kodeGuru =
-        (data['kode_guru'] ?? data['kodeGuru'] ?? '').toString().trim();
     final ScheduleTeacherDisplay teacherInfo =
-        ScheduleFormatHelper.formatTeacherInfo(rawGuruNama, kodeGuru);
+        ScheduleFormatHelper.formatTeacherInfo(rawGuruNama);
     final String rawRuang =
         (data['ruangan'] ?? data['ruang'] ?? activeKelas).toString().trim();
     final String kategoriJadwal =
@@ -210,9 +208,9 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
                         waktu,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.tabularNumStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
+                        style: AppTypography.clockStatus(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
                           color: _brightBlue,
                         ),
                       ),
@@ -243,9 +241,9 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
                               categoryRoomBadgeLabel,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
+                              style: AppTypography.subtitle(
                                 fontSize: 11,
-                                fontWeight: FontWeight.bold,
+                                fontWeight: FontWeight.w500,
                                 color: roomPalette.text,
                               ),
                             ),
@@ -271,11 +269,11 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
                   teacherInfo.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
+                  style: AppTypography.supporting(
+                    fontSize: 12.5,
                     fontWeight: teacherInfo.isLinked
                         ? FontWeight.w500
-                        : FontWeight.w600,
+                        : FontWeight.w400,
                     color: teacherInfo.isLinked
                         ? const Color(0xFF475569)
                         : const Color(0xFF64748B),
@@ -880,25 +878,9 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
                   ),
                   onPressed: () => Navigator.of(context).pop(),
                 ),
-                title: const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Kelola Jadwal Pelajaran',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
-                    ),
-                    Text(
-                      'SMA Negeri 2 Tondano • Jadwal Kelas',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.white70,
-                      ),
-                    ),
-                  ],
+                title: AppTypography.buildAppBarTitle(
+                  title: 'Kelola Jadwal Pelajaran',
+                  subtitle: 'SMA Negeri 2 Tondano • Jadwal Kelas',
                 ),
               ),
               floatingActionButton: hasClasses
@@ -1325,7 +1307,7 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
   late String _selectedKelas;
   late String _selectedHari;
   String? _selectedMapel;
-  String? _selectedTeacherUid;
+  String _selectedTeacherUid = '';
   String _lastAutoRoom = '';
 
   TimeOfDay _jamMulai = const TimeOfDay(hour: 7, minute: 30);
@@ -1338,7 +1320,7 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
   bool get _isEdit => widget.editingDocId != null;
 
   _TeacherOption? get _selectedTeacher {
-    if (_selectedTeacherUid == null) return null;
+    if (_selectedTeacherUid.trim().isEmpty) return null;
     for (final t in widget.teachers) {
       if (t.uid == _selectedTeacherUid) return t;
     }
@@ -1425,16 +1407,18 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
       }
 
       final String initGuruId =
-          (init['guruId'] ?? init['guru_id'] ?? init['guru_uid'] ?? '')
+          (init['guru_uid'] ?? init['guruId'] ?? init['guru_id'] ?? '')
               .toString()
               .trim();
-      final String initGuruName = (init['guruName'] ??
+      final String rawInitGuruName = (init['guru_nama'] ??
+              init['guruName'] ??
               init['nama_guru'] ??
               init['guru'] ??
-              init['guru_nama'] ??
               '')
           .toString()
           .trim();
+      final String initGuruName =
+          ScheduleFormatHelper.formatTeacherInfo(rawInitGuruName).cleanName;
       final String normInitName = initGuruName
           .toLowerCase()
           .replaceAll(RegExp(r'\s+'), ' ')
@@ -1623,25 +1607,17 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
       return;
     }
 
-    final _TeacherOption? selectedTeacher = widget.teachers
-        .where((t) => t.uid == _selectedTeacherUid)
-        .cast<_TeacherOption?>()
-        .firstWhere((_) => true, orElse: () => null);
-    if (selectedTeacher == null) {
-      setState(() {
-        _bannerError = 'Pilih guru pengampu terlebih dahulu.';
-      });
-      return;
-    }
-
+    final _TeacherOption? selectedTeacher = _selectedTeacher;
     final String mapelCheck = (_selectedMapel ?? '').trim();
-    final String? degreeError =
-        _validateTeacherDegreeAndSubject(selectedTeacher, mapelCheck);
-    if (degreeError != null) {
-      setState(() {
-        _bannerError = degreeError;
-      });
-      return;
+    if (selectedTeacher != null) {
+      final String? degreeError =
+          _validateTeacherDegreeAndSubject(selectedTeacher, mapelCheck);
+      if (degreeError != null) {
+        setState(() {
+          _bannerError = degreeError;
+        });
+        return;
+      }
     }
 
     setState(() {
@@ -1703,19 +1679,24 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
             .toString()
             .trim();
         final String exGuruId =
-            (ex['guruId'] ?? ex['guru_id'] ?? '').toString().trim();
-        final String exGuruName =
-            (ex['guruName'] ?? ex['nama_guru'] ?? ex['guru'] ?? '')
+            (ex['guru_uid'] ?? ex['guruId'] ?? ex['guru_id'] ?? '')
                 .toString()
                 .trim();
+        final String exGuruName = (ex['guru_nama'] ??
+                ex['guruName'] ??
+                ex['nama_guru'] ??
+                ex['guru'] ??
+                '')
+            .toString()
+            .trim();
 
         final bool sameClass =
             exNormClass.isNotEmpty && exNormClass == normNewClass;
-        final bool sameTeacher =
-            (exGuruId.isNotEmpty && exGuruId == selectedTeacher.uid) ||
+        final bool sameTeacher = selectedTeacher != null &&
+            ((exGuruId.isNotEmpty && exGuruId == selectedTeacher.uid) ||
                 (exGuruName.isNotEmpty &&
                     exGuruName.toLowerCase() ==
-                        selectedTeacher.name.toLowerCase());
+                        selectedTeacher.name.toLowerCase()));
 
         if (sameTeacher) {
           if (!mounted) return;
@@ -1744,19 +1725,21 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
             .toString(),
         ruangan: ruangClean,
       );
+      final String teacherUid = selectedTeacher?.uid ?? '';
+      final String teacherName = selectedTeacher?.name ?? '';
       final Map<String, dynamic> payload = <String, dynamic>{
         'kelas': _selectedKelas,
         'hari': _selectedHari,
         'mataPelajaran': mapel,
         'mapel': mapel,
         'mata_pelajaran': mapel,
-        'guruId': selectedTeacher.uid,
-        'guru_id': selectedTeacher.uid,
-        'guru_uid': selectedTeacher.uid,
-        'guruName': selectedTeacher.name,
-        'nama_guru': selectedTeacher.name,
-        'guru': selectedTeacher.name,
-        'guru_nama': selectedTeacher.name,
+        'guruId': teacherUid,
+        'guru_id': teacherUid,
+        'guru_uid': teacherUid,
+        'guruName': teacherName,
+        'nama_guru': teacherName,
+        'guru': teacherName,
+        'guru_nama': teacherName,
         'jamMulai': jamMulaiStr,
         'jamSelesai': jamSelesaiStr,
         'jam_mulai': jamMulaiStr,
@@ -1771,6 +1754,7 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
       };
 
       if (_isEdit) {
+        payload['kode_guru'] = FieldValue.delete();
         await FirebaseFirestore.instance
             .collection('schedules')
             .doc(widget.editingDocId!)
@@ -1781,23 +1765,27 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
       }
 
       // Sinkronkan otomatis daftar `kelasMengajar` pada dokumen guru di `users`
-      await ClassService.syncTeacherClassesFromSchedules(
-        teacherUid: selectedTeacher.uid,
-        teacherName: selectedTeacher.name,
-      );
+      if (selectedTeacher != null) {
+        await ClassService.syncTeacherClassesFromSchedules(
+          teacherUid: selectedTeacher.uid,
+          teacherName: selectedTeacher.name,
+        );
+      }
       if (_isEdit && widget.initialData != null) {
-        final String prevGuruId = (widget.initialData!['guruId'] ??
+        final String prevGuruId = (widget.initialData!['guru_uid'] ??
+                widget.initialData!['guruId'] ??
                 widget.initialData!['guru_id'] ??
                 '')
             .toString()
             .trim();
-        final String prevGuruName = (widget.initialData!['guruName'] ??
+        final String prevGuruName = (widget.initialData!['guru_nama'] ??
+                widget.initialData!['guruName'] ??
                 widget.initialData!['nama_guru'] ??
                 widget.initialData!['guru'] ??
                 '')
             .toString()
             .trim();
-        if (prevGuruId.isNotEmpty && prevGuruId != selectedTeacher.uid) {
+        if (prevGuruId.isNotEmpty && prevGuruId != teacherUid) {
           await ClassService.syncTeacherClassesFromSchedules(
             teacherUid: prevGuruId,
             teacherName: prevGuruName,
@@ -1865,30 +1853,9 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
           onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
         ),
         titleSpacing: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _isEdit ? 'Edit Jadwal Pelajaran' : 'Tambah Jadwal Pelajaran',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const Text(
-              'SMA Negeri 2 Tondano • Senin–Jumat',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white70,
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
+        title: AppTypography.buildAppBarTitle(
+          title: _isEdit ? 'Edit Jadwal Pelajaran' : 'Tambah Jadwal Pelajaran',
+          subtitle: 'SMA Negeri 2 Tondano • Senin–Jumat',
         ),
       ),
       body: ResponsiveContainer(
@@ -2041,65 +2008,83 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
                       ),
                       const SizedBox(height: 14),
 
-                      // 3. GURU PENGAMPU (Otomatis mengisi & mengunci Mata Pelajaran sesuai bidang guru)
+                      // 3. GURU PENGAMPU (Opsional, default "Belum ditetapkan")
                       if (hasTeachers)
                         DropdownButtonFormField<String>(
-                          initialValue: _selectedTeacherUid,
+                          initialValue: _selectedTeacher != null
+                              ? _selectedTeacherUid
+                              : '',
                           isExpanded: true,
-                          hint: const Text(
-                            'Pilih guru pengampu',
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: Color(0xFF94A3B8),
-                            ),
-                          ),
                           decoration: _inputDecoration(
-                            label: 'Guru Pengampu',
+                            label: 'Guru Pengampu (Opsional)',
                             icon: Icons.co_present_outlined,
                           ),
-                          items: widget.teachers
-                              .map(
-                                (guru) => DropdownMenuItem<String>(
-                                  value: guru.uid,
-                                  child: Text(
-                                    guru.mapelInfo.isNotEmpty
-                                        ? '${guru.name} (${guru.mapelInfo})'
-                                        : guru.name,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                          items: <DropdownMenuItem<String>>[
+                            const DropdownMenuItem<String>(
+                              value: '',
+                              child: Text(
+                                'Belum ditetapkan',
+                                style: TextStyle(color: Color(0xFF64748B)),
+                              ),
+                            ),
+                            ...widget.teachers.map(
+                              (guru) => DropdownMenuItem<String>(
+                                value: guru.uid,
+                                child: Text(
+                                  guru.mapelInfo.isNotEmpty
+                                      ? '${guru.name} (${guru.mapelInfo})'
+                                      : guru.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                              )
-                              .toList(),
-                          selectedItemBuilder: (context) => widget.teachers
-                              .map(
-                                (guru) => Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    guru.mapelInfo.isNotEmpty
-                                        ? '${guru.name} (${guru.mapelInfo})'
-                                        : guru.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                              ),
+                            ),
+                          ],
+                          selectedItemBuilder: (context) => <Widget>[
+                            const Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                'Belum ditetapkan',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: Color(0xFF64748B)),
+                              ),
+                            ),
+                            ...widget.teachers.map(
+                              (guru) => Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  guru.mapelInfo.isNotEmpty
+                                      ? '${guru.name} (${guru.mapelInfo})'
+                                      : guru.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                              )
-                              .toList(),
-                          validator: (value) =>
-                              (value == null || value.trim().isEmpty)
-                                  ? 'Pilih guru pengampu terlebih dahulu'
-                                  : null,
+                              ),
+                            ),
+                          ],
                           onChanged: _isSaving
                               ? null
                               : (value) {
                                   setState(() {
-                                    _selectedTeacherUid = value;
+                                    _selectedTeacherUid = value ?? '';
                                     final _TeacherOption? picked =
                                         _selectedTeacher;
                                     if (picked != null &&
                                         picked.subjects.isNotEmpty) {
-                                      _selectedMapel = picked.subjects.first;
-                                      if (picked.subjects.first
+                                      final bool currentMatches =
+                                          _selectedMapel != null &&
+                                              picked.subjects.any(
+                                                (s) =>
+                                                    s.toLowerCase().trim() ==
+                                                    _selectedMapel!
+                                                        .toLowerCase()
+                                                        .trim(),
+                                              );
+                                      if (!currentMatches) {
+                                        _selectedMapel = picked.subjects.first;
+                                      }
+                                      if ((_selectedMapel ?? '')
                                           .toLowerCase()
                                           .contains('informatika')) {
                                         _ruangCtrl.text = 'Lab Komputer';
@@ -2114,22 +2099,22 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
                           width: double.infinity,
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFFEF3C7),
+                            color: const Color(0xFFF1F5F9),
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFFFCD34D)),
+                            border: Border.all(color: const Color(0xFFCBD5E1)),
                           ),
                           child: const Text(
-                            'Belum ada akun Guru di sistem. Tambahkan akun Guru terlebih dahulu melalui menu Pengguna.',
+                            'Belum ada akun Guru di sistem. Jadwal dapat disimpan terlebih dahulu dengan status Guru belum ditetapkan.',
                             style: TextStyle(
                               fontSize: 12,
-                              color: Color(0xFF78350F),
-                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF475569),
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                         ),
                       const SizedBox(height: 14),
 
-                      // 4. MATA PELAJARAN (Otomatis terkunci/tersaring sesuai guru pengampu)
+                      // 4. MATA PELAJARAN (Otomatis terkunci/tersaring sesuai guru pengampu bila dipilih)
                       Builder(
                         builder: (context) {
                           final _TeacherOption? activeTeacher =
@@ -2152,7 +2137,7 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
                             children: [
                               DropdownButtonFormField<String>(
                                 key: ValueKey<String>(
-                                  'mapel_${_selectedTeacherUid ?? 'none'}_${_selectedMapel ?? ''}',
+                                  'mapel_${_selectedTeacherUid.isEmpty ? 'none' : _selectedTeacherUid}_${_selectedMapel ?? ''}',
                                 ),
                                 initialValue:
                                     allowedSubjects.contains(_selectedMapel)
@@ -2319,7 +2304,7 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  onPressed: (_isSaving || !hasTeachers) ? null : _handleSave,
+                  onPressed: _isSaving ? null : _handleSave,
                   icon: _isSaving
                       ? const SizedBox(
                           width: 18,

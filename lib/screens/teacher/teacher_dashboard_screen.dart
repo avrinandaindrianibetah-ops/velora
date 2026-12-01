@@ -1637,14 +1637,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                             type: BottomNavigationBarType.fixed,
                             backgroundColor: Colors.white,
                             selectedItemColor: navyDark,
-                            unselectedItemColor: const Color(0xFF64748B),
-                            selectedLabelStyle: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            unselectedLabelStyle: const TextStyle(
-                              fontSize: 11,
-                            ),
+                            unselectedItemColor: AppTypography.inkMuted,
                             onTap: (index) {
                               setState(() {
                                 _currentIndex = index;
@@ -1691,31 +1684,12 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
       return AppBar(
         backgroundColor: navyDark,
         elevation: 0,
+        scrolledUnderElevation: 0,
         automaticallyImplyLeading: false,
         centerTitle: false,
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Rekap Kelas',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
-            ),
-            Text(
-              'SMA Negeri 2 Tondano',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                color: Colors.white70,
-              ),
-            ),
-          ],
+        title: AppTypography.buildAppBarTitle(
+          title: 'Rekap Kelas',
+          subtitle: 'SMA Negeri 2 Tondano',
         ),
       );
     }
@@ -1724,31 +1698,12 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
       return AppBar(
         backgroundColor: navyDark,
         elevation: 0,
+        scrolledUnderElevation: 0,
         automaticallyImplyLeading: false,
         centerTitle: false,
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Profil',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
-            ),
-            Text(
-              'SMA Negeri 2 Tondano',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                color: Colors.white70,
-              ),
-            ),
-          ],
+        title: AppTypography.buildAppBarTitle(
+          title: 'Profil',
+          subtitle: 'SMA Negeri 2 Tondano',
         ),
         actions: [
           IconButton(
@@ -1776,34 +1731,16 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
       );
     }
 
-    // Tab 0 — Header Beranda seragam dengan tab Pengguna
+    // Tab 0 — Header Beranda seragam dengan seluruh role
     return AppBar(
       backgroundColor: navyDark,
       elevation: 0,
+      scrolledUnderElevation: 0,
       automaticallyImplyLeading: false,
-      title: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Beranda',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
-            ),
-          ),
-          Text(
-            'SMA Negeri 2 Tondano',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11,
-              color: Colors.white70,
-            ),
-          ),
-        ],
+      centerTitle: false,
+      title: AppTypography.buildAppBarTitle(
+        title: 'Beranda',
+        subtitle: 'SMA Negeri 2 Tondano',
       ),
     );
   }
@@ -2921,11 +2858,12 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 'Waktu Mulai',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: Color(0xFF64748B),
+                                style: AppTypography.supporting(
+                                  fontSize: 10.5,
+                                  color: AppTypography.inkMuted,
+                                  height: 1.2,
                                 ),
                               ),
                               Text(
@@ -2934,12 +2872,12 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                                     : '--:-- WITA',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
+                                style: AppTypography.clockStatus(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
                                   color: canInteractSession
                                       ? navyDark
-                                      : const Color(0xFF94A3B8),
+                                      : AppTypography.inkHint,
                                 ),
                               ),
                             ],
@@ -2992,11 +2930,12 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 'Waktu Tutup',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: Color(0xFF64748B),
+                                style: AppTypography.supporting(
+                                  fontSize: 10.5,
+                                  color: AppTypography.inkMuted,
+                                  height: 1.2,
                                 ),
                               ),
                               Text(
@@ -3005,12 +2944,12 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                                     : '--:-- WITA',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
+                                style: AppTypography.clockStatus(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
                                   color: canInteractSession
                                       ? navyDark
-                                      : const Color(0xFF94A3B8),
+                                      : AppTypography.inkHint,
                                 ),
                               ),
                             ],
@@ -3041,17 +2980,17 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    'SMA Negeri 2 Tondano • Radius ${secSettings.schoolRadiusMeters.round()} m (Akurasi <= ${secSettings.maxGpsAccuracyMeters.round()} m)',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: Color(0xFF334155),
-                      fontWeight: FontWeight.w500,
-                      height: 1.3,
+                    child: Text(
+                      'SMA Negeri 2 Tondano • Radius ${secSettings.schoolRadiusMeters.round()} m (Akurasi <= ${secSettings.maxGpsAccuracyMeters.round()} m)',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.clockStatus(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: AppTypography.inkSecondary,
+                        height: 1.3,
+                      ),
                     ),
-                  ),
                 ),
               ],
             ),
@@ -4213,9 +4152,9 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                   backgroundColor: statusBg,
                   child: Text(
                     nama.isNotEmpty ? nama[0].toUpperCase() : 'S',
-                    style: TextStyle(
+                    style: AppTypography.primaryInfo(
                       fontSize: 15,
-                      fontWeight: FontWeight.bold,
+                      fontWeight: FontWeight.w600,
                       color: statusColor,
                     ),
                   ),
@@ -4229,9 +4168,9 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                         nama,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
+                        style: AppTypography.primaryInfo(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
                           color: navyDark,
                         ),
                       ),
@@ -4240,18 +4179,20 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                         'NISN: $nisn',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Color(0xFF64748B),
+                        style: AppTypography.clockStatus(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: AppTypography.inkMuted,
                         ),
                       ),
                       Text(
                         kelas,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Color(0xFF64748B),
+                        style: AppTypography.supporting(
+                          fontSize: 11.5,
+                          color: AppTypography.inkMuted,
+                          height: 1.3,
                         ),
                       ),
                     ],
@@ -4356,6 +4297,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 label: 'NIP',
                 value: hasValidNip ? trimmedNip : 'Belum diatur',
                 isMutedValue: !hasValidNip,
+                isNumericOrCode: hasValidNip,
               ),
               ProfileSharedWidgets.buildInfoRow(
                 icon: Icons.menu_book_outlined,
@@ -4385,21 +4327,22 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                     color: const Color(0xFFE1F7EE),
                     borderRadius: BorderRadius.circular(20),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
+                      const Icon(
                         Icons.check_circle_rounded,
                         size: 13,
                         color: greenSuccess,
                       ),
-                      SizedBox(width: 4),
+                      const SizedBox(width: 4),
                       Text(
                         'Multiperangkat',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
+                        style: AppTypography.subtitle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
                           color: greenSuccess,
+                          height: 1.2,
                         ),
                       ),
                     ],
@@ -4481,30 +4424,9 @@ class _ManualAttendanceOverridePageState
           onPressed: () => Navigator.of(context).pop(),
         ),
         titleSpacing: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Ubah Status Kehadiran',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            Text(
-              '${widget.studentClass} • ${widget.teacherMapel}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white70,
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
+        title: AppTypography.buildAppBarTitle(
+          title: 'Ubah Status Kehadiran',
+          subtitle: '${widget.studentClass} • ${widget.teacherMapel}',
         ),
       ),
       body: ResponsiveContainer(

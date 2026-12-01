@@ -67,30 +67,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         elevation: 0,
         scrolledUnderElevation: 0,
         automaticallyImplyLeading: false,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _getAppBarTitle(),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.headingStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-            Text(
-              'SMA Negeri 2 Tondano',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.bodyStyle(
-                fontSize: 11.5,
-                color: Colors.white70,
-                height: 1.25,
-              ),
-            ),
-          ],
+        title: AppTypography.buildAppBarTitle(
+          title: _getAppBarTitle(),
+          subtitle: 'SMA Negeri 2 Tondano',
         ),
         actions: [
           if (_currentIndex == 2)
@@ -143,19 +122,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         type: BottomNavigationBarType.fixed,
         backgroundColor: Colors.white,
         selectedItemColor: _navyPrimary,
-        unselectedItemColor: const Color(0xFF64748B),
-        selectedLabelStyle: AppTypography.bodyStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: _navyPrimary,
-          height: 1.2,
-        ),
-        unselectedLabelStyle: AppTypography.bodyStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w500,
-          color: const Color(0xFF64748B),
-          height: 1.2,
-        ),
+        unselectedItemColor: AppTypography.inkMuted,
         onTap: _switchToTab,
         items: const [
           BottomNavigationBarItem(
@@ -947,11 +914,11 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
       padding: const EdgeInsets.only(left: 2),
       child: Text(
         text,
-        style: AppTypography.headingStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
+        style: AppTypography.groupLabel(
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
           color: AppTypography.inkMuted,
-          letterSpacing: 0.6,
+          letterSpacing: 0.5,
         ),
       ),
     );
@@ -1038,10 +1005,10 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
                                 const SizedBox(width: 6),
                                 Text(
                                   'Aktif • ${_formatWitaClock(_lastSyncedAt)}',
-                                  style: AppTypography.tabularNumStyle(
-                                    fontSize: 11,
+                                  style: AppTypography.clockStatus(
+                                    fontSize: 11.5,
                                     fontWeight: FontWeight.w500,
-                                    color: Colors.white.withValues(alpha: 0.86),
+                                    color: Colors.white.withValues(alpha: 0.88),
                                   ),
                                 ),
                               ],
@@ -1065,13 +1032,9 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
                                 alignment: Alignment.centerLeft,
                                 child: Text(
                                   mainPercentage,
-                                  style: AppTypography.tabularNumStyle(
+                                  style: AppTypography.heroMetric(
                                     fontSize: 30,
-                                    fontWeight: FontWeight.w700,
                                     color: Colors.white,
-                                    height: 1.1,
-                                    letterSpacing: -0.5,
-                                    useDisplayFont: true,
                                   ),
                                 ),
                               ),
@@ -1080,11 +1043,12 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
                                 captionText,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: AppTypography.tabularNumStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w400,
+                                style: AppTypography.supporting(
+                                  fontSize: 12.5,
                                   color: Colors.white.withValues(alpha: 0.78),
-                                  height: 1.25,
+                                  height: 1.3,
+                                ).copyWith(
+                                  fontFeatures: AppTypography.tabularFeatures,
                                 ),
                               ),
                             ],
@@ -1601,11 +1565,11 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
                       item.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTypography.headingStyle(
-                        fontSize: 13,
+                      style: AppTypography.primaryInfo(
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: _navyPrimary,
-                        height: 1.25,
+                        height: 1.28,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -1613,11 +1577,11 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
                       item.subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTypography.tabularNumStyle(
-                        fontSize: 11.5,
+                      style: AppTypography.clockStatus(
+                        fontSize: 12,
                         fontWeight: FontWeight.w400,
                         color: AppTypography.inkMuted,
-                        height: 1.25,
+                        height: 1.3,
                       ),
                     ),
                   ],

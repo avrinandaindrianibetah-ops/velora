@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../core/theme/app_typography.dart';
 import '../../services/notification_service.dart';
 import '../../widgets/common/responsive_container.dart';
 
@@ -153,13 +154,9 @@ class _StudentNotificationsScreenState
               ),
               onPressed: () => Navigator.of(context).pop(false),
             ),
-            title: const Text(
+            title: Text(
               'Notifikasi',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
+              style: AppTypography.pageTitle(color: Colors.white),
             ),
             actions: [
               TextButton(

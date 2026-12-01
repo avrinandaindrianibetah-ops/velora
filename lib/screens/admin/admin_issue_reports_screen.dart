@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../core/theme/app_typography.dart';
 import '../../services/notification_service.dart';
 import '../../widgets/common/responsive_container.dart';
 
@@ -135,29 +136,9 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
           ),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Laporan Kendala',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
-            ),
-            Text(
-              'SMA Negeri 2 Tondano',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                color: Colors.white70,
-              ),
-            ),
-          ],
+        title: AppTypography.buildAppBarTitle(
+          title: 'Laporan Kendala',
+          subtitle: 'SMA Negeri 2 Tondano',
         ),
       ),
       body: ResponsiveContainer(
@@ -798,30 +779,9 @@ class _AdminIssueReportDetailPageState
           onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
         ),
         titleSpacing: 0,
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Tindak Lanjut Laporan Kendala',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            Text(
-              'SMA Negeri 2 Tondano',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white70,
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
+        title: AppTypography.buildAppBarTitle(
+          title: 'Tindak Lanjut Laporan Kendala',
+          subtitle: 'SMA Negeri 2 Tondano',
         ),
       ),
       body: ResponsiveContainer(

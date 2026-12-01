@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import '../../core/theme/app_typography.dart';
 
 class ProfileSharedWidgets {
   ProfileSharedWidgets._();
 
-  static const Color navyDark = Color(0xFF0B2454);
-  static const Color brightBlue = Color(0xFF1769D2);
+  static const Color navyDark = Color(0xFF0B1F4B);
+  static const Color brightBlue = Color(0xFF1E5AA8);
   static const Color bgSoft = Color(0xFFF3F6FC);
   static const Color iconTileBg = Color(0xFFEEF3FB);
   static const Color greenSuccess = Color(0xFF19B77A);
@@ -18,7 +19,9 @@ class ProfileSharedWidgets {
         .toList();
     if (words.isEmpty) return '';
     if (words.length == 1) {
-      return words.first.substring(0, words.first.length >= 2 ? 2 : 1).toUpperCase();
+      return words.first
+          .substring(0, words.first.length >= 2 ? 2 : 1)
+          .toUpperCase();
     }
     return '${words.first[0]}${words[1][0]}'.toUpperCase();
   }
@@ -63,11 +66,11 @@ class ProfileSharedWidgets {
               child: initials.isNotEmpty
                   ? Text(
                       initials,
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
+                      style: AppTypography.primaryInfo(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w600,
                         color: Colors.white,
-                        letterSpacing: 0.5,
+                        letterSpacing: 0.4,
                       ),
                     )
                   : Icon(roleIcon, size: 30, color: Colors.white),
@@ -82,9 +85,9 @@ class ProfileSharedWidgets {
                   namaLengkap,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.bold,
+                  style: AppTypography.primaryInfo(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
                     color: navyDark,
                     height: 1.25,
                   ),
@@ -106,10 +109,11 @@ class ProfileSharedWidgets {
                       const SizedBox(width: 5),
                       Text(
                         roleLabel,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
+                        style: AppTypography.subtitle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
                           color: roleBadgeTextColor,
+                          height: 1.2,
                         ),
                       ),
                     ],
@@ -121,10 +125,11 @@ class ProfileSharedWidgets {
                     idLine.trim(),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: AppTypography.clockStatus(
                       fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF64748B),
+                      fontWeight: FontWeight.w500,
+                      color: AppTypography.inkMuted,
+                      letterSpacing: 0.15,
                     ),
                   ),
                 ],
@@ -181,9 +186,9 @@ class ProfileSharedWidgets {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
+                  style: AppTypography.sectionTitle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w600,
                     color: navyDark,
                   ),
                 ),
@@ -202,8 +207,23 @@ class ProfileSharedWidgets {
     required String label,
     String? value,
     bool isMutedValue = false,
+    bool isNumericOrCode = false,
     Widget? trailingWidget,
   }) {
+    final TextStyle valueStyle = isNumericOrCode
+        ? AppTypography.clockStatus(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: isMutedValue ? AppTypography.inkHint : navyDark,
+            letterSpacing: 0.25,
+          )
+        : AppTypography.subtitle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: isMutedValue ? AppTypography.inkHint : AppTypography.inkBody,
+            height: 1.35,
+          );
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -219,10 +239,10 @@ class ProfileSharedWidgets {
         const SizedBox(width: 10),
         Text(
           label,
-          style: const TextStyle(
+          style: AppTypography.supporting(
             fontSize: 12.5,
-            color: Color(0xFF64748B),
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w400,
+            color: AppTypography.inkMuted,
           ),
         ),
         const SizedBox(width: 12),
@@ -237,12 +257,7 @@ class ProfileSharedWidgets {
                   textAlign: TextAlign.end,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight:
-                        isMutedValue ? FontWeight.w500 : FontWeight.bold,
-                    color: isMutedValue ? const Color(0xFF94A3B8) : navyDark,
-                  ),
+                  style: valueStyle,
                 ),
         ),
       ],
@@ -276,10 +291,10 @@ class ProfileSharedWidgets {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: AppTypography.supporting(
                   fontSize: 12.5,
-                  color: Color(0xFF64748B),
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w400,
+                  color: AppTypography.inkMuted,
                 ),
               ),
             ),
@@ -291,10 +306,9 @@ class ProfileSharedWidgets {
           child: items.isEmpty
               ? Text(
                   emptyText,
-                  style: const TextStyle(
+                  style: AppTypography.supporting(
                     fontSize: 12.5,
-                    color: Color(0xFF94A3B8),
-                    fontWeight: FontWeight.w500,
+                    color: AppTypography.inkHint,
                   ),
                 )
               : Wrap(
@@ -312,10 +326,11 @@ class ProfileSharedWidgets {
                       ),
                       child: Text(
                         item,
-                        style: const TextStyle(
+                        style: AppTypography.subtitle(
                           fontSize: 12.5,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w500,
                           color: navyDark,
+                          height: 1.25,
                         ),
                       ),
                     );
@@ -375,9 +390,9 @@ class ProfileSharedWidgets {
                     headerTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
+                    style: AppTypography.sectionTitle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
                       color: navyDark,
                     ),
                   ),
@@ -420,8 +435,8 @@ class ProfileSharedWidgets {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13.5,
+                  style: AppTypography.primaryInfo(
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w600,
                     color: navyDark,
                   ),
@@ -431,7 +446,7 @@ class ProfileSharedWidgets {
               const Icon(
                 Icons.chevron_right_rounded,
                 size: 20,
-                color: Color(0xFF64748B),
+                color: AppTypography.inkMuted,
               ),
             ],
           ),
@@ -445,15 +460,15 @@ class ProfileSharedWidgets {
   }) {
     return Padding(
       padding: padding,
-      child: const SizedBox(
+      child: SizedBox(
         width: double.infinity,
         child: Text(
           '© 2026 VELORA',
           textAlign: TextAlign.center,
-          style: TextStyle(
+          style: AppTypography.supporting(
             fontSize: 12,
-            color: Color(0xFF94A3B8),
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w400,
+            color: AppTypography.inkMuted,
           ),
         ),
       ),

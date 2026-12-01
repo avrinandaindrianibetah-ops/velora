@@ -228,13 +228,9 @@ class AboutVeloraScreen extends StatelessWidget {
           ),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text(
+        title: Text(
           'Tentang VELORA',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: Colors.white,
-          ),
+          style: AppTypography.pageTitle(color: Colors.white),
         ),
       ),
       body: ResponsiveContainer(

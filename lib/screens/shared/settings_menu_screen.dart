@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../../core/theme/app_typography.dart';
 import '../../widgets/common/profile_shared_widgets.dart';
 import '../../widgets/common/responsive_container.dart';
 import '../../services/notification_service.dart';
@@ -145,13 +146,9 @@ class SettingsMenuScreen extends StatelessWidget {
           ),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text(
+        title: Text(
           'Menu',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: Colors.white,
-          ),
+          style: AppTypography.pageTitle(color: Colors.white),
         ),
       ),
       body: ResponsiveContainer(

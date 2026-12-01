@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../core/theme/app_typography.dart';
 import '../../data/repositories/class_service.dart';
 import '../../data/repositories/schedule_import_service.dart';
 import '../../widgets/common/responsive_container.dart';
@@ -339,29 +340,9 @@ class _AdminClassesScreenState extends State<AdminClassesScreen> {
                   ),
                   onPressed: () => Navigator.of(context).pop(),
                 ),
-                title: const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Kelola Kelas',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
-                    ),
-                    Text(
-                      'SMA Negeri 2 Tondano • Daftar Kelas',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.white70,
-                      ),
-                    ),
-                  ],
+                title: AppTypography.buildAppBarTitle(
+                  title: 'Kelola Kelas',
+                  subtitle: 'SMA Negeri 2 Tondano • Daftar Kelas',
                 ),
               ),
               floatingActionButton: FloatingActionButton.extended(
@@ -1010,30 +991,9 @@ class _ClassFormPageState extends State<_ClassFormPage> {
           onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
         ),
         titleSpacing: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _isEdit ? 'Edit Kelas' : 'Tambah Kelas',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const Text(
-              'SMA Negeri 2 Tondano',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white70,
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
+        title: AppTypography.buildAppBarTitle(
+          title: _isEdit ? 'Edit Kelas' : 'Tambah Kelas',
+          subtitle: 'SMA Negeri 2 Tondano',
         ),
       ),
       body: ResponsiveContainer(

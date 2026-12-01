@@ -8,6 +8,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:csv/csv.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/academic_year_helper.dart';
 import '../../core/utils/platform_io_helper.dart';
 import '../../data/repositories/class_service.dart';
 import '../../data/repositories/schedule_import_service.dart';
@@ -17,7 +18,6 @@ import '../../widgets/common/responsive_container.dart';
 import '../../widgets/common/student_attendance_history_widgets.dart';
 import '../../widgets/pickers/grouped_class_picker.dart';
 import '../../widgets/pickers/subject_picker_sheet.dart';
-import '../../widgets/pickers/teacher_code_picker_sheet.dart';
 
 class AdminUserFormSheet {
   static Future<String> _createAuthUserWithoutLogout(
@@ -171,7 +171,7 @@ class AdminUserFormSheet {
                 (extra.isNotEmpty
                     ? extra
                     : ClassService.standardClassNames.first),
-            'tahun_ajaran': '2026/2027',
+            'tahun_ajaran': AcademicYearHelper.getCurrentAcademicYear(),
             'semester': 'Ganjil',
             'status_akun': 'Aktif',
             'status': 'Aktif',
@@ -225,7 +225,7 @@ class AdminUserFormSheet {
   static Future<void> deleteUserDocAndLinkedDevices(String docId) async {
     final FirebaseFirestore db = FirebaseFirestore.instance;
 
-    // Safe Unlink: lepaskan `guru_uid` & `guru_nama` tanpa menghapus jadwal atau `kode_guru`
+    // Safe Unlink: lepaskan `guru_uid` & `guru_nama` tanpa menghapus jadwal
     try {
       await ScheduleImportService.unlinkTeacherFromSchedules(docId);
     } catch (_) {}
@@ -407,12 +407,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
   static const Color _fieldBorder = Color(0xFFDCE5F2);
   static const Color _dangerRed = Color(0xFFDC2626);
 
-  static const List<String> _defaultAcademicYears = <String>[
-    '2025/2026',
-    '2026/2027',
-    '2027/2028',
-  ];
-
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _idCtrl = TextEditingController();
@@ -421,22 +415,18 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
 
   late List<String> _availableAcademicYears;
   late List<SubjectItem> _availableSubjectItems;
-  List<TeacherCodeSummary> _teacherCodeSummaries = const <TeacherCodeSummary>[];
-  bool _isLoadingTeacherCodes = true;
 
   String _selectedRole = 'siswa';
   String _initialRole = 'siswa';
   String _initialSavedId = '';
 
   String? _selectedKelas;
-  String _selectedTahunAjaran = '2026/2027';
+  late String _selectedTahunAjaran;
   String _selectedSemester = 'Ganjil';
   String _initialAccountStatus = 'Aktif';
   String _selectedAccountStatus = 'Aktif';
   final Set<String> _selectedMapel = <String>{};
   final Set<String> _selectedKelasAmpu = <String>{};
-  String _initialKodeGuru = '';
-  String _selectedKodeGuru = '';
 
   String _nextAutoAdminId = 'ADMIN-SMAN2-01';
   bool _isLoadingAdminId = true;
@@ -449,7 +439,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
 
   String? _emailServerError;
   String? _passwordServerError;
-  String? _kodeGuruConflictError;
   String? _generalErrorBanner;
 
   bool get _isEdit => widget.docId != null;
@@ -457,12 +446,18 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
   @override
   void initState() {
     super.initState();
-    _availableAcademicYears = List<String>.from(_defaultAcademicYears);
+    final Map<String, dynamic>? data = widget.initialData;
+    final String existingYear =
+        (data?['tahun_ajaran'] ?? '').toString().trim();
+    _selectedTahunAjaran =
+        AcademicYearHelper.normalizeAcademicYear(existingYear);
+    _availableAcademicYears = AcademicYearHelper.getAcademicYearOptions(
+      includeIfPresent: _isEdit ? existingYear : null,
+    );
     _availableSubjectItems = List<SubjectItem>.from(
       SubjectService.defaultSubjects,
     );
 
-    final Map<String, dynamic>? data = widget.initialData;
     if (data != null) {
       _nameCtrl.text = (data['nama_lengkap'] ?? '').toString().trim();
       _initialSavedId =
@@ -486,13 +481,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
         _selectedKelas =
             ClassService.normalizeToStandardClassName(existingKelas) ??
                 existingKelas;
-      }
-
-      final String existingYear =
-          (data['tahun_ajaran'] ?? '').toString().trim();
-      if (existingYear.isNotEmpty && existingYear != '-') {
-        _addUniqueOption(_availableAcademicYears, existingYear);
-        _selectedTahunAjaran = existingYear;
       }
 
       final String existingSemester =
@@ -532,18 +520,9 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
           ClassService.normalizeToStandardClassName(kelas) ?? kelas,
         );
       }
-
-      final String existingKodeGuru =
-          (data['kode_guru'] ?? data['kodeGuru'] ?? '')
-              .toString()
-              .trim()
-              .toUpperCase();
-      _initialKodeGuru = existingKodeGuru;
-      _selectedKodeGuru = existingKodeGuru;
     }
 
     _loadFirestoreOptionsAndAdminId();
-    _loadTeacherCodeSummaries();
   }
 
   @override
@@ -567,43 +546,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
     _availableSubjectItems.add(
       SubjectItem(id: '', nama: clean, kategori: kategori),
     );
-    return clean;
-  }
-
-  TeacherCodeSummary? _findSummaryForCode(String code) {
-    final String clean = code.trim().toUpperCase();
-    if (clean.isEmpty) return null;
-    for (final TeacherCodeSummary item in _teacherCodeSummaries) {
-      if (item.code == clean) return item;
-    }
-    return null;
-  }
-
-  Future<void> _loadTeacherCodeSummaries() async {
-    try {
-      final List<TeacherCodeSummary> summaries =
-          await ScheduleImportService.fetchTeacherCodeSummaries();
-      if (!mounted) return;
-      setState(() {
-        _teacherCodeSummaries = summaries;
-        _isLoadingTeacherCodes = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _isLoadingTeacherCodes = false);
-    }
-  }
-
-  String _addUniqueOption(List<String> target, String candidate) {
-    final String clean = candidate.trim();
-    if (clean.isEmpty || clean == '-') return clean;
-    final int existingIndex = target.indexWhere(
-      (item) => item.toLowerCase() == clean.toLowerCase(),
-    );
-    if (existingIndex != -1) {
-      return target[existingIndex];
-    }
-    target.add(clean);
     return clean;
   }
 
@@ -656,7 +598,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
       final List<SubjectItem> masterSubjects = results[1] as List<SubjectItem>;
 
       final List<String> extraSubjects = <String>[];
-      final List<String> extraYears = <String>[];
 
       int adminCount = 0;
       int maxAdminSeq = 0;
@@ -694,11 +635,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
             extraSubjects.add(m);
           }
         }
-
-        final String tahun = (data['tahun_ajaran'] ?? '').toString().trim();
-        if (RegExp(r'^\d{4}/\d{4}$').hasMatch(tahun)) {
-          extraYears.add(tahun);
-        }
       }
 
       final int nextSeq = math.max(adminCount, maxAdminSeq) + 1;
@@ -707,7 +643,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
 
       if (!mounted) return;
       extraSubjects.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-      extraYears.sort();
 
       setState(() {
         _nextAutoAdminId = generatedId;
@@ -725,9 +660,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
         }
         for (final String s in extraSubjects) {
           _upsertSubjectItem(s);
-        }
-        for (final String y in extraYears) {
-          _addUniqueOption(_availableAcademicYears, y);
         }
 
         // Jika admin sudah memilih peran Admin saat query selesai, isi otomatis ID Admin
@@ -764,7 +696,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
 
       _emailServerError = null;
       _passwordServerError = null;
-      _kodeGuruConflictError = null;
       _generalErrorBanner = null;
       _hasAttemptedSubmit = false;
       _hasInteractedMapel = false;
@@ -923,107 +854,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
     );
   }
 
-  bool _isSetMatchingCaseInsensitive(
-    Iterable<String> current,
-    Iterable<String> target,
-  ) {
-    final Set<String> a = current
-        .map((e) => e.trim().toLowerCase())
-        .where((e) => e.isNotEmpty)
-        .toSet();
-    final Set<String> b = target
-        .map((e) => e.trim().toLowerCase())
-        .where((e) => e.isNotEmpty)
-        .toSet();
-    return a.length == b.length && a.containsAll(b);
-  }
-
-  bool _shouldShowSyncScheduleSuggestion(TeacherCodeSummary? summary) {
-    if (_selectedRole != 'guru' || _selectedKodeGuru.isEmpty) return false;
-    if (summary == null) return false;
-    if (summary.subjects.isEmpty && summary.classes.isEmpty) return false;
-    if (_selectedMapel.isEmpty && _selectedKelasAmpu.isEmpty) return false;
-
-    final bool mapelAligned = summary.subjects.isEmpty ||
-        _isSetMatchingCaseInsensitive(_selectedMapel, summary.subjects);
-    final bool kelasAligned = summary.classes.isEmpty ||
-        _isSetMatchingCaseInsensitive(_selectedKelasAmpu, summary.classes);
-    return !(mapelAligned && kelasAligned);
-  }
-
-  void _applyScheduleSummaryToForm(TeacherCodeSummary summary) {
-    setState(() {
-      if (summary.subjects.isNotEmpty) {
-        _selectedMapel.clear();
-        for (final String mapel in summary.subjects) {
-          final String canonical = _upsertSubjectItem(mapel);
-          _selectedMapel.add(canonical);
-        }
-        _hasInteractedMapel = true;
-      }
-      if (summary.classes.isNotEmpty) {
-        _selectedKelasAmpu
-          ..clear()
-          ..addAll(summary.classes);
-        _hasInteractedKelasAmpu = true;
-      }
-      _generalErrorBanner = null;
-    });
-  }
-
-  Future<void> _openTeacherCodePicker() async {
-    if (_isLoading) return;
-    FocusScope.of(context).unfocus();
-
-    if (_isLoadingTeacherCodes && _teacherCodeSummaries.isEmpty) {
-      await _loadTeacherCodeSummaries();
-    }
-    if (!mounted) return;
-
-    final List<TeacherCodeSummary> summaries = _teacherCodeSummaries.isNotEmpty
-        ? _teacherCodeSummaries
-        : ScheduleImportService.officialTeacherCodes
-            .map(
-              (code) => TeacherCodeSummary(
-                code: code,
-                subjects: const <String>[],
-                classes: const <String>[],
-                sessionCount: 0,
-              ),
-            )
-            .toList();
-
-    final String? picked = await showTeacherCodePickerSheet(
-      context: context,
-      summaries: summaries,
-      selectedCode: _selectedKodeGuru,
-      currentUserUid: widget.docId,
-    );
-    if (picked == null || !mounted) return;
-
-    final String cleanCode = picked.trim().toUpperCase();
-    final TeacherCodeSummary? summary = _findSummaryForCode(cleanCode);
-    final bool canAutoPrefill = cleanCode.isNotEmpty &&
-        _selectedMapel.isEmpty &&
-        _selectedKelasAmpu.isEmpty &&
-        summary != null &&
-        (summary.subjects.isNotEmpty || summary.classes.isNotEmpty);
-
-    setState(() {
-      _selectedKodeGuru = cleanCode;
-      _kodeGuruConflictError = null;
-      _generalErrorBanner = null;
-
-      if (canAutoPrefill) {
-        for (final String mapel in summary.subjects) {
-          final String canonical = _upsertSubjectItem(mapel);
-          _selectedMapel.add(canonical);
-        }
-        _selectedKelasAmpu.addAll(summary.classes);
-      }
-    });
-  }
-
   Future<void> _openMultiSubjectPicker() async {
     if (_isLoading) return;
     FocusScope.of(context).unfocus();
@@ -1082,190 +912,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
         ..addAll(picked);
       _generalErrorBanner = null;
     });
-  }
-
-  Widget _buildTeacherCodeField() {
-    final TeacherCodeSummary? summary = _findSummaryForCode(_selectedKodeGuru);
-    final bool hasCode = _selectedKodeGuru.isNotEmpty;
-    final bool hasError = _kodeGuruConflictError != null;
-    final bool showSyncAction = _shouldShowSyncScheduleSuggestion(summary);
-
-    final String summaryLine = summary != null && summary.subjects.isNotEmpty
-        ? '${summary.subjects.join(', ')} • ${summary.sessionCount} sesi'
-        : (summary != null ? '${summary.sessionCount} sesi' : '');
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Material(
-          color: _softBg,
-          borderRadius: BorderRadius.circular(14),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(14),
-            onTap: _isLoading ? null : _openTeacherCodePicker,
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: hasError ? _dangerRed : _fieldBorder,
-                  width: hasError ? 1.4 : 1.0,
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.badge_outlined,
-                        size: 17,
-                        color: hasError ? _dangerRed : _navyDark,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Inisial Jadwal',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.headingStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: hasError ? _dangerRed : _navyDark,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        'Opsional',
-                        style: AppTypography.bodyStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w500,
-                          color: AppTypography.inkMuted,
-                          height: 1.2,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 9),
-                  Row(
-                    children: [
-                      if (!hasCode)
-                        Expanded(
-                          child: Text(
-                            'Belum ditautkan',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.bodyStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w500,
-                              color: AppTypography.inkHint,
-                              height: 1.3,
-                            ),
-                          ),
-                        )
-                      else ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _navyDark,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            _selectedKodeGuru,
-                            style: AppTypography.headingStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                              letterSpacing: 0.3,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            summaryLine.isNotEmpty
-                                ? summaryLine
-                                : 'Inisial $_selectedKodeGuru',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.tabularNumStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w500,
-                              color: AppTypography.inkBody,
-                              height: 1.3,
-                            ),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(width: 6),
-                      const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        size: 20,
-                        color: _navyDark,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        if (hasError)
-          Padding(
-            padding: const EdgeInsets.only(top: 5, left: 10),
-            child: Text(
-              _kodeGuruConflictError!,
-              style: AppTypography.bodyStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w500,
-                color: _dangerRed,
-                height: 1.3,
-              ),
-            ),
-          ),
-        if (showSyncAction && summary != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 6, left: 4),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: _isLoading
-                  ? null
-                  : () => _applyScheduleSummaryToForm(summary),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.sync_rounded,
-                      size: 14,
-                      color: _brightBlue,
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        'Sesuaikan mapel & kelas dengan jadwal $_selectedKodeGuru',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.bodyStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: _brightBlue,
-                          height: 1.25,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
   }
 
   Widget _buildCompactMultiSelectField({
@@ -1516,7 +1162,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
     setState(() {
       _emailServerError = null;
       _passwordServerError = null;
-      _kodeGuruConflictError = null;
       _generalErrorBanner = null;
       _hasAttemptedSubmit = true;
     });
@@ -1549,27 +1194,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
     setState(() => _isLoading = true);
 
     try {
-      // Validasi integritas 1-to-1 `kode_guru` sebelum membuat/menyimpan akun
-      if (_selectedRole == 'guru' && _selectedKodeGuru.isNotEmpty) {
-        final ({String uid, String nama})? conflict =
-            await ScheduleImportService.findTeacherCodeConflict(
-          kodeGuru: _selectedKodeGuru,
-          excludeUid: widget.docId,
-        );
-        if (conflict != null) {
-          _loadTeacherCodeSummaries();
-          if (!mounted) return;
-          final String msg =
-              'Inisial $_selectedKodeGuru sudah digunakan oleh ${conflict.nama}';
-          setState(() {
-            _isLoading = false;
-            _kodeGuruConflictError = msg;
-            _generalErrorBanner = msg;
-          });
-          return;
-        }
-      }
-
       final String idValue = _selectedRole == 'admin' &&
               _idCtrl.text.trim().isEmpty
           ? _nextAutoAdminId
@@ -1617,7 +1241,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
           payload['mapel_ampu'] = mapelList;
           payload['kelas_ampu'] = kelasList;
           payload['kelasMengajar'] = kelasList;
-          payload['kode_guru'] = _selectedKodeGuru;
         }
 
         await FirebaseFirestore.instance
@@ -1625,20 +1248,8 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
             .doc(uid)
             .set(payload);
 
-        int linkedScheduleCount = 0;
-        if (_selectedRole == 'guru' && _selectedKodeGuru.isNotEmpty) {
-          linkedScheduleCount =
-              await ScheduleImportService.syncTeacherToSchedules(
-            guruUid: uid,
-            guruNama: nama,
-            kodeGuru: _selectedKodeGuru,
-          );
-        }
-
         await FirebaseFirestore.instance.collection('audit_logs').add({
-          'action': linkedScheduleCount > 0
-              ? 'Menambahkan guru $nama (inisial $_selectedKodeGuru, tertaut ke $linkedScheduleCount jadwal)'
-              : 'Menambahkan pengguna baru ($nama)',
+          'action': 'Menambahkan pengguna baru ($nama)',
           'actor_name': actorName,
           'category': 'Kelola Data',
           'badge': 'Pengguna',
@@ -1649,13 +1260,9 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
         final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
         Navigator.of(context).pop(true);
         messenger.showSnackBar(
-          SnackBar(
+          const SnackBar(
             behavior: SnackBarBehavior.floating,
-            content: Text(
-              linkedScheduleCount > 0
-                  ? 'Akun guru tersimpan dan ditautkan ke $linkedScheduleCount sesi jadwal $_selectedKodeGuru'
-                  : 'Akun berhasil dibuat',
-            ),
+            content: Text('Akun berhasil dibuat'),
             backgroundColor: AppColors.success,
           ),
         );
@@ -1670,10 +1277,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
           'role': _selectedRole,
           'jurusan': FieldValue.delete(),
         };
-
-        if (changedFromGuruToOther) {
-          updatePayload['kode_guru'] = '';
-        }
 
         if (_selectedRole == 'siswa') {
           updatePayload['kelas'] =
@@ -1702,7 +1305,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
           updatePayload['mapel_ampu'] = mapelList;
           updatePayload['kelas_ampu'] = kelasList;
           updatePayload['kelasMengajar'] = kelasList;
-          updatePayload['kode_guru'] = _selectedKodeGuru;
         }
 
         await FirebaseFirestore.instance
@@ -1710,11 +1312,7 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
             .doc(widget.docId!)
             .set(updatePayload, SetOptions(merge: true));
 
-        int linkedScheduleCount = 0;
         int unlinkedScheduleCount = 0;
-        final String effectiveNewCode =
-            _selectedRole == 'guru' ? _selectedKodeGuru : '';
-
         if (changedFromGuruToOther) {
           // Safe Unlink wajib saat peran diubah dari guru ke siswa/admin
           unlinkedScheduleCount =
@@ -1722,12 +1320,10 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
             widget.docId!,
           );
         } else if (_selectedRole == 'guru') {
-          linkedScheduleCount =
-              await ScheduleImportService.syncTeacherToSchedules(
+          // Perbarui `guru_nama` hanya pada jadwal yang sudah tertaut via `guru_uid`
+          await ScheduleImportService.syncLinkedTeacherNameInSchedules(
             guruUid: widget.docId!,
             guruNama: nama,
-            kodeGuru: effectiveNewCode,
-            previousKodeGuru: _initialKodeGuru,
           );
         }
 
@@ -1743,9 +1339,7 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
             });
           } else {
             await FirebaseFirestore.instance.collection('audit_logs').add({
-              'action': linkedScheduleCount > 0
-                  ? 'Memperbarui guru $nama (inisial $effectiveNewCode, tertaut ke $linkedScheduleCount jadwal)'
-                  : 'Memperbarui data $_selectedRole ($nama)',
+              'action': 'Memperbarui data $_selectedRole ($nama)',
               'actor_name': actorName,
               'category': 'Kelola Data',
               'badge': 'Data',
@@ -1764,14 +1358,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
         } else if (changedFromGuruToOther && unlinkedScheduleCount > 0) {
           successMsg =
               'Peran diperbarui dan tautan $unlinkedScheduleCount jadwal telah dilepas.';
-        } else if (_selectedRole == 'guru' &&
-            effectiveNewCode.isNotEmpty &&
-            linkedScheduleCount > 0) {
-          successMsg =
-              'Akun guru tersimpan dan ditautkan ke $linkedScheduleCount sesi jadwal $effectiveNewCode';
-        } else if (_initialKodeGuru.isNotEmpty && effectiveNewCode.isEmpty) {
-          successMsg =
-              'Akun guru tersimpan dan tautan jadwal $_initialKodeGuru telah dilepas.';
         } else {
           successMsg = 'Data pengguna berhasil diperbarui';
         }
@@ -1783,14 +1369,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
           ),
         );
       }
-    } on StateError catch (e) {
-      if (!mounted) return;
-      final String msg = e.message.toString();
-      setState(() {
-        _isLoading = false;
-        _kodeGuruConflictError = msg;
-        _generalErrorBanner = msg;
-      });
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
       String? emailErr;
@@ -1882,31 +1460,9 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
           onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
         ),
         titleSpacing: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _isEdit ? 'Edit Pengguna' : 'Tambah Pengguna',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.headingStyle(
-                color: Colors.white,
-                fontSize: 16.5,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            Text(
-              'SMA Negeri 2 Tondano',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.bodyStyle(
-                color: Colors.white70,
-                fontSize: 11.5,
-                fontWeight: FontWeight.w500,
-                height: 1.25,
-              ),
-            ),
-          ],
+        title: AppTypography.buildAppBarTitle(
+          title: _isEdit ? 'Edit Pengguna' : 'Tambah Pengguna',
+          subtitle: 'SMA Negeri 2 Tondano',
         ),
       ),
       body: ResponsiveContainer(
@@ -2267,6 +1823,11 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
                             ? _selectedTahunAjaran
                             : _availableAcademicYears.first,
                     isExpanded: true,
+                    style: AppTypography.tabularNumStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: _navyDark,
+                    ),
                     decoration: _buildInputDecoration(
                       label: 'Tahun Ajaran',
                       prefixIcon: const Icon(
@@ -2279,7 +1840,14 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
                         .map(
                           (tahun) => DropdownMenuItem<String>(
                             value: tahun,
-                            child: Text(tahun),
+                            child: Text(
+                              tahun,
+                              style: AppTypography.tabularNumStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: _navyDark,
+                              ),
+                            ),
                           ),
                         )
                         .toList(),
@@ -2415,10 +1983,8 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
                   ],
                 ]
 
-                // 6. KOLOM KHUSUS ROLE GURU (Inisial Jadwal + Field Ringkas Mapel & Kelas)
+                // 6. KOLOM KHUSUS ROLE GURU (Field Ringkas Mapel & Kelas)
                 else if (_selectedRole == 'guru') ...[
-                  _buildTeacherCodeField(),
-                  const SizedBox(height: 12),
                   _buildCompactMultiSelectField(
                     label: 'Mata Pelajaran',
                     icon: Icons.menu_book_outlined,

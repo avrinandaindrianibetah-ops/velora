@@ -790,30 +790,9 @@ class _AdminAttendanceMonitorScreenState
           onPressed: () => Navigator.of(context).pop(),
         ),
         titleSpacing: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Pantau Presensi',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.headingStyle(
-                fontSize: 17.5,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-            Text(
-              'SMA Negeri 2 Tondano',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.bodyStyle(
-                fontSize: 11.5,
-                color: Colors.white70,
-                height: 1.25,
-              ),
-            ),
-          ],
+        title: AppTypography.buildAppBarTitle(
+          title: 'Pantau Presensi',
+          subtitle: 'SMA Negeri 2 Tondano',
         ),
       ),
       body: Column(

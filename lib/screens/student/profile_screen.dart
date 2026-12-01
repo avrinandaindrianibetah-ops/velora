@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../core/utils/academic_year_helper.dart';
 import '../../widgets/common/profile_shared_widgets.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -53,7 +54,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           String rawNama = currentUser?.displayName ?? '';
           String nisn = '-';
           String rawKelas = '-';
-          String tahunAjaran = '2026/2027';
+          String tahunAjaran = AcademicYearHelper.getCurrentAcademicYear();
           String semester = 'Ganjil';
           String email = authEmail;
 
@@ -85,7 +86,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               if (dbNama.isNotEmpty) rawNama = dbNama;
               if (dbId.isNotEmpty) nisn = dbId;
               if (dbKelas.isNotEmpty) rawKelas = dbKelas;
-              if (dbTahunAjaran.isNotEmpty) tahunAjaran = dbTahunAjaran;
+              tahunAjaran =
+                  AcademicYearHelper.normalizeAcademicYear(dbTahunAjaran);
               if (dbSemester.isNotEmpty) {
                 semester = dbSemester.replaceFirst(
                   RegExp(r'^semester\s+', caseSensitive: false),
@@ -127,6 +129,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       icon: Icons.badge_outlined,
                       label: 'NISN',
                       value: nisn,
+                      isNumericOrCode: true,
                     ),
                     ProfileSharedWidgets.buildInfoRow(
                       icon: Icons.groups_rounded,
@@ -137,6 +140,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       icon: Icons.calendar_today_outlined,
                       label: 'Tahun Ajaran',
                       value: tahunAjaran,
+                      isNumericOrCode: true,
                     ),
                     ProfileSharedWidgets.buildInfoRow(
                       icon: Icons.date_range_outlined,

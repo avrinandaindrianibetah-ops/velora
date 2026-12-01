@@ -112,6 +112,7 @@ class AdminProfileScreen extends StatelessWidget {
                       icon: Icons.badge_outlined,
                       label: 'ID Admin',
                       value: idAdmin.isNotEmpty ? idAdmin : '-',
+                      isNumericOrCode: true,
                     ),
                     ProfileSharedWidgets.buildInfoRow(
                       icon: Icons.email_outlined,
@@ -122,11 +123,13 @@ class AdminProfileScreen extends StatelessWidget {
                       icon: Icons.calendar_today_outlined,
                       label: 'Bergabung Sejak',
                       value: joinedDate,
+                      isNumericOrCode: true,
                     ),
                     ProfileSharedWidgets.buildInfoRow(
                       icon: Icons.access_time_rounded,
                       label: 'Masuk Terakhir',
                       value: lastLoginDate,
+                      isNumericOrCode: true,
                     ),
                   ],
                 ),

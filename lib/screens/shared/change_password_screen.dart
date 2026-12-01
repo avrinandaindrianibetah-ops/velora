@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../../core/theme/app_typography.dart';
 import '../../widgets/common/responsive_container.dart';
 
 class ChangePasswordScreen extends StatefulWidget {
@@ -333,13 +334,9 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
           ),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text(
+        title: Text(
           'Ubah Kata Sandi',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: Colors.white,
-          ),
+          style: AppTypography.pageTitle(color: Colors.white),
         ),
       ),
       body: ResponsiveContainer(

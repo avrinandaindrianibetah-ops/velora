@@ -218,9 +218,9 @@ class _GroupedClassPickerSheet extends StatelessWidget {
                           title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
+                          style: AppTypography.sectionTitle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
                             color: _navyPrimary,
                           ),
                         ),
@@ -229,10 +229,9 @@ class _GroupedClassPickerSheet extends StatelessWidget {
                           subtitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: Color(0xFF64748B),
+                          style: AppTypography.supporting(
+                            fontSize: 12.5,
+                            color: AppTypography.inkMuted,
                           ),
                         ),
                       ],
@@ -367,11 +366,10 @@ class _GroupedClassPickerSheet extends StatelessWidget {
                 section.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.bold,
+                style: AppTypography.primaryInfo(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
                   color: _navyPrimary,
-                  letterSpacing: 0.1,
                 ),
               ),
             ),
@@ -384,9 +382,9 @@ class _GroupedClassPickerSheet extends StatelessWidget {
               ),
               child: Text(
                 '${section.classes.length} Rombel',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
+                style: AppTypography.clockStatus(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
                   color: _accentBlue,
                 ),
               ),

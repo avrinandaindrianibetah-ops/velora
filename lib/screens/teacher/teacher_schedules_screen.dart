@@ -150,30 +150,9 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
           onPressed: () => Navigator.of(context).pop(),
         ),
         titleSpacing: 0,
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Semua Jadwal Mengajar',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            Text(
-              'SMA Negeri 2 Tondano • Senin–Jumat',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white70,
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
+        title: AppTypography.buildAppBarTitle(
+          title: 'Semua Jadwal Mengajar',
+          subtitle: 'SMA Negeri 2 Tondano • Senin–Jumat',
         ),
       ),
       body: ResponsiveContainer(
@@ -420,16 +399,11 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                                             ) ==
                                             normActiveClass;
 
-                                final String guruNama = (item['guruName'] ??
+                                final String guruNama = (item['guru_nama'] ??
+                                        item['guruName'] ??
                                         item['nama_guru'] ??
                                         item['guru'] ??
-                                        item['guru_nama'] ??
                                         widget.teacherName)
-                                    .toString()
-                                    .trim();
-                                final String kodeGuru = (item['kode_guru'] ??
-                                        item['kodeGuru'] ??
-                                        '')
                                     .toString()
                                     .trim();
                                 final String kategoriJadwal =
@@ -441,7 +415,6 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                                 final ScheduleTeacherDisplay teacherInfo =
                                     ScheduleFormatHelper.formatTeacherInfo(
                                   guruNama,
-                                  kodeGuru,
                                 );
 
                                 return _buildScheduleCard(
@@ -651,14 +624,15 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                       teacherInfo.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: teacherInfo.isLinked
-                            ? const Color(0xFF475569)
-                            : const Color(0xFF64748B),
+                      style: AppTypography.supporting(
+                        fontSize: 12,
                         fontWeight: teacherInfo.isLinked
                             ? FontWeight.w500
-                            : FontWeight.w600,
+                            : FontWeight.w400,
+                        color: teacherInfo.isLinked
+                            ? AppTypography.inkSecondary
+                            : AppTypography.inkMuted,
+                        height: 1.3,
                       ),
                     ),
                     const SizedBox(height: 3),
@@ -667,7 +641,7 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                         const Icon(
                           Icons.meeting_room_outlined,
                           size: 13,
-                          color: Color(0xFF64748B),
+                          color: AppTypography.inkMuted,
                         ),
                         const SizedBox(width: 4),
                         Expanded(
@@ -675,10 +649,10 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                             cleanRoomDisplay,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              color: Color(0xFF64748B),
-                              fontWeight: FontWeight.w500,
+                            style: AppTypography.supporting(
+                              fontSize: 12,
+                              color: AppTypography.inkMuted,
+                              height: 1.3,
                             ),
                           ),
                         ),
@@ -718,11 +692,10 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
           const SizedBox(width: 4),
           Text(
             text,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
+            style: AppTypography.clockStatus(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
               color: color,
-              fontFeatures: AppTypography.tabularFeatures,
             ),
           ),
         ],

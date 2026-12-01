@@ -898,12 +898,14 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
                                   ),
                                   child: Text(
                                     group.headerLabel,
-                                    style: AppTypography.tabularNumStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
+                                    style: AppTypography.groupLabel(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
                                       color: AppTypography.inkMuted,
                                       letterSpacing: 0.5,
-                                      useDisplayFont: true,
+                                    ).copyWith(
+                                      fontFeatures:
+                                          AppTypography.tabularFeatures,
                                     ),
                                   ),
                                 ),
@@ -985,8 +987,8 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
                       item.action,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTypography.headingStyle(
-                        fontSize: 13,
+                      style: AppTypography.primaryInfo(
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: _navyPrimary,
                         height: 1.32,
@@ -1000,9 +1002,9 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
                             '${item.actor} • ${item.clockWita}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: AppTypography.tabularNumStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w400,
+                            style: AppTypography.clockStatus(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
                               color: AppTypography.inkMuted,
                               height: 1.25,
                             ),

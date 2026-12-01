@@ -2,6 +2,7 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemChrome;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -31,6 +32,9 @@ class _VeloraScrollBehavior extends MaterialScrollBehavior {
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb) {
+    SystemChrome.setSystemUIOverlayStyle(AppTypography.navyStatusBarOverlay);
+  }
   try {
     if (Firebase.apps.isEmpty) {
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
@@ -248,9 +252,11 @@ class _RevokedAccountSignOutGateState
         ),
         content: Text(
           widget.message,
-          style: const TextStyle(
+          style: AppTypography.subtitle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
             color: Colors.white,
-            fontWeight: FontWeight.w600,
+            height: 1.4,
           ),
         ),
       ),
@@ -312,23 +318,23 @@ class _StudentMobileOnlyScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    const Text(
+                    Text(
                       'Akses Khusus Perangkat Seluler',
                       textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF0B2454),
+                      style: AppTypography.sectionTitle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primary,
                       ),
                     ),
                     const SizedBox(height: 10),
-                    const Text(
+                    Text(
                       'Akun Siswa hanya dapat digunakan melalui aplikasi seluler (Android atau iPhone) untuk validasi GPS dan kamera presensi.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Color(0xFF475569),
-                        height: 1.5,
+                      style: AppTypography.body(
+                        fontSize: 13.5,
+                        color: AppTypography.inkSecondary,
+                        height: 1.45,
                       ),
                     ),
                     const SizedBox(height: 20),
@@ -337,9 +343,9 @@ class _StudentMobileOnlyScreen extends StatelessWidget {
                       child: ElevatedButton.icon(
                         onPressed: _signOutSafely,
                         icon: const Icon(Icons.logout_rounded, size: 18),
-                        label: const Text(
+                        label: Text(
                           'Kembali ke Halaman Login',
-                          style: TextStyle(fontWeight: FontWeight.w600),
+                          style: AppTypography.button(color: Colors.white),
                         ),
                       ),
                     ),

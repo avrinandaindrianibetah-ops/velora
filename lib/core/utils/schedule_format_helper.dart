@@ -1,16 +1,14 @@
 /// Hasil normalisasi informasi pengampu jadwal agar seluruh kartu jadwal
-/// (Admin, Guru, dan Siswa) menampilkan label yang bersih, seragam, dan tanpa kata "Guru" ganda.
+/// (Admin, Guru, dan Siswa) menampilkan nama guru secara bersih dan seragam.
 class ScheduleTeacherDisplay {
   final String label;
   final bool isLinked;
   final String cleanName;
-  final String cleanCode;
 
   const ScheduleTeacherDisplay({
     required this.label,
     required this.isLinked,
     required this.cleanName,
-    required this.cleanCode,
   });
 }
 
@@ -19,72 +17,56 @@ class ScheduleTeacherDisplay {
 class ScheduleFormatHelper {
   ScheduleFormatHelper._();
 
+  static const String unassignedTeacherLabel = 'Guru belum ditetapkan';
+
   static final RegExp _leadingRolePrefixRegex = RegExp(
-    r'^(pengampu|kode\s+guru|guru)\s*:\s*',
+    r'^(?:pengampu|kode\s+[a-z]+|guru)\s*:\s*',
     caseSensitive: false,
   );
   static final RegExp _wrappedGuruCodeRegex = RegExp(
     r'^guru\s*\(\s*([a-z0-9]+)\s*\)$',
     caseSensitive: false,
   );
-  static final RegExp _kodeUnlinkedRegex = RegExp(
-    r'^(?:kode\s+guru\s*:\s*|kode\s+)([a-z0-9]+)(?:\s*(?:•|-|\|)?\s*\(?belum\s+ditautkan\)?)?$',
+  static final RegExp _legacyUnassignedCodeRegex = RegExp(
+    r'^kode\s+(?:[a-z]+\s*:\s*)?[a-z0-9-]+(?:\s*(?:•|-|\|).*)?$',
     caseSensitive: false,
   );
   static final RegExp _trailingCodeRegex = RegExp(
     r'^(.*?)\s*\(\s*([A-Z0-9]{2,4})\s*\)$',
   );
 
-  /// Menormalisasi `guruNama` dan `kodeGuru` secara defensif:
-  /// - Jika `guruNama` valid: `Pengampu: <guru_nama> (<kode_guru>)` (atau `Pengampu: <guru_nama>` bila tanpa kode).
-  /// - Jika `guruNama` kosong / placeholder lama (`Guru (SM)`): `Kode Guru: <kode_guru> • Belum ditautkan`.
-  static ScheduleTeacherDisplay formatTeacherInfo(
-    String? guruNama,
-    String? kodeGuru,
-  ) {
+  /// Menormalisasi `guruNama` secara defensif agar selalu bersih dari label lama:
+  /// - Jika `guruNama` valid: langsung nama guru (contoh: `Christian Nawipa, S.Kom.`).
+  /// - Jika `guruNama` kosong atau placeholder lama: `Guru belum ditetapkan`.
+  static ScheduleTeacherDisplay formatTeacherInfo(String? guruNama) {
     String cleanName = (guruNama ?? '').trim();
-    String cleanCode = (kodeGuru ?? '').trim().toUpperCase();
 
-    // 1. Hapus awalan berulang `Pengampu:`, `Kode Guru:`, `Guru:`
+    // 1. Tangkap pola placeholder lama seperti `Kode ... • ...` sebelum awalan dipotong
+    if (_legacyUnassignedCodeRegex.hasMatch(cleanName)) {
+      cleanName = '';
+    }
+
+    // 2. Hapus awalan berulang `Pengampu:` atau `Guru:`
     while (_leadingRolePrefixRegex.hasMatch(cleanName)) {
       cleanName = cleanName.replaceFirst(_leadingRolePrefixRegex, '').trim();
     }
 
-    // 2. Tangkap pola placeholder lama `Guru (SM)` atau `Guru (OCW)`
-    final RegExpMatch? wrappedMatch =
-        _wrappedGuruCodeRegex.firstMatch(cleanName);
-    if (wrappedMatch != null) {
-      if (cleanCode.isEmpty) {
-        cleanCode = (wrappedMatch.group(1) ?? '').trim().toUpperCase();
-      }
+    // 3. Tangkap pola placeholder lama `Guru (XX)`
+    if (_wrappedGuruCodeRegex.hasMatch(cleanName)) {
       cleanName = '';
     }
 
-    // 3. Tangkap pola `Kode SM • Belum ditautkan` atau `Kode SM (Belum ditautkan)`
-    final RegExpMatch? kodeMatch = _kodeUnlinkedRegex.firstMatch(cleanName);
-    if (kodeMatch != null) {
-      if (cleanCode.isEmpty) {
-        cleanCode = (kodeMatch.group(1) ?? '').trim().toUpperCase();
-      }
-      cleanName = '';
-    }
-
-    // 4. Hilangkan awalan redundan `Guru ` sebelum nama/kode
+    // 4. Hilangkan awalan redundan `Guru ` sebelum nama
     cleanName = cleanName
         .replaceFirst(RegExp(r'^guru\s+', caseSensitive: false), '')
         .trim();
 
-    // 5. Jika nama sudah mengandung akhiran `(KODE)` dan sama dengan kode, ekstrak rapi
+    // 5. Bersihkan akhiran inisial lama `(XX)` jika masih tersisa di data lama
     final RegExpMatch? trailingMatch = _trailingCodeRegex.firstMatch(cleanName);
     if (trailingMatch != null) {
       final String baseName = (trailingMatch.group(1) ?? '').trim();
-      final String embeddedCode =
-          (trailingMatch.group(2) ?? '').trim().toUpperCase();
       if (baseName.isNotEmpty) {
         cleanName = baseName;
-        if (cleanCode.isEmpty) {
-          cleanCode = embeddedCode;
-        }
       }
     }
 
@@ -94,47 +76,31 @@ class ScheduleFormatHelper {
         lowerName == 'guru' ||
         lowerName == 'pengampu' ||
         lowerName == 'guru pengampu' ||
-        lowerName == 'belum ditautkan') {
-      cleanName = '';
-    } else if (cleanCode.isNotEmpty && cleanName.toUpperCase() == cleanCode) {
-      cleanName = '';
-    } else if (cleanCode.isEmpty && RegExp(r'^[A-Z]{2,4}$').hasMatch(cleanName)) {
-      cleanCode = cleanName.toUpperCase();
+        lowerName == 'guru belum ditetapkan' ||
+        lowerName == 'belum ditetapkan' ||
+        lowerName.startsWith('belum ditaut') ||
+        RegExp(r'^[A-Z]{2,4}$').hasMatch(cleanName)) {
       cleanName = '';
     }
 
     if (cleanName.isNotEmpty) {
-      final String label = cleanCode.isNotEmpty
-          ? 'Pengampu: $cleanName ($cleanCode)'
-          : 'Pengampu: $cleanName';
       return ScheduleTeacherDisplay(
-        label: label,
+        label: cleanName,
         isLinked: true,
         cleanName: cleanName,
-        cleanCode: cleanCode,
-      );
-    }
-
-    if (cleanCode.isNotEmpty) {
-      return ScheduleTeacherDisplay(
-        label: 'Kode Guru: $cleanCode • Belum ditautkan',
-        isLinked: false,
-        cleanName: '',
-        cleanCode: cleanCode,
       );
     }
 
     return const ScheduleTeacherDisplay(
-      label: 'Kode Guru: - • Belum ditautkan',
+      label: unassignedTeacherLabel,
       isLinked: false,
       cleanName: '',
-      cleanCode: '',
     );
   }
 
   /// Versi string ringkas dari `formatTeacherInfo`.
-  static String formatTeacherLabel(String? guruNama, String? kodeGuru) {
-    return formatTeacherInfo(guruNama, kodeGuru).label;
+  static String formatTeacherLabel(String? guruNama) {
+    return formatTeacherInfo(guruNama).label;
   }
 
   /// Urutan baku ruangan moving class:
@@ -273,6 +239,6 @@ class ScheduleFormatHelper {
 }
 
 /// Top-level helper kompatibel untuk pemformatan label pengampu jadwal.
-String formatScheduleTeacherLabel(String? guruNama, String? kodeGuru) {
-  return ScheduleFormatHelper.formatTeacherLabel(guruNama, kodeGuru);
+String formatScheduleTeacherLabel(String? guruNama) {
+  return ScheduleFormatHelper.formatTeacherLabel(guruNama);
 }

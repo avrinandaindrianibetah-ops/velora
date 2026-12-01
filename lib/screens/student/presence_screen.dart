@@ -1582,8 +1582,8 @@ class _PresenceScreenState extends State<PresenceScreen>
                             const SizedBox(width: 6),
                             Text(
                               _formatWitaClock(_nowWita),
-                              style: AppTypography.tabularNumStyle(
-                                fontSize: 11.5,
+                              style: AppTypography.clockStatus(
+                                fontSize: 12,
                                 fontWeight: FontWeight.w600,
                                 color: Colors.white,
                               ),
@@ -1885,8 +1885,8 @@ class _PresenceScreenState extends State<PresenceScreen>
                       metaParts.join(' • '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTypography.tabularNumStyle(
-                        fontSize: 11.5,
+                      style: AppTypography.clockStatus(
+                        fontSize: 12,
                         fontWeight: FontWeight.w500,
                         color: AppTypography.inkSecondary,
                       ),
@@ -1996,7 +1996,7 @@ class _PresenceScreenState extends State<PresenceScreen>
             text,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: AppTypography.tabularNumStyle(
+            style: AppTypography.clockStatus(
               fontSize: 12,
               fontWeight: FontWeight.w600,
               color: accent == _dangerRed

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/theme/app_typography.dart';
 import '../../widgets/common/responsive_container.dart';
 
 class _GuideStep {
@@ -176,13 +177,9 @@ class HelpGuideScreen extends StatelessWidget {
           ),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text(
+        title: Text(
           'Panduan Penggunaan',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: Colors.white,
-          ),
+          style: AppTypography.pageTitle(color: Colors.white),
         ),
       ),
       body: ResponsiveContainer(

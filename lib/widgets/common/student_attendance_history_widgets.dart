@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../../core/theme/app_typography.dart';
 import '../../data/models/student_attendance_models.dart';
 import '../../data/repositories/class_service.dart';
 import 'responsive_container.dart';
@@ -1012,10 +1013,10 @@ class StudentAttendanceHistorySheet extends StatelessWidget {
                         entry.timeDisplay,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Color(0xFF64748B),
+                        style: AppTypography.clockStatus(
+                          fontSize: 11.5,
                           fontWeight: FontWeight.w500,
+                          color: AppTypography.inkMuted,
                         ),
                       ),
                     ),
@@ -1401,9 +1402,9 @@ class AdminStudentAttendanceSummaryCard extends StatelessWidget {
                       : entry.mapel,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.bold,
+                  style: AppTypography.primaryInfo(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
                     color: StudentAttendanceHistoryHelper.navyDark,
                   ),
                 ),
@@ -1412,9 +1413,10 @@ class AdminStudentAttendanceSummaryCard extends StatelessWidget {
                   '${entry.dateDisplay} • ${entry.timeDisplay}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    color: Color(0xFF64748B),
+                  style: AppTypography.clockStatus(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: AppTypography.inkMuted,
                   ),
                 ),
                 if (entry.note.isNotEmpty) ...[

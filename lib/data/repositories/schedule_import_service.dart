@@ -2,22 +2,15 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import '../master/master_schedules.dart';
-import '../models/teacher_code_summary.dart';
 import 'class_service.dart';
 import 'subject_service.dart';
 
-export '../models/teacher_code_summary.dart';
-
-/// Layanan migrasi otomatis berversi (v4) dan penautan guru berbasis `kode_guru`
+/// Layanan migrasi otomatis berversi (v4) dan sinkronisasi pengampu jadwal
 /// untuk 9 Rombel Simetris (`X-A..C`, `XI-A..C`, `XII-A..C` = 165 sesi resmi Semester Ganjil 2026/2027).
 class ScheduleImportService {
   ScheduleImportService._();
 
   static const String semesterLabel = MasterSchedules.semesterLabel;
-
-  /// Daftar konstanta 20 kode guru resmi dari jadwal Semester Ganjil 2026/2027.
-  static const List<String> officialTeacherCodes =
-      MasterSchedules.officialTeacherCodes;
 
   static const String _migrationCollection = 'system_metadata';
   static const String _fallbackMigrationCollection = 'settings';
@@ -138,7 +131,6 @@ class ScheduleImportService {
             'nama_guru': '',
             'guru': '',
             'guru_nama': '',
-            'kode_guru': s.kodeGuru,
             'jamMulai': s.jamMulai,
             'jamSelesai': s.jamSelesai,
             'jam_mulai': s.jamMulai,
@@ -204,163 +196,11 @@ class ScheduleImportService {
         .trim();
   }
 
-  static String _extractTeacherDisplayName(Map<String, dynamic> data) {
-    final String rawName =
-        (data['nama_lengkap'] ?? data['nama'] ?? '').toString().trim();
-    if (rawName.isNotEmpty) return rawName;
-    final String emailPrefix =
-        (data['email'] ?? '').toString().split('@').first.trim();
-    if (emailPrefix.isNotEmpty) {
-      return emailPrefix[0].toUpperCase() + emailPrefix.substring(1);
-    }
-    return 'Guru';
-  }
-
-  /// Memvalidasi integritas relasi 1-to-1 pada `kode_guru` di koleksi `users`.
-  /// Mengembalikan `(uid, nama)` akun guru lain apabila `kode_guru` sudah dipakai,
-  /// atau `null` bila aman digunakan.
-  static Future<({String uid, String nama})?> findTeacherCodeConflict({
-    required String kodeGuru,
-    String? excludeUid,
-  }) async {
-    final String cleanCode = kodeGuru.trim().toUpperCase();
-    if (cleanCode.isEmpty) return null;
-
-    final String cleanExclude = (excludeUid ?? '').trim();
-    final QuerySnapshot<Map<String, dynamic>> snap = await FirebaseFirestore
-        .instance
-        .collection('users')
-        .where('role', isEqualTo: 'guru')
-        .get()
-        .timeout(const Duration(seconds: 8));
-
-    for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in snap.docs) {
-      if (cleanExclude.isNotEmpty && doc.id == cleanExclude) continue;
-      final Map<String, dynamic> data = doc.data();
-      final String existingCode =
-          (data['kode_guru'] ?? data['kodeGuru'] ?? data['inisial'] ?? '')
-              .toString()
-              .trim()
-              .toUpperCase();
-      if (existingCode == cleanCode) {
-        return (uid: doc.id, nama: _extractTeacherDisplayName(data));
-      }
-    }
-    return null;
-  }
-
-  /// Membaca ringkasan dinamis 20 inisial resmi Excel (plus kode kustom di `schedules`)
-  /// mencakup mata pelajaran unik, kelas unik, jumlah sesi, dan status pemakaian akun guru.
-  static Future<List<TeacherCodeSummary>> fetchTeacherCodeSummaries() async {
-    final FirebaseFirestore db = FirebaseFirestore.instance;
-    final List<QuerySnapshot<Map<String, dynamic>>> snaps = await Future.wait(
-      <Future<QuerySnapshot<Map<String, dynamic>>>>[
-        db.collection('schedules').get().timeout(const Duration(seconds: 8)),
-        db
-            .collection('users')
-            .where('role', isEqualTo: 'guru')
-            .get()
-            .timeout(const Duration(seconds: 8)),
-      ],
-    );
-
-    final QuerySnapshot<Map<String, dynamic>> schedSnap = snaps[0];
-    final QuerySnapshot<Map<String, dynamic>> teachersSnap = snaps[1];
-
-    final Map<String, ({String uid, String nama})> assignedByCode =
-        <String, ({String uid, String nama})>{};
-    for (final QueryDocumentSnapshot<Map<String, dynamic>> doc
-        in teachersSnap.docs) {
-      final Map<String, dynamic> data = doc.data();
-      final String code =
-          (data['kode_guru'] ?? data['kodeGuru'] ?? data['inisial'] ?? '')
-              .toString()
-              .trim()
-              .toUpperCase();
-      if (code.isEmpty) continue;
-      assignedByCode.putIfAbsent(
-        code,
-        () => (uid: doc.id, nama: _extractTeacherDisplayName(data)),
-      );
-    }
-
-    final Map<String, Set<String>> subjectsByCode = <String, Set<String>>{};
-    final Map<String, Map<String, String>> classesByCode =
-        <String, Map<String, String>>{};
-    final Map<String, int> sessionCountByCode = <String, int>{};
-
-    for (final String code in officialTeacherCodes) {
-      subjectsByCode[code] = <String>{};
-      classesByCode[code] = <String, String>{};
-      sessionCountByCode[code] = 0;
-    }
-
-    for (final QueryDocumentSnapshot<Map<String, dynamic>> doc
-        in schedSnap.docs) {
-      final Map<String, dynamic> data = doc.data();
-      final String code = (data['kode_guru'] ?? data['kodeGuru'] ?? '')
-          .toString()
-          .trim()
-          .toUpperCase();
-      if (code.isEmpty) continue;
-
-      subjectsByCode.putIfAbsent(code, () => <String>{});
-      classesByCode.putIfAbsent(code, () => <String, String>{});
-      sessionCountByCode[code] = (sessionCountByCode[code] ?? 0) + 1;
-
-      final String mapel = (data['mataPelajaran'] ??
-              data['mapel'] ??
-              data['mata_pelajaran'] ??
-              '')
-          .toString()
-          .trim();
-      if (mapel.isNotEmpty && mapel != '-') {
-        subjectsByCode[code]!.add(mapel);
-      }
-
-      final String rawKelas = (data['kelas'] ?? '').toString().trim();
-      if (rawKelas.isNotEmpty && rawKelas != '-') {
-        final String resolvedKelas =
-            ClassService.normalizeToStandardClassName(rawKelas) ?? rawKelas;
-        classesByCode[code]![ClassService.normalizeClassName(resolvedKelas)] =
-            resolvedKelas;
-      }
-    }
-
-    final List<String> orderedCodes = <String>[
-      ...officialTeacherCodes,
-      ...subjectsByCode.keys
-          .where((c) => !officialTeacherCodes.contains(c))
-          .toList()
-        ..sort(),
-    ];
-
-    return orderedCodes.map((String code) {
-      final List<String> subjects = (subjectsByCode[code] ?? const <String>{})
-          .toList()
-        ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-      final List<String> classes =
-          (classesByCode[code]?.values ?? const <String>[]).toList()
-            ..sort(ClassService.compareClassNames);
-      final ({String uid, String nama})? owner = assignedByCode[code];
-
-      return TeacherCodeSummary(
-        code: code,
-        subjects: subjects,
-        classes: classes,
-        sessionCount: sessionCountByCode[code] ?? 0,
-        assignedUid: owner?.uid ?? '',
-        assignedTeacherName: owner?.nama ?? '',
-      );
-    }).toList();
-  }
-
   /// **Safe Unlink:** Melepas tautan seorang guru dari seluruh dokumen `schedules`
   /// yang memiliki `guru_uid == guruUid` (termasuk alias `guruId` / `guru_id`)
   /// dengan mengosongkan HANYA `guru_uid: ''` dan `guru_nama: ''` beserta aliasnya.
   ///
   /// - **TIDAK PERNAH menghapus dokumen jadwal.**
-  /// - **TIDAK PERNAH menghapus atau mengubah `kode_guru` asli Excel.**
   static Future<int> unlinkTeacherFromSchedules(String guruUid) async {
     final String cleanUid = guruUid.trim();
     if (cleanUid.isEmpty) return 0;
@@ -410,35 +250,18 @@ class ScheduleImportService {
     return unlinkedCount;
   }
 
-  /// Sinkronisasi terkendali saat Admin menyimpan akun guru:
-  /// - Validasi relasi 1-to-1 pada `kode_guru` (menolak bentrok dengan akun lain).
-  /// - Jika `kode_guru` dikosongkan (`''`) dari sebelumnya terisi -> Safe Unlink kode lama.
-  /// - Jika `kode_guru` diubah -> Safe Unlink kode lama lalu tautkan `guru_uid` & `guru_nama` ke kode baru (`WriteBatch` maks 400).
-  /// - Jika `kode_guru` tetap sama (atau kosong) namun nama guru berubah -> perbarui `guru_nama` pada seluruh jadwal yang tertaut ke `guru_uid`.
-  /// - Tidak pernah menimpa `kelas_ampu`/`kelasMengajar` pilihan Admin atau menghapus jadwal.
-  static Future<int> syncTeacherToSchedules({
+  /// Memperbarui `guru_nama` (beserta aliasnya) pada dokumen `schedules`
+  /// yang memang sudah tertaut ke akun guru melalui `guru_uid == guruUid`.
+  ///
+  /// - Hanya menyinkronkan jadwal yang sudah ditetapkan ke akun guru terkait.
+  /// - Tidak pernah menghapus dokumen jadwal.
+  static Future<int> syncLinkedTeacherNameInSchedules({
     required String guruUid,
     required String guruNama,
-    required String kodeGuru,
-    String? previousKodeGuru,
   }) async {
     final String cleanUid = guruUid.trim();
     final String cleanName = guruNama.trim();
-    final String newCode = kodeGuru.trim().toUpperCase();
-    final String oldCode = (previousKodeGuru ?? '').trim().toUpperCase();
-
-    if (cleanUid.isEmpty) return 0;
-
-    if (newCode.isNotEmpty) {
-      final ({String uid, String nama})? conflict =
-          await findTeacherCodeConflict(
-        kodeGuru: newCode,
-        excludeUid: cleanUid,
-      );
-      if (conflict != null) {
-        throw StateError('Inisial $newCode sudah digunakan oleh ${conflict.nama}');
-      }
-    }
+    if (cleanUid.isEmpty || cleanName.isEmpty) return 0;
 
     final FirebaseFirestore db = FirebaseFirestore.instance;
     final QuerySnapshot<Map<String, dynamic>> schedSnap = await db
@@ -448,7 +271,7 @@ class ScheduleImportService {
 
     WriteBatch batch = db.batch();
     int batchOps = 0;
-    int linkedCount = 0;
+    int updatedCount = 0;
 
     Future<void> flushBatch() async {
       if (batchOps == 0) return;
@@ -460,81 +283,27 @@ class ScheduleImportService {
     for (final QueryDocumentSnapshot<Map<String, dynamic>> doc
         in schedSnap.docs) {
       final Map<String, dynamic> data = doc.data();
-      final String docCode = (data['kode_guru'] ?? data['kodeGuru'] ?? '')
-          .toString()
-          .trim()
-          .toUpperCase();
-      final String existingUid = _extractScheduleGuruUid(data);
-      final String existingName = _extractScheduleGuruName(data);
+      if (_extractScheduleGuruUid(data) != cleanUid) continue;
+      if (_extractScheduleGuruName(data) == cleanName) continue;
 
-      // 1. Safe Unlink pada jadwal berkode lama jika kode dikosongkan/diganti
-      if (oldCode.isNotEmpty && oldCode != newCode && docCode == oldCode) {
-        if (existingUid.isEmpty || existingUid == cleanUid) {
-          batch.set(
-            doc.reference,
-            <String, dynamic>{
-              'guruId': '',
-              'guru_id': '',
-              'guru_uid': '',
-              'guruName': '',
-              'nama_guru': '',
-              'guru': '',
-              'guru_nama': '',
-              'updated_at': FieldValue.serverTimestamp(),
-            },
-            SetOptions(merge: true),
-          );
-          batchOps++;
-          if (batchOps >= 400) await flushBatch();
-        }
-        continue;
-      }
-
-      // 2. Tautkan seluruh sesi jadwal berkode baru (atau segarkan nama jika kode tetap sama)
-      if (newCode.isNotEmpty && docCode == newCode) {
-        batch.set(
-          doc.reference,
-          <String, dynamic>{
-            'guruId': cleanUid,
-            'guru_id': cleanUid,
-            'guru_uid': cleanUid,
-            'guruName': cleanName,
-            'nama_guru': cleanName,
-            'guru': cleanName,
-            'guru_nama': cleanName,
-            'kode_guru': newCode,
-            'updated_at': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
-        linkedCount++;
-        batchOps++;
-        if (batchOps >= 400) await flushBatch();
-        continue;
-      }
-
-      // 3. Jika guru tetap tertaut di jadwal lain & namanya diperbarui -> sinkronkan `guru_nama`
-      if (existingUid == cleanUid &&
-          cleanName.isNotEmpty &&
-          existingName != cleanName) {
-        batch.set(
-          doc.reference,
-          <String, dynamic>{
-            'guruName': cleanName,
-            'nama_guru': cleanName,
-            'guru': cleanName,
-            'guru_nama': cleanName,
-            'updated_at': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
-        batchOps++;
-        if (batchOps >= 400) await flushBatch();
-      }
+      batch.set(
+        doc.reference,
+        <String, dynamic>{
+          'guruName': cleanName,
+          'nama_guru': cleanName,
+          'guru': cleanName,
+          'guru_nama': cleanName,
+          'updated_at': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+      updatedCount++;
+      batchOps++;
+      if (batchOps >= 400) await flushBatch();
     }
 
     await flushBatch();
-    return linkedCount;
+    return updatedCount;
   }
 
   /// Menghasilkan Deterministic Document ID dengan pola:

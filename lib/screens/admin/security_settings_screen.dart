@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../core/theme/app_typography.dart';
 import '../../data/repositories/security_settings_service.dart';
 import '../../widgets/common/responsive_container.dart';
 
@@ -218,25 +219,9 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
           ),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Pengaturan Sistem',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
-            ),
-            Text(
-              'SMA Negeri 2 Tondano • Kebijakan Presensi',
-              style: TextStyle(
-                fontSize: 11,
-                color: Colors.white70,
-              ),
-            ),
-          ],
+        title: AppTypography.buildAppBarTitle(
+          title: 'Pengaturan Sistem',
+          subtitle: 'SMA Negeri 2 Tondano • Kebijakan Presensi',
         ),
       ),
       body: _isLoading
