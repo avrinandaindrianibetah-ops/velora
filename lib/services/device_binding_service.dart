@@ -175,19 +175,59 @@ class DeviceBindingService {
       final DeviceInfoPlugin deviceInfo = DeviceInfoPlugin();
 
       if (kIsWeb) {
-        String ua = '';
+        String browserLabel = 'Peramban Web';
         try {
           final WebBrowserInfo webInfo = await deviceInfo.webBrowserInfo
               .timeout(const Duration(seconds: 3));
-          ua = _sanitizeToken(webInfo.userAgent ?? webInfo.browserName.name);
+          switch (webInfo.browserName) {
+            case BrowserName.chrome:
+              browserLabel = 'Chrome Web';
+              break;
+            case BrowserName.edge:
+              browserLabel = 'Edge Web';
+              break;
+            case BrowserName.firefox:
+              browserLabel = 'Firefox Web';
+              break;
+            case BrowserName.safari:
+              browserLabel = 'Safari Web';
+              break;
+            case BrowserName.samsungInternet:
+              browserLabel = 'Samsung Internet';
+              break;
+            default:
+              browserLabel = 'Peramban Web';
+          }
         } catch (_) {
-          ua = '';
+          browserLabel = 'Peramban Web';
         }
-        final String seed = 'WEB|$ua|$installId';
-        return CurrentDeviceInfo(
+
+        // Gunakan kembali ID Web yang sudah tersimpan persisten di localStorage/SharedPreferences
+        // agar pembaruan versi browser tidak mengonsumsi slot perangkat kedua siswa.
+        final CurrentDeviceInfo? cached = await _readCachedDeviceInfo();
+        if (cached != null && cached.deviceId.startsWith('VELORA-WEB-')) {
+          final String finalName =
+              (cached.deviceName == 'Peramban Web' &&
+                      browserLabel != 'Peramban Web')
+                  ? browserLabel
+                  : cached.deviceName;
+          final CurrentDeviceInfo resolved = CurrentDeviceInfo(
+            deviceId: cached.deviceId,
+            deviceName: finalName,
+          );
+          if (finalName != cached.deviceName) {
+            await _saveCachedDeviceInfo(resolved);
+          }
+          return resolved;
+        }
+
+        final String seed = 'WEB|$installId';
+        final CurrentDeviceInfo info = CurrentDeviceInfo(
           deviceId: 'VELORA-WEB-${_stableHashHex(seed)}',
-          deviceName: 'Peramban Web',
+          deviceName: browserLabel,
         );
+        await _saveCachedDeviceInfo(info);
+        return info;
       }
 
       if (defaultTargetPlatform == TargetPlatform.android) {

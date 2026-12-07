@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../core/utils/academic_year_helper.dart';
+import '../../core/utils/responsive_layout.dart';
 import '../../widgets/common/profile_shared_widgets.dart';
+import '../../widgets/common/velora_responsive_containers.dart';
 
 class ProfileScreen extends StatefulWidget {
   final bool? isTeacher;
@@ -105,58 +107,87 @@ class _ProfileScreenState extends State<ProfileScreen> {
           );
           final String kelasLabel = _formatKelasDisplay(rawKelas);
 
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
-              children: [
-                // KARTU 1: IDENTITAS UTAMA SISWA
-                ProfileSharedWidgets.buildIdentityCard(
-                  namaLengkap: namaLengkap,
-                  roleLabel: 'Siswa',
-                  roleIcon: Icons.school_rounded,
-                  roleBadgeBg: const Color(0xFFEAF2FF),
-                  roleBadgeTextColor: ProfileSharedWidgets.brightBlue,
-                  idLine: kelasLabel != '-'
-                      ? 'NISN: $nisn • $kelasLabel'
-                      : 'NISN: $nisn',
-                ),
-                const SizedBox(height: 14),
+          final bool isDesktop = ResponsiveLayout.isDesktop(context);
+          final Widget identityCard = ProfileSharedWidgets.buildIdentityCard(
+            namaLengkap: namaLengkap,
+            roleLabel: 'Siswa',
+            roleIcon: Icons.school_rounded,
+            roleBadgeBg: const Color(0xFFEAF2FF),
+            roleBadgeTextColor: ProfileSharedWidgets.brightBlue,
+            idLine: kelasLabel != '-'
+                ? 'NISN: $nisn • $kelasLabel'
+                : 'NISN: $nisn',
+          );
+          final Widget infoCard = ProfileSharedWidgets.buildAccountInfoCard(
+            rows: [
+              ProfileSharedWidgets.buildInfoRow(
+                icon: Icons.badge_outlined,
+                label: 'NISN',
+                value: nisn,
+                isNumericOrCode: true,
+              ),
+              ProfileSharedWidgets.buildInfoRow(
+                icon: Icons.groups_rounded,
+                label: 'Kelas',
+                value: kelasLabel,
+              ),
+              ProfileSharedWidgets.buildInfoRow(
+                icon: Icons.calendar_today_outlined,
+                label: 'Tahun Ajaran',
+                value: tahunAjaran,
+                isNumericOrCode: true,
+              ),
+              ProfileSharedWidgets.buildInfoRow(
+                icon: Icons.date_range_outlined,
+                label: 'Semester',
+                value: semester,
+              ),
+              ProfileSharedWidgets.buildInfoRow(
+                icon: Icons.email_outlined,
+                label: 'Email',
+                value: email,
+              ),
+            ],
+          );
+          final Widget securityCard =
+              ProfileSharedWidgets.buildSecuritySettingsCard(context);
 
-                // KARTU 2: INFORMASI AKUN SISWA (Tanpa Jurusan & Tanpa Perangkat)
-                ProfileSharedWidgets.buildAccountInfoCard(
-                  rows: [
-                    ProfileSharedWidgets.buildInfoRow(
-                      icon: Icons.badge_outlined,
-                      label: 'NISN',
-                      value: nisn,
-                      isNumericOrCode: true,
+          return ResponsivePageContainer(
+            type: ResponsivePageWidth.form,
+            child: SingleChildScrollView(
+              padding: EdgeInsets.symmetric(
+                horizontal: ResponsiveLayout.horizontalPadding(context),
+                vertical: isDesktop ? 24 : 16,
+              ),
+              child: isDesktop
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Expanded(
+                          flex: 5,
+                          child: Column(
+                            children: <Widget>[
+                              identityCard,
+                              securityCard,
+                              const SizedBox(height: 12),
+                              ProfileSharedWidgets.buildCopyrightFooter(),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 24),
+                        Expanded(flex: 7, child: infoCard),
+                      ],
+                    )
+                  : Column(
+                      children: [
+                        identityCard,
+                        const SizedBox(height: 14),
+                        infoCard,
+                        securityCard,
+                        const SizedBox(height: 12),
+                        ProfileSharedWidgets.buildCopyrightFooter(),
+                      ],
                     ),
-                    ProfileSharedWidgets.buildInfoRow(
-                      icon: Icons.groups_rounded,
-                      label: 'Kelas',
-                      value: kelasLabel,
-                    ),
-                    ProfileSharedWidgets.buildInfoRow(
-                      icon: Icons.calendar_today_outlined,
-                      label: 'Tahun Ajaran',
-                      value: tahunAjaran,
-                      isNumericOrCode: true,
-                    ),
-                    ProfileSharedWidgets.buildInfoRow(
-                      icon: Icons.date_range_outlined,
-                      label: 'Semester',
-                      value: semester,
-                    ),
-                    ProfileSharedWidgets.buildInfoRow(
-                      icon: Icons.email_outlined,
-                      label: 'Email',
-                      value: email,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                ProfileSharedWidgets.buildCopyrightFooter(),
-              ],
             ),
           );
         },

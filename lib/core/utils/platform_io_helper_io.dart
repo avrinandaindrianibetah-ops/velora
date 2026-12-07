@@ -35,12 +35,24 @@ Future<XFile> buildCsvExportXFile({
   required String fileName,
   required String csvContent,
 }) async {
+  return buildBinaryExportXFile(
+    fileName: fileName,
+    bytes: Uint8List.fromList(utf8.encode(csvContent)),
+    mimeType: 'text/csv',
+  );
+}
+
+Future<XFile> buildBinaryExportXFile({
+  required String fileName,
+  required Uint8List bytes,
+  required String mimeType,
+}) async {
   final Directory tempDir = await getTemporaryDirectory();
   final File file = File('${tempDir.path}${Platform.pathSeparator}$fileName');
-  await file.writeAsString(csvContent, encoding: utf8, flush: true);
+  await file.writeAsBytes(bytes, flush: true);
   return XFile(
     file.path,
-    mimeType: 'text/csv',
+    mimeType: mimeType,
     name: fileName,
   );
 }

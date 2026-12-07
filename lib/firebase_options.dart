@@ -41,13 +41,13 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyD1ZoNOF3b1x7Z2BTx3s3P9MDMbDKJW45k',
-    appId: '1:899194818421:web:d03cb717d89125d0d64d3c',
-    messagingSenderId: '899194818421',
-    projectId: 'velora-app-bdb6c',
-    authDomain: 'velora-app-bdb6c.firebaseapp.com',
-    storageBucket: 'velora-app-bdb6c.firebasestorage.app',
-    measurementId: 'G-4WBJCSL3Y1',
+    apiKey: 'AIzaSyD3YVB_5t4vkqUekxw_-FlafoqoYPkpEGk',
+    appId: '1:384685583652:web:db5d967815e682d44e97b1',
+    messagingSenderId: '384685583652',
+    projectId: 'velora-a7d4e',
+    authDomain: 'velora-a7d4e.firebaseapp.com',
+    storageBucket: 'velora-a7d4e.firebasestorage.app',
+    measurementId: 'G-ZBWWY27SHW',
   );
 
   static const FirebaseOptions android = FirebaseOptions(

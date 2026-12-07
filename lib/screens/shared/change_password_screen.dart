@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../core/theme/app_typography.dart';
-import '../../widgets/common/responsive_container.dart';
+import '../../core/utils/responsive_layout.dart';
+import '../../widgets/common/velora_responsive_containers.dart';
 
 class ChangePasswordScreen extends StatefulWidget {
   const ChangePasswordScreen({super.key});
@@ -323,30 +324,23 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     final String accountEmail =
         FirebaseAuth.instance.currentUser?.email ?? '-';
 
+    final bool isDesktop = ResponsiveLayout.isDesktop(context);
+
     return Scaffold(
-      backgroundColor: _bgSoft,
-      appBar: AppBar(
-        backgroundColor: _navyDark,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Kembali',
-          icon: const Icon(
-            Icons.arrow_back_rounded,
-            color: Colors.white,
-            size: 22,
-          ),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: Text(
-          'Ubah Kata Sandi',
-          style: AppTypography.pageTitle(color: Colors.white),
-        ),
+      backgroundColor: isDesktop ? const Color(0xFFF8FAFC) : _bgSoft,
+      appBar: const VeloraAdaptivePageHeader(
+        title: 'Ubah Kata Sandi',
+        subtitle: 'Keamanan Akun • SMA Negeri 2 Tondano',
       ),
-      body: ResponsiveContainer(
-        child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          children: [
+      body: SingleChildScrollView(
+        padding: EdgeInsets.symmetric(
+          horizontal: ResponsiveLayout.horizontalPadding(context),
+          vertical: isDesktop ? 24 : 16,
+        ),
+        child: ResponsivePageContainer(
+          type: ResponsivePageWidth.form,
+          child: Column(
+            children: [
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(16.0),

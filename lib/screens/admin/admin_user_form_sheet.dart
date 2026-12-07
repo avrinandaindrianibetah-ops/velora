@@ -4,21 +4,30 @@ import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:file_picker/file_picker.dart';
-import 'package:csv/csv.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/academic_year_helper.dart';
-import '../../core/utils/platform_io_helper.dart';
+import '../../core/utils/responsive_layout.dart';
+import '../../core/utils/user_field_helper.dart';
 import '../../data/repositories/class_service.dart';
+import 'admin_bulk_import_screen.dart';
 import '../../data/repositories/schedule_import_service.dart';
 import '../../data/repositories/subject_service.dart';
 import '../../services/device_binding_service.dart';
-import '../../widgets/common/responsive_container.dart';
+import '../../widgets/common/profile_shared_widgets.dart';
+import '../../widgets/common/velora_3d_icon.dart';
+import '../../widgets/common/velora_desktop_components.dart';
+import '../../widgets/common/velora_responsive_containers.dart';
 import '../../widgets/pickers/grouped_class_picker.dart';
 import '../../widgets/pickers/subject_picker_sheet.dart';
 
 class AdminUserFormSheet {
+  static Future<String> createAuthUserWithoutLogout(
+    String email,
+    String password,
+  ) =>
+      _createAuthUserWithoutLogout(email, password);
+
   static Future<String> _createAuthUserWithoutLogout(
     String email,
     String password,
@@ -40,20 +49,11 @@ class AdminUserFormSheet {
     }
   }
 
-  static List<String> _parseCommaList(String raw, List<String> fallback) {
-    final List<String> parsed = raw
-        .split(',')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toSet()
-        .toList();
-    return parsed.isNotEmpty ? parsed : fallback;
-  }
-
   static void showAddOptions(BuildContext context) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
+      constraints: const BoxConstraints(maxWidth: 520),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -109,15 +109,23 @@ class AdminUserFormSheet {
                     child: Icon(Icons.upload_file, color: Colors.white),
                   ),
                   title: const Text(
-                    'Impor Massal dari CSV',
+                    'Impor Massal Siswa (Excel / CSV)',
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                   subtitle: const Text(
-                    'Urutan kolom: nama, email, kata sandi, peran (siswa/guru/admin), NISN/NIP, kelas/mapel',
+                    'Unggah Excel/CSV dengan pratinjau validasi & pembuatan akun otomatis',
                   ),
                   onTap: () {
+                    final NavigatorState rootNav = Navigator.of(
+                      context,
+                      rootNavigator: true,
+                    );
                     Navigator.pop(ctx);
-                    _importUsersFromCsv(context);
+                    rootNav.push<bool>(
+                      MaterialPageRoute<bool>(
+                        builder: (_) => const AdminBulkImportScreen(),
+                      ),
+                    );
                   },
                 ),
               ),
@@ -126,81 +134,6 @@ class AdminUserFormSheet {
         ),
       ),
     );
-  }
-
-  static Future<void> _importUsersFromCsv(BuildContext context) async {
-    final List<PlatformFile> pickedFiles = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['csv'],
-    );
-    if (pickedFiles.isEmpty) return;
-
-    final String? csvText = await readPlatformFileAsUtf8(pickedFiles.first);
-    if (csvText == null || csvText.trim().isEmpty) return;
-
-    final List<List<dynamic>> fields =
-        await Stream<String>.value(csvText).transform(csv.decoder).toList();
-
-    int successCount = 0;
-    for (int i = 1; i < fields.length; i++) {
-      final List<dynamic> row = fields[i];
-      if (row.length < 6) continue;
-
-      final String nama = row[0].toString().trim();
-      final String rawEmail = row[1].toString().trim();
-      final String email = rawEmail.contains('@')
-          ? rawEmail
-          : '$rawEmail@velora.sman2tondano.sch.id';
-      final String pass = row[2].toString().trim();
-      final String role = row[3].toString().trim().toLowerCase();
-      final String id = row[4].toString().trim();
-      final String extra = row[5].toString().trim();
-
-      try {
-        final String uid = await _createAuthUserWithoutLogout(email, pass);
-        await FirebaseFirestore.instance.collection('users').doc(uid).set({
-          'uid': uid,
-          'nama_lengkap': nama,
-          'email': email,
-          'role': role,
-          'nisn_nip': id,
-          'nis_nip': id,
-          if (role == 'siswa') ...{
-            'kelas': ClassService.normalizeToStandardClassName(extra) ??
-                (extra.isNotEmpty
-                    ? extra
-                    : ClassService.standardClassNames.first),
-            'tahun_ajaran': AcademicYearHelper.getCurrentAcademicYear(),
-            'semester': 'Ganjil',
-            'status_akun': 'Aktif',
-            'status': 'Aktif',
-            'registeredDevices': <Map<String, dynamic>>[],
-            'deviceIds': <String>[],
-          },
-          if (role == 'guru') ...{
-            'mapel': extra,
-            'mata_pelajaran': extra,
-            'mapel_ampu': _parseCommaList(extra, const []),
-            'wali_kelas': '',
-          },
-        });
-        successCount++;
-      } catch (_) {
-        // Lanjut ke baris berikutnya jika Email sudah terdaftar
-      }
-    }
-
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(
-            'Impor selesai: $successCount akun berhasil ditambahkan.',
-          ),
-          backgroundColor: AppColors.success,
-        ),
-      );
-    }
   }
 
   static void showEditUser(
@@ -464,18 +397,24 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
     );
 
     if (data != null) {
-      _nameCtrl.text = (data['nama_lengkap'] ?? '').toString().trim();
+      _nameCtrl.text = UserFieldHelper.extractDisplayName(data, fallback: '');
       _initialSavedId =
-          (data['nisn_nip'] ?? data['nis_nip'] ?? '').toString().trim();
+          (data['nisn_anak'] ?? data['nisn_nip'] ?? data['nis_nip'] ?? '')
+              .toString()
+              .trim();
       _idCtrl.text = _initialSavedId;
       _emailCtrl.text = (data['email'] ?? '').toString().trim();
 
       final String rawRole =
           (data['role'] ?? 'siswa').toString().toLowerCase().trim();
-      if (rawRole == 'guru') {
-        _selectedRole = 'guru';
-      } else if (rawRole == 'admin' || rawRole == 'operator') {
-        _selectedRole = 'admin';
+      if (rawRole == 'guru' ||
+          rawRole == 'admin' ||
+          rawRole == 'operator' ||
+          rawRole == 'kepsek' ||
+          rawRole == 'wakasek' ||
+          rawRole == 'ortu' ||
+          rawRole == 'siswa') {
+        _selectedRole = rawRole;
       } else {
         _selectedRole = 'siswa';
       }
@@ -735,6 +674,32 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
     }
   }
 
+  bool _isStaffAutoIdRole(String role) =>
+      role == 'admin' ||
+      role == 'operator' ||
+      role == 'kepsek' ||
+      role == 'wakasek';
+
+  Future<String?> _resolveChildUidByNisn(String nisn) async {
+    final String clean = nisn.trim();
+    if (clean.isEmpty) return null;
+    try {
+      final QuerySnapshot<Map<String, dynamic>> snap = await FirebaseFirestore
+          .instance
+          .collection('users')
+          .where('role', isEqualTo: 'siswa')
+          .get();
+      for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in snap.docs) {
+        final String docNisn = UserFieldHelper.extractIdentifier(
+          doc.data(),
+          fallback: '',
+        );
+        if (docNisn == clean) return doc.id;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   void _onRoleChanged(String? nextRole) {
     if (nextRole == null || nextRole == _selectedRole) return;
     setState(() {
@@ -742,8 +707,10 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
       // Bersihkan controller ID terlebih dahulu agar sisa teks peran sebelumnya tidak tertinggal
       _idCtrl.clear();
 
-      if (_selectedRole == 'admin') {
-        if (_isEdit && _initialRole == 'admin' && _initialSavedId.isNotEmpty) {
+      if (_isStaffAutoIdRole(_selectedRole)) {
+        if (_isEdit &&
+            _isStaffAutoIdRole(_initialRole) &&
+            _initialSavedId.isNotEmpty) {
           _idCtrl.text = _initialSavedId;
         } else if (!_isLoadingAdminId) {
           _idCtrl.text = _nextAutoAdminId;
@@ -767,15 +734,16 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
 
   String? _validateId(String? value) {
     final String trimmed = (value ?? '').trim();
-    if (_selectedRole == 'siswa') {
+    if (_selectedRole == 'siswa' || _selectedRole == 'ortu') {
+      final String labelName = _selectedRole == 'ortu' ? 'NISN Anak' : 'NISN';
       if (trimmed.isEmpty) {
-        return 'NISN wajib diisi';
+        return '$labelName wajib diisi';
       }
       if (!RegExp(r'^\d+$').hasMatch(trimmed)) {
-        return 'NISN hanya boleh berisi angka';
+        return '$labelName hanya boleh berisi angka';
       }
       if (trimmed.length != 10) {
-        return 'NISN harus terdiri dari 10 digit angka';
+        return '$labelName harus terdiri dari 10 digit angka';
       }
       return null;
     }
@@ -844,8 +812,49 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
     return null;
   }
 
-  InputDecoration _buildInputDecoration({
+  Widget _buildLabeledField({
     required String label,
+    required Widget child,
+    String? badge,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.subtitle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF334155),
+                ),
+              ),
+            ),
+            if (badge != null && badge.trim().isNotEmpty) ...<Widget>[
+              const SizedBox(width: 6),
+              Text(
+                badge,
+                style: AppTypography.supporting(
+                  fontSize: 11.5,
+                  color: AppTypography.inkMuted,
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 6),
+        child,
+      ],
+    );
+  }
+
+  InputDecoration _buildInputDecoration({
+    String? label,
     String? hint,
     String? helperText,
     Widget? prefixIcon,
@@ -856,45 +865,51 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
       labelText: label,
       hintText: hint,
       helperText: helperText,
-      helperStyle: const TextStyle(
-        fontSize: 11,
-        color: Color(0xFF64748B),
+      helperStyle: AppTypography.supporting(
+        fontSize: 11.5,
+        color: AppTypography.inkMuted,
+      ),
+      hintStyle: AppTypography.supporting(
+        fontSize: 13.5,
+        color: AppTypography.inkHint,
+      ),
+      labelStyle: AppTypography.subtitle(
+        fontSize: 13,
         fontWeight: FontWeight.w500,
+        color: const Color(0xFF475569),
       ),
-      hintStyle: const TextStyle(fontSize: 14, color: Color(0xFF94A3B8)),
-      labelStyle: const TextStyle(
-        fontSize: 13.5,
-        color: Color(0xFF475569),
+      floatingLabelStyle: AppTypography.subtitle(
+        fontSize: 13,
         fontWeight: FontWeight.w600,
-      ),
-      floatingLabelStyle: const TextStyle(
-        fontSize: 13.5,
         color: _navyDark,
-        fontWeight: FontWeight.bold,
       ),
       prefixIcon: prefixIcon,
       suffixIcon: suffixIcon,
       filled: true,
-      fillColor: fillColor ?? _softBg,
+      fillColor: fillColor ?? const Color(0xFFF8FAFC),
       isDense: true,
       errorMaxLines: 2,
-      errorStyle: const TextStyle(
+      errorStyle: AppTypography.subtitle(
         color: _dangerRed,
         fontSize: 11.5,
         fontWeight: FontWeight.w500,
       ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFDCE4F0)),
+      ),
+      disabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: _navyDark, width: 1.6),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFF1D4ED8), width: 1.5),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
@@ -1258,6 +1273,15 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
           payload['deviceIds'] = <String>[];
           payload['saved_uuid'] = null;
           payload['device_uuid'] = null;
+        } else if (_selectedRole == 'ortu') {
+          payload['nisn_anak'] = idValue;
+          payload['status_akun'] = 'Aktif';
+          payload['status'] = 'Aktif';
+          final String? linkedChildUid = await _resolveChildUidByNisn(idValue);
+          if (linkedChildUid != null && linkedChildUid.isNotEmpty) {
+            payload['child_uid'] = linkedChildUid;
+            payload['siswa_id'] = linkedChildUid;
+          }
         } else if (_selectedRole == 'guru') {
           final List<String> mapelList = _selectedMapel.toList()
             ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
@@ -1328,6 +1352,15 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
             updatePayload.addAll(
               DeviceBindingService.buildFirestorePayload(const []),
             );
+          }
+        } else if (_selectedRole == 'ortu') {
+          updatePayload['nisn_anak'] = idValue;
+          updatePayload['status_akun'] = _selectedAccountStatus;
+          updatePayload['status'] = _selectedAccountStatus;
+          final String? linkedChildUid = await _resolveChildUidByNisn(idValue);
+          if (linkedChildUid != null && linkedChildUid.isNotEmpty) {
+            updatePayload['child_uid'] = linkedChildUid;
+            updatePayload['siswa_id'] = linkedChildUid;
           }
         } else if (_selectedRole == 'guru') {
           final List<String> mapelList = _selectedMapel.toList()
@@ -1458,22 +1491,375 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
     }
   }
 
+  Widget _buildPrimarySaveButton({bool compact = false}) {
+    return SizedBox(
+      height: compact ? 40 : 48,
+      child: ElevatedButton.icon(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: _navyDark,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          padding: EdgeInsets.symmetric(horizontal: compact ? 16 : 20),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(compact ? 10 : 12),
+          ),
+        ),
+        onPressed: _isLoading ? null : _handleSubmit,
+        icon: _isLoading
+            ? const SizedBox(
+                width: 17,
+                height: 17,
+                child: CircularProgressIndicator(
+                  color: Colors.white,
+                  strokeWidth: 2,
+                ),
+              )
+            : const Icon(Icons.save_outlined, size: 18),
+        label: Text(
+          _isEdit ? 'Simpan Perubahan' : 'Simpan Pengguna',
+          style: AppTypography.button(
+            fontSize: compact ? 13.5 : 14.5,
+            color: Colors.white,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopAccountPreviewPanel({
+    required String idLabel,
+    required String? effectiveSelectedKelas,
+    required String effectiveSelectedWali,
+    required bool canDeleteAccount,
+  }) {
+    final String displayName = _nameCtrl.text.trim().isNotEmpty
+        ? _nameCtrl.text.trim()
+        : (_isEdit ? 'Pengguna VELORA' : 'Pengguna Baru');
+    final String initials = ProfileSharedWidgets.extractInitials(displayName);
+    final String roleLabel = switch (_selectedRole) {
+      'admin' => 'Administrator',
+      'guru' => 'Guru',
+      'ortu' => 'Orang Tua / Wali',
+      _ => 'Siswa',
+    };
+    final Velora3DIconTone roleTone = switch (_selectedRole) {
+      'admin' => Velora3DIconTone.primary,
+      'guru' => Velora3DIconTone.info,
+      'ortu' => Velora3DIconTone.warning,
+      _ => Velora3DIconTone.success,
+    };
+    final String policyNote = switch (_selectedRole) {
+      'admin' =>
+        'Memiliki akses penuh multiperangkat untuk mengelola pengguna, kelas, jadwal, perangkat, dan kebijakan sistem sekolah.',
+      'guru' =>
+        'Mendukung akses multiperangkat, kontrol buka/tutup sesi presensi, rekap kehadiran, dan pemantauan kelas perwalian.',
+      'ortu' =>
+        'Memantau kehadiran anak secara real-time berdasarkan nomor NISN anak yang tertaut.',
+      _ =>
+        'Dapat masuk melalui Android APK maupun Chrome Web dengan pembatasan perangkat sesuai pengaturan keamanan sekolah.',
+    };
+    final String previewId = _idCtrl.text.trim().isNotEmpty
+        ? _idCtrl.text.trim()
+        : (_selectedRole == 'admin' ? _nextAutoAdminId : 'Belum diisi');
+    final String previewEmail = _emailCtrl.text.trim().isNotEmpty
+        ? _emailCtrl.text.trim()
+        : 'Belum diisi';
+
+    Widget metaRow(String k, String v) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            SizedBox(
+              width: 112,
+              child: Text(
+                k,
+                style: AppTypography.supporting(
+                  fontSize: 12.5,
+                  color: AppTypography.inkMuted,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                v,
+                textAlign: TextAlign.right,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.dataValue(
+                  fontSize: 13,
+                  color: AppTypography.inkHeading,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        // Kartu 1: Pratinjau Profil Real-Time
+        Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                'PRATINJAU AKUN',
+                style: AppTypography.groupLabel(),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: <Widget>[
+                  Container(
+                    width: 50,
+                    height: 50,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: <Color>[Color(0xFF1F4287), Color(0xFF0B1F4B)],
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      initials.isNotEmpty ? initials : 'V',
+                      style: AppTypography.pageTitle(
+                        fontSize: 18,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.cardTitle(
+                            fontSize: 15.5,
+                            color: AppTypography.inkHeading,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Row(
+                          children: <Widget>[
+                            DesktopStatusDot(
+                              label: _isEdit ? _selectedAccountStatus : 'Baru',
+                              color: _selectedAccountStatus == 'Aktif'
+                                  ? const Color(0xFF10B981)
+                                  : (_selectedAccountStatus == 'Lulus'
+                                      ? const Color(0xFF2563EB)
+                                      : const Color(0xFFEF4444)),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '• $roleLabel',
+                              style: AppTypography.supporting(
+                                fontSize: 12.5,
+                                color: AppTypography.inkMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              const Divider(height: 1, color: Color(0xFFF1F5F9)),
+              const SizedBox(height: 8),
+              metaRow(idLabel, previewId),
+              metaRow('Email', previewEmail),
+              if (_selectedRole == 'siswa') ...<Widget>[
+                metaRow('Kelas', effectiveSelectedKelas ?? 'Belum dipilih'),
+                metaRow('Tahun Ajaran', '$_selectedTahunAjaran • $_selectedSemester'),
+              ],
+              if (_selectedRole == 'guru') ...<Widget>[
+                metaRow(
+                  'Wali Kelas',
+                  effectiveSelectedWali.isNotEmpty
+                      ? effectiveSelectedWali
+                      : 'Bukan Wali Kelas',
+                ),
+              ],
+              metaRow('Institusi', 'SMA Negeri 2 Tondano'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // Kartu 2: Ringkasan Hak Akses Peran
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Velora3DIconBadge(
+                icon: _selectedRole == 'admin'
+                    ? Icons.admin_panel_settings_outlined
+                    : (_selectedRole == 'guru'
+                        ? Icons.school_outlined
+                        : Icons.person_outline_rounded),
+                tone: roleTone,
+                size: Velora3DIconSize.medium,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Kebijakan Peran $roleLabel',
+                      style: AppTypography.cardTitle(
+                        fontSize: 14,
+                        color: AppTypography.inkHeading,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      policyNote,
+                      style: AppTypography.supporting(
+                        fontSize: 12.5,
+                        color: AppTypography.inkMuted,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Kartu 3: Zona Berbahaya (khusus Edit pengguna lain)
+        if (canDeleteAccount) ...<Widget>[
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFFECACA)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'ZONA BERBAHAYA',
+                  style: AppTypography.groupLabel(color: _dangerRed),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Menghapus akun akan mencabut akses masuk secara permanen dan melepas perangkat tertaut.',
+                  style: AppTypography.supporting(
+                    fontSize: 12.5,
+                    color: AppTypography.inkMuted,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _dangerRed,
+                      backgroundColor: const Color(0xFFFEF2F2),
+                      side: const BorderSide(color: Color(0xFFFECACA)),
+                      minimumSize: const Size(0, 44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onPressed: _isLoading ? null : _handlePermanentDeleteUser,
+                    icon: const Icon(Icons.delete_forever_rounded, size: 19),
+                    label: Text(
+                      'Hapus Akun Permanen',
+                      style: AppTypography.button(
+                        fontSize: 13.5,
+                        color: _dangerRed,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _handlePermanentDeleteUser() async {
+    if (widget.docId == null) return;
+    final String targetName = _nameCtrl.text.trim().isNotEmpty
+        ? _nameCtrl.text.trim()
+        : UserFieldHelper.extractDisplayName(
+            widget.initialData ?? const <String, dynamic>{},
+            fallback: 'Pengguna',
+          );
+    setState(() => _isLoading = true);
+    final NavigatorState navigator = Navigator.of(context);
+    final bool deleted = await AdminUserFormSheet.confirmAndDeleteUser(
+      context,
+      docId: widget.docId!,
+      nama: targetName,
+    );
+    if (!mounted) return;
+    if (deleted) {
+      navigator.pop(true);
+    } else {
+      setState(() => _isLoading = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final bool isAdminRole = _selectedRole == 'admin';
+    final bool isDesktop = ResponsiveLayout.isDesktop(context);
+    final bool isAdminRole = _isStaffAutoIdRole(_selectedRole);
+    final bool canDeleteAccount = _isEdit &&
+        widget.docId != null &&
+        widget.docId != FirebaseAuth.instance.currentUser?.uid;
     final String idLabel = _selectedRole == 'guru'
         ? 'NIP'
         : isAdminRole
-            ? 'ID Admin'
-            : 'NISN';
+            ? (_selectedRole == 'operator'
+                ? 'ID Operator'
+                : _selectedRole == 'kepsek' || _selectedRole == 'wakasek'
+                    ? 'ID Pimpinan'
+                    : 'ID Admin')
+            : _selectedRole == 'ortu'
+                ? 'NISN Anak'
+                : 'NISN';
     final String idHint = _selectedRole == 'guru'
         ? 'Masukkan NIP (8–18 digit)'
         : isAdminRole
             ? (_isLoadingAdminId
-                ? 'Menyiapkan ID Admin otomatis...'
+                ? 'Menyiapkan ID otomatis...'
                 : _nextAutoAdminId)
-            : 'Masukkan 10 digit NISN';
-    final List<TextInputFormatter> idFormatters = _selectedRole == 'siswa'
+            : _selectedRole == 'ortu'
+                ? 'Masukkan 10 digit NISN Anak'
+                : 'Masukkan 10 digit NISN';
+    final List<TextInputFormatter> idFormatters = (_selectedRole == 'siswa' || _selectedRole == 'ortu')
         ? <TextInputFormatter>[
             FilteringTextInputFormatter.digitsOnly,
             LengthLimitingTextInputFormatter(10),
@@ -1487,28 +1873,19 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
     final TextInputType idKeyboardType =
         isAdminRole ? TextInputType.text : TextInputType.number;
 
-    return Scaffold(
-      backgroundColor: _softBg,
-      appBar: AppBar(
-        backgroundColor: _navyDark,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Kembali',
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-          onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
-        ),
-        titleSpacing: 0,
-        title: AppTypography.buildAppBarTitle(
-          title: _isEdit ? 'Edit Pengguna' : 'Tambah Pengguna',
-          subtitle: 'SMA Negeri 2 Tondano',
-        ),
+    return PopScope(
+      canPop: !_isLoading,
+      child: Scaffold(
+      backgroundColor: isDesktop ? const Color(0xFFF8FAFC) : _softBg,
+      appBar: VeloraAdaptivePageHeader(
+        title: _isEdit ? 'Edit Pengguna' : 'Tambah Pengguna',
+        subtitle: 'SMA Negeri 2 Tondano',
+        backEnabled: !_isLoading,
+        onBack: () => Navigator.of(context).maybePop(),
       ),
-      body: ResponsiveContainer(
-        maxWidth: 760,
-        child: StreamBuilder<List<SchoolClass>>(
-          stream: ClassService.streamClasses(),
-          builder: (context, classesSnapshot) {
+      body: StreamBuilder<List<SchoolClass>>(
+        stream: ClassService.streamClasses(),
+        builder: (context, classesSnapshot) {
             final List<String> liveClasses = (classesSnapshot.data ?? const [])
                 .map((c) => c.nama)
                 .toList();
@@ -1568,420 +1945,500 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
                         ClassService.normalizeClassName(effectiveSelectedWali)]
                     : null;
 
-            return SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-              child: Form(
-                key: _formKey,
-                autovalidateMode: AutovalidateMode.onUserInteraction,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                if (_generalErrorBanner != null) ...[
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEF2F2),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFFCA5A5)),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(
-                          Icons.error_outline_rounded,
-                          color: _dangerRed,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _generalErrorBanner!,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: _dangerRed,
-                              height: 1.3,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+            final Widget roleField = _buildLabeledField(
+              label: 'Peran Pengguna',
+              child: DropdownButtonFormField<String>(
+                initialValue: _selectedRole,
+                isExpanded: true,
+                decoration: _buildInputDecoration(
+                  prefixIcon: const Icon(
+                    Icons.badge_outlined,
+                    size: 18,
+                    color: _navyDark,
                   ),
-                  const SizedBox(height: 12),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'siswa', child: Text('Siswa')),
+                  DropdownMenuItem(value: 'ortu', child: Text('Orang Tua / Wali')),
+                  DropdownMenuItem(value: 'guru', child: Text('Guru')),
+                  DropdownMenuItem(value: 'operator', child: Text('Operator Sekolah')),
+                  DropdownMenuItem(value: 'admin', child: Text('Administrator')),
+                  DropdownMenuItem(value: 'kepsek', child: Text('Kepala Sekolah')),
+                  DropdownMenuItem(value: 'wakasek', child: Text('Wakil Kepala Sekolah')),
                 ],
+                onChanged: _isLoading ? null : _onRoleChanged,
+              ),
+            );
 
-                // 1. PERAN PENGGUNA
-                DropdownButtonFormField<String>(
-                  initialValue: _selectedRole,
-                  isExpanded: true,
-                  decoration: _buildInputDecoration(
-                    label: 'Peran Pengguna',
-                    prefixIcon: const Icon(
-                      Icons.badge_outlined,
-                      size: 18,
-                      color: _navyDark,
-                    ),
+            final Widget nameField = _buildLabeledField(
+              label: 'Nama Lengkap',
+              child: TextFormField(
+                controller: _nameCtrl,
+                enabled: !_isLoading,
+                textCapitalization: TextCapitalization.words,
+                decoration: _buildInputDecoration(
+                  hint: 'Masukkan nama lengkap',
+                  prefixIcon: const Icon(
+                    Icons.person_outline_rounded,
+                    size: 18,
+                    color: _navyDark,
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 'siswa', child: Text('Siswa')),
-                    DropdownMenuItem(value: 'guru', child: Text('Guru')),
-                    DropdownMenuItem(value: 'admin', child: Text('Admin')),
-                  ],
-                  onChanged: _isLoading ? null : _onRoleChanged,
                 ),
-                const SizedBox(height: 12),
-
-                // 2. NAMA LENGKAP
-                TextFormField(
-                  controller: _nameCtrl,
-                  enabled: !_isLoading,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: _buildInputDecoration(
-                    label: 'Nama Lengkap',
-                    hint: 'Masukkan nama lengkap',
-                    prefixIcon: const Icon(
-                      Icons.person_outline_rounded,
-                      size: 18,
-                      color: _navyDark,
-                    ),
-                  ),
-                  validator: _validateNama,
-                  onChanged: (_) {
+                validator: _validateNama,
+                onChanged: (_) {
+                  setState(() {
                     if (_generalErrorBanner != null) {
-                      setState(() => _generalErrorBanner = null);
+                      _generalErrorBanner = null;
                     }
-                  },
-                ),
-                const SizedBox(height: 12),
+                  });
+                },
+              ),
+            );
 
-                // 3. NISN / NIP / ID ADMIN (Otomatis & readOnly khusus peran Admin)
-                TextFormField(
-                  key: ValueKey<String>('id_input_$_selectedRole'),
-                  controller: _idCtrl,
-                  enabled: !_isLoading,
-                  readOnly: isAdminRole,
-                  keyboardType: idKeyboardType,
-                  inputFormatters: idFormatters,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight:
-                        isAdminRole ? FontWeight.bold : FontWeight.normal,
-                    color: isAdminRole ? _navyDark : const Color(0xFF0F172A),
+            final Widget idField = _buildLabeledField(
+              label: idLabel,
+              badge: isAdminRole ? '(Otomatis)' : null,
+              child: TextFormField(
+                key: ValueKey<String>('id_input_$_selectedRole'),
+                controller: _idCtrl,
+                enabled: !_isLoading,
+                readOnly: isAdminRole,
+                keyboardType: idKeyboardType,
+                inputFormatters: idFormatters,
+                style: AppTypography.dataValue(
+                  fontSize: 14,
+                  fontWeight: isAdminRole ? FontWeight.w600 : FontWeight.w500,
+                  color: isAdminRole ? _navyDark : AppTypography.inkHeading,
+                ),
+                decoration: _buildInputDecoration(
+                  hint: idHint,
+                  helperText: isAdminRole
+                      ? 'ID Admin dibuat otomatis oleh sistem'
+                      : null,
+                  fillColor: isAdminRole ? _readOnlyBg : const Color(0xFFF8FAFC),
+                  prefixIcon: Icon(
+                    isAdminRole
+                        ? Icons.admin_panel_settings_outlined
+                        : Icons.pin_outlined,
+                    size: 18,
+                    color: _navyDark,
                   ),
-                  decoration: _buildInputDecoration(
-                    label: idLabel,
-                    hint: idHint,
-                    helperText: isAdminRole
-                        ? 'ID Admin dibuat otomatis oleh sistem'
-                        : null,
-                    fillColor: isAdminRole ? _readOnlyBg : _softBg,
-                    prefixIcon: Icon(
-                      isAdminRole
-                          ? Icons.admin_panel_settings_outlined
-                          : Icons.pin_outlined,
-                      size: 18,
-                      color: _navyDark,
-                    ),
-                    suffixIcon: isAdminRole
-                        ? const Icon(
-                            Icons.lock_outline_rounded,
-                            size: 16,
-                            color: Color(0xFF64748B),
-                          )
-                        : null,
-                  ),
-                  validator: _validateId,
-                  onChanged: (_) {
+                  suffixIcon: isAdminRole
+                      ? const Icon(
+                          Icons.lock_outline_rounded,
+                          size: 16,
+                          color: Color(0xFF64748B),
+                        )
+                      : null,
+                ),
+                validator: _validateId,
+                onChanged: (_) {
+                  setState(() {
                     if (_generalErrorBanner != null) {
-                      setState(() => _generalErrorBanner = null);
+                      _generalErrorBanner = null;
                     }
-                  },
-                ),
-                const SizedBox(height: 12),
+                  });
+                },
+              ),
+            );
 
-                // 4. EMAIL & KATA SANDI AWAL
-                if (!_isEdit) ...[
-                  TextFormField(
-                    controller: _emailCtrl,
-                    enabled: !_isLoading,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: _buildInputDecoration(
-                      label: 'Email',
-                      hint: 'Masukkan alamat email',
-                      prefixIcon: const Icon(
-                        Icons.mail_outline_rounded,
-                        size: 18,
-                        color: _navyDark,
+            final Widget? emailField = !_isEdit
+                ? _buildLabeledField(
+                    label: 'Email',
+                    child: TextFormField(
+                      controller: _emailCtrl,
+                      enabled: !_isLoading,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: _buildInputDecoration(
+                        hint: 'Masukkan alamat email',
+                        prefixIcon: const Icon(
+                          Icons.mail_outline_rounded,
+                          size: 18,
+                          color: _navyDark,
+                        ),
                       ),
-                    ),
-                    validator: _validateEmail,
-                    onChanged: (_) {
-                      if (_emailServerError != null ||
-                          _generalErrorBanner != null) {
+                      validator: _validateEmail,
+                      onChanged: (_) {
                         setState(() {
                           _emailServerError = null;
                           _generalErrorBanner = null;
                         });
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _passCtrl,
-                    enabled: !_isLoading,
-                    obscureText: _obscurePassword,
-                    decoration: _buildInputDecoration(
-                      label: 'Kata Sandi Awal',
-                      hint: 'Minimal 6 karakter',
-                      prefixIcon: const Icon(
-                        Icons.lock_outline_rounded,
-                        size: 18,
-                        color: _navyDark,
-                      ),
-                      suffixIcon: IconButton(
-                        tooltip: _obscurePassword
-                            ? 'Tampilkan kata sandi'
-                            : 'Sembunyikan kata sandi',
-                        icon: Icon(
-                          _obscurePassword
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
-                          size: 18,
-                          color: const Color(0xFF64748B),
+                      },
+                    ),
+                  )
+                : (_emailCtrl.text.trim().isNotEmpty
+                    ? _buildLabeledField(
+                        label: 'Email Terdaftar',
+                        badge: '(Terkunci)',
+                        child: TextFormField(
+                          controller: _emailCtrl,
+                          enabled: false,
+                          decoration: _buildInputDecoration(
+                            fillColor: _readOnlyBg,
+                            prefixIcon: const Icon(
+                              Icons.mail_outline_rounded,
+                              size: 18,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
                         ),
-                        onPressed: () {
-                          setState(() {
-                            _obscurePassword = !_obscurePassword;
-                          });
-                        },
-                      ),
-                    ),
-                    validator: _validatePassword,
-                    onChanged: (_) {
-                      if (_passwordServerError != null ||
-                          _generalErrorBanner != null) {
-                        setState(() {
-                          _passwordServerError = null;
-                          _generalErrorBanner = null;
-                        });
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                ] else if (_emailCtrl.text.trim().isNotEmpty) ...[
-                  TextFormField(
-                    controller: _emailCtrl,
-                    enabled: false,
-                    decoration: _buildInputDecoration(
-                      label: 'Email Terdaftar',
-                      fillColor: _readOnlyBg,
-                      prefixIcon: const Icon(
-                        Icons.mail_outline_rounded,
-                        size: 18,
-                        color: Color(0xFF64748B),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
+                      )
+                    : null);
 
-                // 5. KOLOM KHUSUS ROLE SISWA (Dropdown Real-Time dari koleksi `classes`)
-                if (_selectedRole == 'siswa') ...[
-                  if (studentClassOptions.isEmpty)
+            final Widget mainFormCard = Container(
+              width: double.infinity,
+              padding: EdgeInsets.all(isDesktop ? 28 : 16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(isDesktop ? 14 : 16),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  if (isDesktop) ...<Widget>[
+                    Text(
+                      'Informasi Dasar & Kredensial',
+                      style: AppTypography.sectionTitle(
+                        fontSize: 16,
+                        color: AppTypography.inkHeading,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      _isEdit
+                          ? 'Perbarui peran, nama lengkap, dan atribut akademik akun terdaftar.'
+                          : 'Lengkapi identitas akun baru untuk mendaftarkan pengguna ke sistem VELORA.',
+                      style: AppTypography.supporting(
+                        fontSize: 13,
+                        color: AppTypography.inkMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                  ],
+                  if (_generalErrorBanner != null) ...[
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFEF3C7),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFFFCD34D)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
                       ),
-                      child: const Row(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFFCA5A5)),
+                      ),
+                      child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(
-                            Icons.info_outline_rounded,
+                          const Icon(
+                            Icons.error_outline_rounded,
+                            color: _dangerRed,
                             size: 18,
-                            color: Color(0xFFB45309),
                           ),
-                          SizedBox(width: 8),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Belum ada data kelas. Tambahkan terlebih dahulu di menu Kelola Kelas.',
-                              style: TextStyle(
+                              _generalErrorBanner!,
+                              style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
-                                color: Color(0xFF78350F),
-                                height: 1.35,
+                                color: _dangerRed,
+                                height: 1.3,
                               ),
                             ),
                           ),
                         ],
                       ),
-                    )
-                  else
-                    GroupedClassSelectorField(
-                      classes: studentClassOptions,
-                      selectedClass: (effectiveSelectedKelas != null &&
-                              studentClassOptions
-                                  .contains(effectiveSelectedKelas))
-                          ? effectiveSelectedKelas
-                          : null,
-                      labelText: 'Kelas',
-                      hintText: 'Pilih kelas siswa',
-                      enabled: !_isLoading,
-                      fillColor: _softBg,
-                      borderRadius: 14,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 13,
-                      ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Pilih kelas siswa terlebih dahulu';
-                        }
-                        return null;
-                      },
-                      onChanged: (value) {
-                        setState(() {
-                          _selectedKelas = value;
-                          _generalErrorBanner = null;
-                        });
-                      },
                     ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    key: const ValueKey<String>('siswa_tahun_dropdown'),
-                    initialValue:
-                        _availableAcademicYears.contains(_selectedTahunAjaran)
-                            ? _selectedTahunAjaran
-                            : _availableAcademicYears.first,
-                    isExpanded: true,
-                    style: AppTypography.tabularNumStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: _navyDark,
-                    ),
-                    decoration: _buildInputDecoration(
-                      label: 'Tahun Ajaran',
-                      prefixIcon: const Icon(
-                        Icons.calendar_today_outlined,
-                        size: 18,
-                        color: _navyDark,
-                      ),
-                    ),
-                    items: _availableAcademicYears
-                        .map(
-                          (tahun) => DropdownMenuItem<String>(
-                            value: tahun,
-                            child: Text(
-                              tahun,
-                              style: AppTypography.tabularNumStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                                color: _navyDark,
-                              ),
-                            ),
+                    const SizedBox(height: 16),
+                  ],
+
+                  // BARIS 1: Peran Pengguna | Nama Lengkap
+                  VeloraFormFieldRow(
+                    left: roleField,
+                    right: nameField,
+                  ),
+                  const SizedBox(height: 16),
+
+                  // BARIS 2: ID / NISN / NIP | Email
+                  VeloraFormFieldRow(
+                    left: idField,
+                    right: emailField,
+                  ),
+
+                  // BARIS 2B: Kata Sandi Awal (khusus Tambah Pengguna)
+                  if (!_isEdit) ...<Widget>[
+                    const SizedBox(height: 16),
+                    _buildLabeledField(
+                      label: 'Kata Sandi Awal',
+                      child: TextFormField(
+                        controller: _passCtrl,
+                        enabled: !_isLoading,
+                        obscureText: _obscurePassword,
+                        decoration: _buildInputDecoration(
+                          hint: 'Minimal 6 karakter',
+                          prefixIcon: const Icon(
+                            Icons.lock_outline_rounded,
+                            size: 18,
+                            color: _navyDark,
                           ),
-                        )
-                        .toList(),
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return 'Pilih tahun ajaran terlebih dahulu';
-                      }
-                      return null;
-                    },
-                    onChanged: _isLoading
-                        ? null
-                        : (value) {
-                            if (value == null) return;
+                          suffixIcon: IconButton(
+                            tooltip: _obscurePassword
+                                ? 'Tampilkan kata sandi'
+                                : 'Sembunyikan kata sandi',
+                            icon: Icon(
+                              _obscurePassword
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.visibility_outlined,
+                              size: 18,
+                              color: const Color(0xFF64748B),
+                            ),
+                            onPressed: () {
+                              setState(() {
+                                _obscurePassword = !_obscurePassword;
+                              });
+                            },
+                          ),
+                        ),
+                        validator: _validatePassword,
+                        onChanged: (_) {
+                          if (_passwordServerError != null ||
+                              _generalErrorBanner != null) {
                             setState(() {
-                              _selectedTahunAjaran = value;
+                              _passwordServerError = null;
                               _generalErrorBanner = null;
                             });
-                          },
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    key: const ValueKey<String>('siswa_semester_dropdown'),
-                    initialValue: _selectedSemester,
-                    isExpanded: true,
-                    decoration: _buildInputDecoration(
-                      label: 'Semester',
-                      prefixIcon: const Icon(
-                        Icons.date_range_outlined,
-                        size: 18,
-                        color: _navyDark,
+                          }
+                        },
                       ),
                     ),
-                    items: const [
-                      DropdownMenuItem(value: 'Ganjil', child: Text('Ganjil')),
-                      DropdownMenuItem(value: 'Genap', child: Text('Genap')),
-                    ],
-                    onChanged: _isLoading
-                        ? null
-                        : (value) {
-                            if (value != null) {
-                              setState(() => _selectedSemester = value);
+                  ],
+
+                  // 5. KOLOM KHUSUS ROLE SISWA
+                  if (_selectedRole == 'siswa') ...[
+                    if (isDesktop) ...<Widget>[
+                      const SizedBox(height: 22),
+                      const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                      const SizedBox(height: 18),
+                      Text(
+                        'Informasi Akademik Siswa',
+                        style: AppTypography.sectionTitle(
+                          fontSize: 15.5,
+                          color: AppTypography.inkHeading,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ] else
+                      const SizedBox(height: 16),
+                    VeloraFormFieldRow(
+                      left: _buildLabeledField(
+                        label: 'Kelas',
+                        child: studentClassOptions.isEmpty
+                            ? Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFEF3C7),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xFFFCD34D),
+                                  ),
+                                ),
+                                child: const Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(
+                                      Icons.info_outline_rounded,
+                                      size: 18,
+                                      color: Color(0xFFB45309),
+                                    ),
+                                    SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Belum ada data kelas. Tambahkan terlebih dahulu di menu Kelola Kelas.',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF78350F),
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : GroupedClassSelectorField(
+                                classes: studentClassOptions,
+                                selectedClass: (effectiveSelectedKelas != null &&
+                                        studentClassOptions
+                                            .contains(effectiveSelectedKelas))
+                                    ? effectiveSelectedKelas
+                                    : null,
+                                labelText: '',
+                                hintText: 'Pilih kelas siswa',
+                                enabled: !_isLoading,
+                                fillColor: const Color(0xFFF8FAFC),
+                                borderRadius: 12,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 13,
+                                ),
+                                validator: (value) {
+                                  if (value == null || value.trim().isEmpty) {
+                                    return 'Pilih kelas siswa terlebih dahulu';
+                                  }
+                                  return null;
+                                },
+                                onChanged: (value) {
+                                  setState(() {
+                                    _selectedKelas = value;
+                                    _generalErrorBanner = null;
+                                  });
+                                },
+                              ),
+                      ),
+                      right: _buildLabeledField(
+                        label: 'Tahun Ajaran',
+                        child: DropdownButtonFormField<String>(
+                          key: const ValueKey<String>('siswa_tahun_dropdown'),
+                          initialValue:
+                              _availableAcademicYears
+                                      .contains(_selectedTahunAjaran)
+                                  ? _selectedTahunAjaran
+                                  : _availableAcademicYears.first,
+                          isExpanded: true,
+                          style: AppTypography.dataValue(
+                            fontSize: 13.5,
+                            color: _navyDark,
+                          ),
+                          decoration: _buildInputDecoration(
+                            prefixIcon: const Icon(
+                              Icons.calendar_today_outlined,
+                              size: 18,
+                              color: _navyDark,
+                            ),
+                          ),
+                          items: _availableAcademicYears
+                              .map(
+                                (tahun) => DropdownMenuItem<String>(
+                                  value: tahun,
+                                  child: Text(
+                                    tahun,
+                                    style: AppTypography.dataValue(
+                                      fontSize: 13.5,
+                                      color: _navyDark,
+                                    ),
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) {
+                              return 'Pilih tahun ajaran terlebih dahulu';
                             }
+                            return null;
                           },
-                  ),
-                  if (_isEdit) ...[
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      key: const ValueKey<String>('siswa_status_akun_dropdown'),
-                      initialValue: _selectedAccountStatus,
-                      isExpanded: true,
-                      decoration: _buildInputDecoration(
-                        label: 'Status Akun',
-                        prefixIcon: const Icon(
-                          Icons.verified_user_outlined,
-                          size: 18,
-                          color: _navyDark,
+                          onChanged: _isLoading
+                              ? null
+                              : (value) {
+                                  if (value == null) return;
+                                  setState(() {
+                                    _selectedTahunAjaran = value;
+                                    _generalErrorBanner = null;
+                                  });
+                                },
                         ),
                       ),
-                      items: const [
-                        DropdownMenuItem(value: 'Aktif', child: Text('Aktif')),
-                        DropdownMenuItem(value: 'Lulus', child: Text('Lulus')),
-                        DropdownMenuItem(
-                          value: 'Nonaktif',
-                          child: Text('Nonaktif'),
-                        ),
-                      ],
-                      onChanged: _isLoading
-                          ? null
-                          : (value) {
-                              if (value != null) {
-                                setState(() {
-                                  _selectedAccountStatus = value;
-                                  _generalErrorBanner = null;
-                                });
-                              }
-                            },
                     ),
-                    if (_selectedAccountStatus != 'Aktif') ...[
-                      const SizedBox(height: 8),
+                    const SizedBox(height: 16),
+                    VeloraFormFieldRow(
+                      left: _buildLabeledField(
+                        label: 'Semester',
+                        child: DropdownButtonFormField<String>(
+                          key: const ValueKey<String>(
+                            'siswa_semester_dropdown',
+                          ),
+                          initialValue: _selectedSemester,
+                          isExpanded: true,
+                          decoration: _buildInputDecoration(
+                            prefixIcon: const Icon(
+                              Icons.date_range_outlined,
+                              size: 18,
+                              color: _navyDark,
+                            ),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'Ganjil',
+                              child: Text('Ganjil'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'Genap',
+                              child: Text('Genap'),
+                            ),
+                          ],
+                          onChanged: _isLoading
+                              ? null
+                              : (value) {
+                                  if (value != null) {
+                                    setState(() => _selectedSemester = value);
+                                  }
+                                },
+                        ),
+                      ),
+                      right: _isEdit
+                          ? _buildLabeledField(
+                              label: 'Status Akun',
+                              child: DropdownButtonFormField<String>(
+                                key: const ValueKey<String>(
+                                  'siswa_status_akun_dropdown',
+                                ),
+                                initialValue: _selectedAccountStatus,
+                                isExpanded: true,
+                                decoration: _buildInputDecoration(
+                                  prefixIcon: const Icon(
+                                    Icons.verified_user_outlined,
+                                    size: 18,
+                                    color: _navyDark,
+                                  ),
+                                ),
+                                items: const [
+                                  DropdownMenuItem(
+                                    value: 'Aktif',
+                                    child: Text('Aktif'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'Lulus',
+                                    child: Text('Lulus'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'Nonaktif',
+                                    child: Text('Nonaktif'),
+                                  ),
+                                ],
+                                onChanged: _isLoading
+                                    ? null
+                                    : (value) {
+                                        if (value != null) {
+                                          setState(() {
+                                            _selectedAccountStatus = value;
+                                            _generalErrorBanner = null;
+                                          });
+                                        }
+                                      },
+                              ),
+                            )
+                          : null,
+                    ),
+                    if (_isEdit && _selectedAccountStatus != 'Aktif') ...[
+                      const SizedBox(height: 12),
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,
-                          vertical: 9,
+                          vertical: 10,
                         ),
                         decoration: BoxDecoration(
                           color: _selectedAccountStatus == 'Nonaktif'
@@ -2009,7 +2466,7 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
                               child: Text(
                                 'Menyimpan status $_selectedAccountStatus akan otomatis melepas semua perangkat tertaut dan memblokir akses masuk siswa. Riwayat presensi lama tetap tersimpan.',
                                 style: TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: 12,
                                   height: 1.35,
                                   color: _selectedAccountStatus == 'Nonaktif'
                                       ? const Color(0xFF991B1B)
@@ -2021,373 +2478,358 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
                         ),
                       ),
                     ],
-                  ],
-                ]
+                  ]
 
-                // 6. KOLOM KHUSUS ROLE GURU (Bidang Utama Opsional, Wali Kelas, & Info Beban Mengajar)
-                else if (_selectedRole == 'guru') ...[
-                  _buildCompactMultiSelectField(
-                    label: 'Bidang / Mapel Utama (Opsional)',
-                    icon: Icons.menu_book_outlined,
-                    placeholder: 'Pilih bidang / mapel utama (opsional)',
-                    selectedItems: _selectedMapel.toList()
-                      ..sort(
-                        (a, b) => a.toLowerCase().compareTo(b.toLowerCase()),
-                      ),
-                    emptyErrorMessage: '',
-                    showEmptyError: false,
-                    onOpenPicker: _openMultiSubjectPicker,
-                    onRemoveItem: (String item) {
-                      setState(() {
-                        _selectedMapel.remove(item);
-                        _generalErrorBanner = null;
-                      });
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey<String>(
-                      'guru_wali_kelas_${effectiveSelectedWali}_${_otherWaliByNormClass.length}',
-                    ),
-                    initialValue: effectiveSelectedWali.isEmpty ||
-                            waliClassOptions.contains(effectiveSelectedWali)
-                        ? effectiveSelectedWali
-                        : '',
-                    isExpanded: true,
-                    decoration: _buildInputDecoration(
-                      label: 'Wali Kelas',
-                      prefixIcon: const Icon(
-                        Icons.school_outlined,
-                        size: 18,
-                        color: _navyDark,
-                      ),
-                    ),
-                    items: <DropdownMenuItem<String>>[
-                      DropdownMenuItem<String>(
-                        value: '',
-                        child: Text(
-                          'Bukan Wali Kelas',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.body(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w500,
-                            color: AppTypography.inkSecondary,
-                          ),
+                  // 6. KOLOM KHUSUS ROLE GURU
+                  else if (_selectedRole == 'guru') ...[
+                    if (isDesktop) ...<Widget>[
+                      const SizedBox(height: 22),
+                      const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                      const SizedBox(height: 18),
+                      Text(
+                        'Informasi Mengajar & Perwalian',
+                        style: AppTypography.sectionTitle(
+                          fontSize: 15.5,
+                          color: AppTypography.inkHeading,
                         ),
                       ),
-                      ...waliClassOptions.map((String kelas) {
-                        final ({String uid, String name})? holder =
-                            _otherWaliByNormClass[
-                                ClassService.normalizeClassName(kelas)];
-                        return DropdownMenuItem<String>(
-                          value: kelas,
-                          child: Text.rich(
-                            TextSpan(
-                              children: <InlineSpan>[
-                                TextSpan(
-                                  text: kelas,
+                      const SizedBox(height: 14),
+                    ] else
+                      const SizedBox(height: 16),
+                    VeloraFormFieldRow(
+                      left: _buildCompactMultiSelectField(
+                        label: 'Bidang / Mapel Utama (Opsional)',
+                        icon: Icons.menu_book_outlined,
+                        placeholder: 'Pilih bidang / mapel utama (opsional)',
+                        selectedItems: _selectedMapel.toList()
+                          ..sort(
+                            (a, b) =>
+                                a.toLowerCase().compareTo(b.toLowerCase()),
+                          ),
+                        emptyErrorMessage: '',
+                        showEmptyError: false,
+                        onOpenPicker: _openMultiSubjectPicker,
+                        onRemoveItem: (String item) {
+                          setState(() {
+                            _selectedMapel.remove(item);
+                            _generalErrorBanner = null;
+                          });
+                        },
+                      ),
+                      right: _buildLabeledField(
+                        label: 'Wali Kelas',
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey<String>(
+                            'guru_wali_kelas_${effectiveSelectedWali}_${_otherWaliByNormClass.length}',
+                          ),
+                          initialValue: effectiveSelectedWali.isEmpty ||
+                                  waliClassOptions
+                                      .contains(effectiveSelectedWali)
+                              ? effectiveSelectedWali
+                              : '',
+                          isExpanded: true,
+                          decoration: _buildInputDecoration(
+                            prefixIcon: const Icon(
+                              Icons.school_outlined,
+                              size: 18,
+                              color: _navyDark,
+                            ),
+                          ),
+                          items: <DropdownMenuItem<String>>[
+                            DropdownMenuItem<String>(
+                              value: '',
+                              child: Text(
+                                'Bukan Wali Kelas',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.body(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppTypography.inkSecondary,
+                                ),
+                              ),
+                            ),
+                            ...waliClassOptions.map((String kelas) {
+                              final ({String uid, String name})? holder =
+                                  _otherWaliByNormClass[
+                                      ClassService.normalizeClassName(kelas)];
+                              return DropdownMenuItem<String>(
+                                value: kelas,
+                                child: Text.rich(
+                                  TextSpan(
+                                    children: <InlineSpan>[
+                                      TextSpan(
+                                        text: kelas,
+                                        style: AppTypography.body(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: _navyDark,
+                                        ),
+                                      ),
+                                      if (holder != null)
+                                        TextSpan(
+                                          text: ' • Wali: ${holder.name}',
+                                          style: AppTypography.supporting(
+                                            fontSize: 12,
+                                            color: AppTypography.inkMuted,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              );
+                            }),
+                          ],
+                          selectedItemBuilder: (BuildContext context) =>
+                              <Widget>[
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                'Bukan Wali Kelas',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.body(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppTypography.inkSecondary,
+                                ),
+                              ),
+                            ),
+                            ...waliClassOptions.map(
+                              (String kelas) => Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  kelas,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: AppTypography.body(
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w600,
                                     color: _navyDark,
                                   ),
                                 ),
-                                if (holder != null)
-                                  TextSpan(
-                                    text: ' • Wali: ${holder.name}',
-                                    style: AppTypography.supporting(
-                                      fontSize: 12,
-                                      color: AppTypography.inkMuted,
-                                    ),
+                              ),
+                            ),
+                          ],
+                          onChanged: _isLoading
+                              ? null
+                              : (String? value) {
+                                  setState(() {
+                                    _selectedWaliKelas = (value ?? '').trim();
+                                    _generalErrorBanner = null;
+                                  });
+                                },
+                        ),
+                      ),
+                    ),
+                    if (conflictingWali != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFFBEB),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFFDE68A)),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(
+                              Icons.swap_horiz_rounded,
+                              size: 16,
+                              color: Color(0xFFB45309),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Menyimpan akan memindahkan jabatan Wali Kelas $effectiveSelectedWali dari ${conflictingWali.name}.',
+                                style: AppTypography.supporting(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: const Color(0xFF92400E),
+                                  height: 1.35,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    if (_isEdit && widget.docId != null) ...[
+                      const SizedBox(height: 14),
+                      StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                        stream: FirebaseFirestore.instance
+                            .collection('schedules')
+                            .snapshots(),
+                        builder: (context, schedSnap) {
+                          final ({
+                            int sessionCount,
+                            List<String> classes,
+                            List<String> subjects,
+                          }) summary =
+                              ClassService.extractTeacherTeachingSummaryFromDocs(
+                            scheduleDocs: schedSnap.data?.docs ?? const [],
+                            teacherUid: widget.docId!,
+                            teacherName: _nameCtrl.text.trim(),
+                          );
+
+                          final String loadHeadline = summary.sessionCount > 0
+                              ? 'Mengampu ${summary.sessionCount} sesi di ${summary.classes.length} kelas'
+                              : 'Belum mengampu sesi jadwal';
+
+                          return Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(12),
+                              border:
+                                  Border.all(color: const Color(0xFFE2E8F0)),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Velora3DIconBadge(
+                                  icon: Icons.calendar_month_outlined,
+                                  tone: Velora3DIconTone.info,
+                                  size: Velora3DIconSize.medium,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        loadHeadline,
+                                        style: AppTypography.dataValue(
+                                          fontSize: 13.5,
+                                          color: summary.sessionCount > 0
+                                              ? _navyDark
+                                              : AppTypography.inkSecondary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Diatur melalui menu Kelola Jadwal Pelajaran',
+                                        style: AppTypography.supporting(
+                                          fontSize: 12,
+                                          color: AppTypography.inkMuted,
+                                        ),
+                                      ),
+                                    ],
                                   ),
+                                ),
                               ],
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        );
-                      }),
-                    ],
-                    selectedItemBuilder: (BuildContext context) => <Widget>[
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Bukan Wali Kelas',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.body(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w500,
-                            color: AppTypography.inkSecondary,
-                          ),
-                        ),
-                      ),
-                      ...waliClassOptions.map(
-                        (String kelas) => Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            kelas,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.body(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: _navyDark,
-                            ),
-                          ),
-                        ),
+                          );
+                        },
                       ),
                     ],
-                    onChanged: _isLoading
-                        ? null
-                        : (String? value) {
-                            setState(() {
-                              _selectedWaliKelas = (value ?? '').trim();
-                              _generalErrorBanner = null;
-                            });
-                          },
-                  ),
-                  if (conflictingWali != null) ...[
-                    const SizedBox(height: 8),
-                    Container(
+                  ],
+
+                  // Footer aksi langsung di dalam kartu (Desktop)
+                  if (isDesktop)
+                    VeloraFormActionFooter(
+                      helperNote: _isEdit
+                          ? 'Perubahan data akun akan langsung diterapkan pada sesi pengguna.'
+                          : 'Akun baru akan langsung aktif dan dapat digunakan masuk.',
+                      onCancel:
+                          _isLoading ? null : () => Navigator.of(context).pop(),
+                      primaryAction: _buildPrimarySaveButton(),
+                    ),
+
+                  // Tombol hapus permanen di dalam kartu untuk Mobile/Tablet
+                  if (!isDesktop && canDeleteAccount) ...[
+                    const SizedBox(height: 20),
+                    const Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: Color(0xFFE2E8F0),
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
                       width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFFBEB),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFFDE68A)),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Icon(
-                            Icons.swap_horiz_rounded,
-                            size: 16,
-                            color: Color(0xFFB45309),
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _dangerRed,
+                          backgroundColor: const Color(0xFFFEF2F2),
+                          side: const BorderSide(color: Color(0xFFFECACA)),
+                          minimumSize: const Size(0, 44),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Menyimpan akan memindahkan jabatan Wali Kelas $effectiveSelectedWali dari ${conflictingWali.name}.',
-                              style: AppTypography.supporting(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: const Color(0xFF92400E),
-                                height: 1.35,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  if (_isEdit && widget.docId != null) ...[
-                    const SizedBox(height: 12),
-                    StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                      stream: FirebaseFirestore.instance
-                          .collection('schedules')
-                          .snapshots(),
-                      builder: (context, schedSnap) {
-                        final ({
-                          int sessionCount,
-                          List<String> classes,
-                          List<String> subjects,
-                        }) summary =
-                            ClassService.extractTeacherTeachingSummaryFromDocs(
-                          scheduleDocs: schedSnap.data?.docs ?? const [],
-                          teacherUid: widget.docId!,
-                          teacherName: _nameCtrl.text.trim(),
-                        );
-
-                        final String loadHeadline = summary.sessionCount > 0
-                            ? 'Mengampu ${summary.sessionCount} sesi di ${summary.classes.length} kelas'
-                            : 'Belum mengampu sesi jadwal';
-
-                        return Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                width: 34,
-                                height: 34,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFEAF2FF),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Icon(
-                                  Icons.calendar_month_outlined,
-                                  size: 18,
-                                  color: _brightBlue,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      loadHeadline,
-                                      style: AppTypography.clockStatus(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: summary.sessionCount > 0
-                                            ? _navyDark
-                                            : AppTypography.inkSecondary,
-                                        letterSpacing: -0.15,
-                                        height: 1.25,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Diatur melalui menu Kelola Jadwal Pelajaran',
-                                      style: AppTypography.supporting(
-                                        fontSize: 12,
-                                        color: AppTypography.inkMuted,
-                                        height: 1.3,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ],
-                if (_isEdit &&
-                    widget.docId != null &&
-                    widget.docId != FirebaseAuth.instance.currentUser?.uid) ...[
-                  const SizedBox(height: 20),
-                  const Divider(
-                    height: 1,
-                    thickness: 1,
-                    color: Color(0xFFE2E8F0),
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: _dangerRed,
-                        backgroundColor: const Color(0xFFFEF2F2),
-                        side: const BorderSide(color: Color(0xFFFECACA)),
-                        minimumSize: const Size(0, 44),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
                         ),
-                      ),
-                      onPressed: _isLoading
-                          ? null
-                          : () async {
-                              final String targetName =
-                                  _nameCtrl.text.trim().isNotEmpty
-                                      ? _nameCtrl.text.trim()
-                                      : (widget.initialData?['nama_lengkap'] ??
-                                              'Pengguna')
-                                          .toString();
-                              setState(() => _isLoading = true);
-                              final NavigatorState navigator =
-                                  Navigator.of(context);
-                              final bool deleted =
-                                  await AdminUserFormSheet.confirmAndDeleteUser(
-                                context,
-                                docId: widget.docId!,
-                                nama: targetName,
-                              );
-                              if (!mounted) return;
-                              if (deleted) {
-                                navigator.pop(true);
-                              } else {
-                                setState(() => _isLoading = false);
-                              }
-                            },
-                      icon: const Icon(
-                        Icons.delete_forever_rounded,
-                        size: 19,
-                      ),
-                      label: Text(
-                        'Hapus Akun Permanen',
-                        style: AppTypography.button(
-                          fontSize: 13.5,
-                          color: _dangerRed,
+                        onPressed:
+                            _isLoading ? null : _handlePermanentDeleteUser,
+                        icon: const Icon(
+                          Icons.delete_forever_rounded,
+                          size: 19,
+                        ),
+                        label: Text(
+                          'Hapus Akun Permanen',
+                          style: AppTypography.button(
+                            fontSize: 13.5,
+                            color: _dangerRed,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-                      ],
-                    ),
-                  ),
+                  ],
                 ],
               ),
-            ),
-          );
-          },
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
-          ),
-          child: ResponsiveContainer(
-            maxWidth: 760,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-              child: SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _navyDark,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: _isLoading ? null : _handleSubmit,
-                  icon: _isLoading
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2,
-                          ),
+            );
+
+            return SingleChildScrollView(
+              padding: EdgeInsets.symmetric(
+                horizontal: ResponsiveLayout.horizontalPadding(context),
+                vertical: isDesktop ? 24 : 16,
+              ),
+              child: ResponsivePageContainer(
+                type: ResponsivePageWidth.form,
+                child: Form(
+                  key: _formKey,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  child: isDesktop
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Expanded(flex: 8, child: mainFormCard),
+                            const SizedBox(width: 24),
+                            Expanded(
+                              flex: 4,
+                              child: _buildDesktopAccountPreviewPanel(
+                                idLabel: idLabel,
+                                effectiveSelectedKelas: effectiveSelectedKelas,
+                                effectiveSelectedWali: effectiveSelectedWali,
+                                canDeleteAccount: canDeleteAccount,
+                              ),
+                            ),
+                          ],
                         )
-                      : const Icon(Icons.save_outlined, size: 19),
-                  label: Text(
-                    _isEdit ? 'Simpan Perubahan' : 'Simpan Pengguna',
-                    style: AppTypography.headingStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                    ),
-                  ),
+                      : mainFormCard,
                 ),
               ),
+            );
+          },
+      ),
+      bottomNavigationBar: isDesktop
+          ? null
+          : VeloraFormBottomBar(
+              child: SizedBox(
+                width: double.infinity,
+                child: _buildPrimarySaveButton(),
+              ),
             ),
-          ),
-        ),
       ),
     );
   }

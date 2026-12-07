@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../../core/theme/app_typography.dart';
 import '../../services/notification_service.dart';
-import '../../widgets/common/responsive_container.dart';
+import '../../widgets/common/velora_responsive_containers.dart';
 
 class StudentNotificationsScreen extends StatefulWidget {
   final String uid;
@@ -142,23 +141,51 @@ class _StudentNotificationsScreenState
 
         return Scaffold(
           backgroundColor: _bgSoft,
-          appBar: AppBar(
-            backgroundColor: _navyDark,
-            elevation: 0,
-            leading: IconButton(
-              tooltip: 'Kembali',
-              icon: const Icon(
-                Icons.arrow_back_rounded,
-                color: Colors.white,
-                size: 22,
+          appBar: VeloraAdaptivePageHeader(
+            title: 'Notifikasi',
+            subtitle: 'Pengumuman sekolah & pemberitahuan kehadiran',
+            onBack: () => Navigator.of(context).maybePop(false),
+            desktopActions: [
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _navyDark,
+                  side: const BorderSide(color: Color(0xFFCBD5E1)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: unreadCount == 0
+                    ? null
+                    : () async {
+                        if (_hasEarlyWarning && !_earlyWarningDismissedRead) {
+                          setState(() => _earlyWarningDismissedRead = true);
+                        }
+                        if (unreadFirestoreDocIds.isNotEmpty) {
+                          await NotificationService.markAllAsRead(
+                            unreadFirestoreDocIds,
+                            widget.uid,
+                          );
+                        }
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            behavior: SnackBarBehavior.floating,
+                            backgroundColor: _navyDark,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            content: const Text(
+                              'Semua notifikasi telah ditandai dibaca.',
+                              style: TextStyle(color: Colors.white),
+                            ),
+                          ),
+                        );
+                      },
+                icon: const Icon(Icons.done_all_rounded, size: 16),
+                label: const Text('Tandai Semua Dibaca'),
               ),
-              onPressed: () => Navigator.of(context).pop(false),
-            ),
-            title: Text(
-              'Notifikasi',
-              style: AppTypography.pageTitle(color: Colors.white),
-            ),
-            actions: [
+            ],
+            mobileActions: [
               TextButton(
                 onPressed: unreadCount == 0
                     ? null
@@ -200,7 +227,8 @@ class _StudentNotificationsScreenState
               ),
             ],
           ),
-          body: ResponsiveContainer(
+          body: ResponsivePageContainer(
+            type: ResponsivePageWidth.wide,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

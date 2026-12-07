@@ -154,8 +154,11 @@ class _VeloraSplashScreenState extends State<VeloraSplashScreen>
       child: Scaffold(
         backgroundColor: _canvasWhite,
         body: SafeArea(
-          child: Column(
-            children: [
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Column(
+                children: [
               // Optical Center: sedikit di atas titik tengah (flex 5 vs flex 6)
               const Spacer(flex: 5),
 
@@ -286,7 +289,10 @@ class _VeloraSplashScreenState extends State<VeloraSplashScreen>
                   ),
                 ),
               ),
-            ],
+              const SizedBox(height: 0),
+                ],
+              ),
+            ),
           ),
         ),
       ),

@@ -10,6 +10,8 @@ class StudentAttendanceEntry {
   final String timeDisplay;
   final String note;
   final bool isDailyLeave;
+  final bool isLate;
+  final int lateMinutes;
   final DateTime sortTime;
 
   const StudentAttendanceEntry({
@@ -23,6 +25,8 @@ class StudentAttendanceEntry {
     required this.timeDisplay,
     required this.note,
     required this.isDailyLeave,
+    this.isLate = false,
+    this.lateMinutes = 0,
     required this.sortTime,
   });
 }
@@ -30,6 +34,7 @@ class StudentAttendanceEntry {
 class StudentAttendanceSummaryData {
   final List<StudentAttendanceEntry> entries;
   final int hadir;
+  final int terlambat;
   final int izin;
   final int sakit;
   final int alpa;
@@ -37,6 +42,7 @@ class StudentAttendanceSummaryData {
   const StudentAttendanceSummaryData({
     required this.entries,
     required this.hadir,
+    this.terlambat = 0,
     required this.izin,
     required this.sakit,
     required this.alpa,

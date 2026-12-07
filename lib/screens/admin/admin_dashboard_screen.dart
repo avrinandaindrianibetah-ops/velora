@@ -1,19 +1,47 @@
 import 'dart:async';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/responsive_layout.dart';
+import '../../core/utils/user_field_helper.dart';
 import '../../data/repositories/class_service.dart';
 import '../../data/repositories/security_settings_service.dart';
-import '../../widgets/common/responsive_container.dart';
+import '../../widgets/common/academic_calendar_banner.dart';
+import '../../widgets/common/velora_3d_icon.dart';
+import '../../widgets/common/velora_command_palette.dart';
+import '../../widgets/common/velora_desktop_components.dart';
+import '../../widgets/common/velora_motion.dart';
+import '../../widgets/common/velora_responsive_containers.dart';
+import '../../widgets/common/velora_responsive_shell.dart';
+import '../shared/attendance_analytics_screen.dart';
+import '../shared/attendance_dispute_screen.dart';
+import '../shared/discipline_points_screen.dart';
+import '../shared/document_verify_screen.dart';
+import '../shared/erapor_export_screen.dart';
+import '../shared/gate_pass_screen.dart';
+import '../shared/school_events_screen.dart';
+import '../shared/school_parent_inbox_screen.dart';
 import '../shared/settings_menu_screen.dart';
+import '../student/gate_attendance_screen.dart';
+import '../teacher/teacher_journal_screen.dart';
+import 'admin_academic_calendar_screen.dart';
 import 'admin_activity_screen.dart';
 import 'admin_attendance_monitor_screen.dart';
+import 'admin_backup_screen.dart';
+import 'admin_bulk_import_screen.dart';
+import 'admin_class_promotion_screen.dart';
 import 'admin_classes_screen.dart';
+import 'admin_announcements_screen.dart';
 import 'admin_devices_screen.dart';
 import 'admin_issue_reports_screen.dart';
+import 'admin_leave_approval_screen.dart';
 import 'admin_profile_screen.dart';
 import 'admin_schedules_screen.dart';
+import 'admin_substitute_teacher_screen.dart';
+import 'admin_teacher_attendance_screen.dart';
 import 'admin_users_screen.dart';
+import 'executive_dashboard_screen.dart';
 import 'security_settings_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
@@ -27,6 +55,41 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   static const Color _navyPrimary = Color(0xFF0B1F4B);
 
   int _currentIndex = 0;
+  int _devicesRefreshNonce = 0;
+  String _adminDisplayName = 'Administrator';
+  String _adminRole = 'admin';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAdminName();
+  }
+
+  Future<void> _loadAdminName() async {
+    final User? user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final DocumentSnapshot<Map<String, dynamic>> doc =
+          await FirebaseFirestore.instance
+              .collection('users')
+              .doc(user.uid)
+              .get();
+      final Map<String, dynamic> data = doc.data() ?? const <String, dynamic>{};
+      final String name = UserFieldHelper.extractDisplayName(
+        data,
+        fallback: user.displayName ??
+            user.email?.split('@').first ??
+            'Administrator',
+      );
+      final String role = (data['role'] ?? 'admin').toString().trim().toLowerCase();
+      if (mounted) {
+        setState(() {
+          if (name.isNotEmpty) _adminDisplayName = name;
+          _adminRole = role == 'operator' ? 'operator' : 'admin';
+        });
+      }
+    } catch (_) {}
+  }
 
   void _switchToTab(int index) {
     if (!mounted) return;
@@ -50,106 +113,469 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     }
   }
 
+  static const List<VeloraShellNavItem> _adminNavItems = <VeloraShellNavItem>[
+    VeloraShellNavItem(
+      label: 'Beranda',
+      description: 'Ringkasan kehadiran hari ini & menu operasional',
+      icon: Icons.home_outlined,
+      activeIcon: Icons.home_rounded,
+    ),
+    VeloraShellNavItem(
+      label: 'Pengguna',
+      description: 'Kelola akun siswa, guru, orang tua & impor massal',
+      icon: Icons.people_alt_outlined,
+      activeIcon: Icons.people_alt_rounded,
+    ),
+    VeloraShellNavItem(
+      label: 'Perangkat',
+      description: 'Pantau dan kelola tautan perangkat siswa',
+      icon: Icons.devices_outlined,
+      activeIcon: Icons.devices_rounded,
+    ),
+    VeloraShellNavItem(
+      label: 'Aktivitas',
+      description: 'Catatan aktivitas & riwayat audit sistem',
+      icon: Icons.history_outlined,
+      activeIcon: Icons.history_rounded,
+    ),
+    VeloraShellNavItem(
+      label: 'Profil',
+      description: 'Informasi akun & pengaturan keamanan',
+      icon: Icons.person_outline_rounded,
+      activeIcon: Icons.person_rounded,
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final List<Widget> pages = <Widget>[
-      AdminHomeTab(onNavigateTab: _switchToTab),
+      AdminHomeTab(
+        onNavigateTab: _switchToTab,
+        actorName: _adminDisplayName,
+        actorRole: _adminRole,
+      ),
       const AdminUsersScreen(),
-      const AdminDevicesScreen(),
+      AdminDevicesScreen(key: ValueKey<int>(_devicesRefreshNonce)),
       const AdminActivityScreen(),
       const AdminProfileScreen(),
     ];
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF3F6FC),
-      appBar: AppBar(
-        backgroundColor: _navyPrimary,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        automaticallyImplyLeading: false,
-        title: AppTypography.buildAppBarTitle(
-          title: _getAppBarTitle(),
-          subtitle: 'SMA Negeri 2 Tondano',
-        ),
-        actions: [
-          if (_currentIndex == 2)
-            IconButton(
-              tooltip: 'Segarkan Data Perangkat',
-              icon: const Icon(
-                Icons.refresh_rounded,
-                color: Colors.white,
-                size: 22,
-              ),
-              onPressed: () => setState(() {}),
-            ),
-          if (_currentIndex == 3)
-            IconButton(
-              tooltip: 'Kelola Riwayat Audit',
-              icon: const Icon(
-                Icons.more_vert_rounded,
-                color: Colors.white,
-                size: 22,
-              ),
-              onPressed: () =>
-                  AdminActivityScreen.showManageAuditHistorySheet(context),
-            ),
-          if (_currentIndex == 4)
-            IconButton(
-              tooltip: 'Menu',
-              icon: const Icon(
-                Icons.menu,
-                color: Colors.white,
-                size: 24,
-              ),
-              onPressed: () {
-                Navigator.of(context, rootNavigator: true).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const SettingsMenuScreen(role: 'admin'),
-                  ),
-                );
-              },
-            ),
-        ],
+    final AppBar mobileAppBar = AppBar(
+      backgroundColor: _navyPrimary,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      automaticallyImplyLeading: false,
+      title: AppTypography.buildAppBarTitle(
+        title: _getAppBarTitle(),
+        subtitle: 'SMA Negeri 2 Tondano',
       ),
-      body: ResponsiveContainer(
-        child: IndexedStack(
-          index: _currentIndex,
-          children: pages,
+      actions: [
+        if (_currentIndex == 2)
+          IconButton(
+            tooltip: 'Segarkan Data Perangkat',
+            icon: const Icon(
+              Icons.refresh_rounded,
+              color: Colors.white,
+              size: 22,
+            ),
+            onPressed: () => setState(() => _devicesRefreshNonce++),
+          ),
+        if (_currentIndex == 3)
+          IconButton(
+            tooltip: 'Kelola Riwayat Audit',
+            icon: const Icon(
+              Icons.more_vert_rounded,
+              color: Colors.white,
+              size: 22,
+            ),
+            onPressed: () =>
+                AdminActivityScreen.showManageAuditHistorySheet(context),
+          ),
+        if (_currentIndex == 4)
+          IconButton(
+            tooltip: 'Menu',
+            icon: const Icon(
+              Icons.menu,
+              color: Colors.white,
+              size: 24,
+            ),
+            onPressed: () {
+              Navigator.of(context, rootNavigator: true).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SettingsMenuScreen(role: _adminRole),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+
+    final List<Widget> desktopActions = <Widget>[
+      if (_currentIndex == 2)
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: _navyPrimary,
+            side: const BorderSide(color: Color(0xFFE2E8F0)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          onPressed: () => setState(() => _devicesRefreshNonce++),
+          icon: const Icon(Icons.refresh_rounded, size: 16),
+          label: Text(
+            'Segarkan',
+            style: AppTypography.subtitle(fontSize: 12.5, color: _navyPrimary),
+          ),
+        ),
+      if (_currentIndex == 3)
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: _navyPrimary,
+            side: const BorderSide(color: Color(0xFFE2E8F0)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          onPressed: () =>
+              AdminActivityScreen.showManageAuditHistorySheet(context),
+          icon: const Icon(Icons.tune_rounded, size: 16),
+          label: Text(
+            'Kelola Audit',
+            style: AppTypography.subtitle(fontSize: 12.5, color: _navyPrimary),
+          ),
+        ),
+      if (_currentIndex == 4)
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: _navyPrimary,
+            side: const BorderSide(color: Color(0xFFE2E8F0)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          onPressed: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SettingsMenuScreen(role: _adminRole),
+              ),
+            );
+          },
+          icon: const Icon(Icons.settings_outlined, size: 16),
+          label: Text(
+            'Pengaturan',
+            style: AppTypography.subtitle(fontSize: 12.5, color: _navyPrimary),
+          ),
+        ),
+    ];
+
+    final List<VeloraCommandItem> adminCommandItems = <VeloraCommandItem>[
+      // 1. Pemantauan Harian (termasuk fitur inti Wave 1 yang sebelumnya terlewat)
+      VeloraCommandItem(
+        title: 'Pantau Presensi Harian',
+        subtitle: 'Rekap kehadiran siswa per tanggal, kelas & ekspor PDF/CSV',
+        category: 'Pemantauan Harian',
+        icon: Icons.fact_check_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const AdminAttendanceMonitorScreen(),
+          ),
         ),
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _currentIndex,
-        type: BottomNavigationBarType.fixed,
-        backgroundColor: Colors.white,
-        selectedItemColor: _navyPrimary,
-        unselectedItemColor: AppTypography.inkMuted,
-        onTap: _switchToTab,
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_outlined),
-            activeIcon: Icon(Icons.home_rounded),
-            label: 'Beranda',
+      VeloraCommandItem(
+        title: 'Persetujuan Izin & Sakit',
+        subtitle: 'Verifikasi pengajuan ketidakhadiran siswa & orang tua',
+        category: 'Pemantauan Harian',
+        icon: Icons.assignment_turned_in_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const AdminLeaveApprovalScreen(),
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.people_alt_outlined),
-            activeIcon: Icon(Icons.people_alt_rounded),
-            label: 'Pengguna',
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Presensi Gerbang & Piket Sekolah',
+        subtitle: 'Pemindaian QR Kartu Pelajar & catatan tiba/pulang hari ini',
+        category: 'Pemantauan Harian',
+        icon: Icons.sensor_door_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const GateAttendanceScreen(piketMode: true),
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.devices_outlined),
-            activeIcon: Icon(Icons.devices_rounded),
-            label: 'Perangkat',
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Kehadiran & Kedisiplinan Guru',
+        subtitle: 'Pantau hadir, dinas luar & unduh rekap kehadiran pendidik',
+        category: 'Pemantauan Harian',
+        icon: Icons.how_to_reg_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const AdminTeacherAttendanceScreen(),
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.history_rounded),
-            label: 'Aktivitas',
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Dispensasi & Izin Keluar (Gate Pass)',
+        subtitle: 'Setujui izin keluar sementara siswa saat jam pelajaran',
+        category: 'Pemantauan Harian',
+        icon: Icons.directions_walk_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const GatePassScreen(staffMode: true),
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.person_outline_rounded),
-            activeIcon: Icon(Icons.person_rounded),
-            label: 'Profil',
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Verifikasi Koreksi Kehadiran',
+        subtitle: 'Tinjau sanggahan status Alpa/Terlambat dari siswa',
+        category: 'Pemantauan Harian',
+        icon: Icons.edit_calendar_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const AttendanceDisputeScreen(staffMode: true),
           ),
-        ],
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Analitik & Pembinaan Dini (EWS)',
+        subtitle: 'Tren kehadiran, siswa rawan & cetak Surat Panggilan Orang Tua',
+        category: 'Pemantauan Harian',
+        icon: Icons.analytics_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => AttendanceAnalyticsScreen(
+              actorRole: _adminRole,
+              actorName: _adminDisplayName,
+            ),
+          ),
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Ringkasan Pimpinan (Kepala Sekolah)',
+        subtitle: 'Rekap kehadiran seluruh rombel & ekspor laporan bulanan',
+        category: 'Pemantauan Harian',
+        icon: Icons.leaderboard_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const ExecutiveDashboardScreen(),
+          ),
+        ),
+      ),
+
+      // 2. Akademik & Rombel
+      VeloraCommandItem(
+        title: 'Kelola Kelas & Wali Kelas',
+        subtitle: 'Atur rombongan belajar dan penugasan wali kelas',
+        category: 'Akademik & Rombel',
+        icon: Icons.class_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const AdminClassesScreen(),
+          ),
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Kelola Jadwal Pelajaran',
+        subtitle: 'Atur jadwal KBM mingguan, guru pengampu & jam pelajaran',
+        category: 'Akademik & Rombel',
+        icon: Icons.schedule_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const AdminSchedulesScreen(),
+          ),
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Kalender Akademik & Hari Libur',
+        subtitle: 'Atur hari libur nasional, ujian sekolah & agenda akademik',
+        category: 'Akademik & Rombel',
+        icon: Icons.event_note_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const AdminAcademicCalendarScreen(),
+          ),
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Guru Pengganti Sementara',
+        subtitle: 'Tugaskan guru piket menggantikan jadwal mengajar hari ini',
+        category: 'Akademik & Rombel',
+        icon: Icons.swap_horiz_rounded,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const AdminSubstituteTeacherScreen(),
+          ),
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Monitoring Jurnal Mengajar',
+        subtitle: 'Rekap berita acara dan materi KBM seluruh guru',
+        category: 'Akademik & Rombel',
+        icon: Icons.menu_book_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const TeacherJournalScreen(adminViewAll: true),
+          ),
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Rekap Kehadiran e-Rapor / Dapodik',
+        subtitle: 'Ekspor rekap S/I/A semester dalam format Excel & PDF resmi',
+        category: 'Akademik & Rombel',
+        icon: Icons.table_chart_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const EraporExportScreen(),
+          ),
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Kenaikan Kelas & Kelulusan Massal',
+        subtitle: 'Pindahkan rombongan belajar dan tutup tahun ajaran',
+        category: 'Akademik & Rombel',
+        icon: Icons.upgrade_rounded,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const AdminClassPromotionScreen(),
+          ),
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Impor Massal Siswa Baru (PPDB)',
+        subtitle: 'Unggah data siswa baru dari Excel/CSV beserta validasi',
+        category: 'Akademik & Rombel',
+        icon: Icons.upload_file_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const AdminBulkImportScreen(),
+          ),
+        ),
+      ),
+
+      // 3. Kesiswaan & Komunikasi
+      VeloraCommandItem(
+        title: 'Buku Poin Tata Tertib & Prestasi',
+        subtitle: 'Catat pelanggaran tata tertib dan apresiasi prestasi siswa',
+        category: 'Kesiswaan & Komunikasi',
+        icon: Icons.gavel_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const DisciplinePointsScreen(staffMode: true),
+          ),
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Presensi Upacara & Kegiatan Sekolah',
+        subtitle: 'Catat kehadiran upacara, ekstrakurikuler & agenda sekolah',
+        category: 'Kesiswaan & Komunikasi',
+        icon: Icons.flag_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const SchoolEventsScreen(),
+          ),
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Papan Pengumuman Sekolah',
+        subtitle: 'Kirim pengumuman resmi ke guru, siswa & orang tua',
+        category: 'Kesiswaan & Komunikasi',
+        icon: Icons.campaign_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const AdminAnnouncementsScreen(),
+          ),
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Pesan Resmi Sekolah & Orang Tua',
+        subtitle: 'Komunikasi terarsip antara sekolah dan wali murid',
+        category: 'Kesiswaan & Komunikasi',
+        icon: Icons.forum_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => SchoolParentInboxScreen(
+              senderRole: _adminRole,
+              senderName: _adminDisplayName,
+            ),
+          ),
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Laporan Kendala Teknis',
+        subtitle: 'Tindak lanjuti keluhan akun, perangkat & aplikasi',
+        category: 'Kesiswaan & Komunikasi',
+        icon: Icons.support_agent_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const AdminIssueReportsScreen(),
+          ),
+        ),
+      ),
+
+      // 4. Sistem & Keamanan
+      VeloraCommandItem(
+        title: 'Verifikasi Keaslian Dokumen PDF',
+        subtitle: 'Periksa QR atau kode pengesahan surat dan laporan resmi',
+        category: 'Sistem & Keamanan',
+        icon: Icons.verified_user_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const DocumentVerifyScreen(),
+          ),
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Cadangan Data Master Sekolah',
+        subtitle: 'Unduh arsip cadangan data pengguna, kelas & jadwal',
+        category: 'Sistem & Keamanan',
+        icon: Icons.cloud_download_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const AdminBackupScreen(),
+          ),
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Pengaturan Keamanan & Radius GPS',
+        subtitle: 'Atur lokasi sekolah, radius presensi & kebijakan perangkat',
+        category: 'Sistem & Keamanan',
+        icon: Icons.tune_rounded,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const SecuritySettingsScreen(),
+          ),
+        ),
+      ),
+      VeloraCommandItem(
+        title: 'Pengaturan Akun & Ubah Kata Sandi',
+        subtitle: 'Keamanan akun, panduan penggunaan & bantuan',
+        category: 'Sistem & Keamanan',
+        icon: Icons.settings_outlined,
+        onSelect: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => SettingsMenuScreen(role: _adminRole),
+          ),
+        ),
+      ),
+    ];
+
+    return VeloraResponsiveShell(
+      selectedIndex: _currentIndex,
+      onSelectedIndexChanged: _switchToTab,
+      navItems: _adminNavItems,
+      mobileAppBar: mobileAppBar,
+      activePageTitle: _getAppBarTitle(),
+      activePageSubtitle: 'SMA Negeri 2 Tondano',
+      desktopTopBarActions: desktopActions,
+      userName: _adminDisplayName,
+      roleBadge: _adminRole == 'operator' ? 'Operator' : 'Admin',
+      onProfileTap: () => _switchToTab(4),
+      backgroundColor: const Color(0xFFF8FAFC),
+      commandItems: adminCommandItems,
+      includeDirectorySearch: true,
+      body: IndexedStack(
+        index: _currentIndex,
+        children: pages,
       ),
     );
   }
@@ -160,8 +586,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 // ==========================================
 class AdminHomeTab extends StatefulWidget {
   final ValueChanged<int> onNavigateTab;
+  final String actorName;
+  final String actorRole;
 
-  const AdminHomeTab({super.key, required this.onNavigateTab});
+  const AdminHomeTab({
+    super.key,
+    required this.onNavigateTab,
+    this.actorName = 'Administrator SMA Negeri 2 Tondano',
+    this.actorRole = 'admin',
+  });
 
   @override
   State<AdminHomeTab> createState() => _AdminHomeTabState();
@@ -611,7 +1044,7 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
               : '$studentKey|$todayKey|$mapel|$st');
       if (!seenKeys.add(dedupeKey)) return;
 
-      if (st == 'hadir') {
+      if (st == 'hadir' || st == 'terlambat') {
         hadir++;
       } else if (st == 'izin' || st == 'sakit') {
         izinSakit++;
@@ -764,70 +1197,914 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
     final String securitySubtitle =
         'Radius ${_securitySettings.schoolRadiusMeters.round()} m • Akurasi ${_securitySettings.maxGpsAccuracyMeters.round()} m';
 
+    final bool isDesktop = ResponsiveLayout.isDesktop(context);
+    final bool isTablet = ResponsiveLayout.isTablet(context);
+    final double viewportWidth = MediaQuery.sizeOf(context).width;
+    final int managementDesktopColumns = viewportWidth >= 1360 ? 4 : 2;
+    final EdgeInsets contentPadding = ResponsiveLayout.pagePadding(
+      context,
+      verticalMobile: 16,
+      verticalDesktop: 24,
+    );
+
+    final List<Widget> monitoringDesktopCards = <Widget>[
+      VeloraFadeSlideIn.stagger(
+        index: 0,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.fact_check_outlined,
+          tone: Velora3DIconTone.primary,
+          title: 'Pantau Presensi Harian',
+          subtitle: monitorSubtitle,
+          badgeCount: attentionToday,
+          onTap: () => _openAttendanceMonitor(),
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 1,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.analytics_outlined,
+          tone: Velora3DIconTone.warning,
+          title: 'Analitik & Early Warning (EWS)',
+          subtitle: 'Grafik tren kehadiran, siswa rawan & tindak lanjut',
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AttendanceAnalyticsScreen(
+                  actorRole: 'admin',
+                  actorName: 'Administrator SMA Negeri 2 Tondano',
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 2,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.mark_email_unread_outlined,
+          tone: Velora3DIconTone.info,
+          title: 'Persetujuan Izin & Sakit',
+          subtitle: 'Tinjau lampiran dan setujui izin',
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AdminLeaveApprovalScreen(),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 3,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.report_problem_outlined,
+          tone: Velora3DIconTone.danger,
+          title: 'Laporan Kendala',
+          subtitle: issuesSubtitle,
+          badgeCount: _pendingIssuesCount,
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AdminIssueReportsScreen(),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 4,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.leaderboard_rounded,
+          tone: Velora3DIconTone.success,
+          title: 'Dashboard Eksekutif Sekolah',
+          subtitle: 'Ringkasan makro Kepala Sekolah & laporan bulanan PDF',
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ExecutiveDashboardScreen(),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 5,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.sensor_door_rounded,
+          tone: Velora3DIconTone.info,
+          title: 'Presensi Gerbang & Piket',
+          subtitle: 'Pemindaian QR Kartu Pelajar & log kedatangan hari ini',
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const GateAttendanceScreen(piketMode: true),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 6,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.how_to_reg_rounded,
+          tone: Velora3DIconTone.primary,
+          title: 'Kehadiran Harian Guru',
+          subtitle: 'Rekap Check-In/Out, Dinas Luar & ekspor PDF pendidik',
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AdminTeacherAttendanceScreen(),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 7,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.directions_walk_rounded,
+          tone: Velora3DIconTone.warning,
+          title: 'Dispensasi & Izin Keluar',
+          subtitle: 'Persetujuan izin keluar sementara & pulang awal UKS',
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const GatePassScreen(staffMode: true),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 8,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.edit_calendar_rounded,
+          tone: Velora3DIconTone.info,
+          title: 'Verifikasi Koreksi Kehadiran',
+          subtitle: 'Tinjau sanggahan status Alpa & Terlambat siswa',
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AttendanceDisputeScreen(staffMode: true),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 9,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.gavel_rounded,
+          tone: Velora3DIconTone.danger,
+          title: 'Poin Tata Tertib & Prestasi',
+          subtitle: 'Buku pelanggaran, prestasi & koordinasi BK/Orang Tua',
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const DisciplinePointsScreen(staffMode: true),
+              ),
+            );
+          },
+        ),
+      ),
+    ];
+
+    final List<Widget> managementDesktopCards = <Widget>[
+      VeloraFadeSlideIn.stagger(
+        index: 4,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.campaign_outlined,
+          tone: Velora3DIconTone.info,
+          title: 'Papan Pengumuman',
+          subtitle: 'Siarkan info ke siswa dan guru',
+          compact: managementDesktopColumns == 4,
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AdminAnnouncementsScreen(),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 5,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.class_outlined,
+          tone: Velora3DIconTone.primary,
+          title: 'Kelola Kelas',
+          subtitle: classesSubtitle,
+          compact: managementDesktopColumns == 4,
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AdminClassesScreen(),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 6,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.calendar_month_outlined,
+          tone: Velora3DIconTone.primary,
+          title: 'Kelola Jadwal',
+          subtitle: schedulesSubtitle,
+          compact: managementDesktopColumns == 4,
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AdminSchedulesScreen(),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 7,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.tune_rounded,
+          tone: Velora3DIconTone.neutral,
+          title: 'Pengaturan Sistem',
+          subtitle: securitySubtitle,
+          compact: managementDesktopColumns == 4,
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const SecuritySettingsScreen(),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 8,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.event_note_rounded,
+          tone: Velora3DIconTone.danger,
+          title: 'Kalender Akademik',
+          subtitle: 'Hari libur nasional, PTS/PAS & agenda sekolah',
+          compact: managementDesktopColumns == 4,
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AdminAcademicCalendarScreen(),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 9,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.swap_horiz_rounded,
+          tone: Velora3DIconTone.info,
+          title: 'Guru Pengganti',
+          subtitle: 'Penugasan sementara tanpa ubah jadwal induk',
+          compact: managementDesktopColumns == 4,
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AdminSubstituteTeacherScreen(),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 10,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.upgrade_rounded,
+          tone: Velora3DIconTone.warning,
+          title: 'Kenaikan Kelas & Kelulusan',
+          subtitle: 'Pindahkan rombongan belajar & tutup tahun ajaran',
+          compact: managementDesktopColumns == 4,
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AdminClassPromotionScreen(),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 11,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.menu_book_rounded,
+          tone: Velora3DIconTone.success,
+          title: 'Jurnal Mengajar',
+          subtitle: 'Pantau berita acara & materi KBM seluruh guru',
+          compact: managementDesktopColumns == 4,
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const TeacherJournalScreen(adminViewAll: true),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 12,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.flag_rounded,
+          tone: Velora3DIconTone.primary,
+          title: 'Upacara & Ekskul',
+          subtitle: 'Presensi kegiatan non-KBM via QR Kartu Pelajar',
+          compact: managementDesktopColumns == 4,
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const SchoolEventsScreen(),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 13,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.table_chart_rounded,
+          tone: Velora3DIconTone.success,
+          title: 'Rekap e-Rapor S/I/A',
+          subtitle: 'Ekspor kehadiran format Dapodik & e-Rapor semester',
+          compact: managementDesktopColumns == 4,
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const EraporExportScreen(),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 14,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.verified_user_rounded,
+          tone: Velora3DIconTone.info,
+          title: 'Verifikasi Dokumen',
+          subtitle: 'Periksa QR & kode pengesahan PDF resmi sekolah',
+          compact: managementDesktopColumns == 4,
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const DocumentVerifyScreen(),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 15,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.upload_file_rounded,
+          tone: Velora3DIconTone.success,
+          title: 'Impor Siswa Baru (PPDB)',
+          subtitle: 'Unggah Excel/CSV dengan validasi & pembuatan akun',
+          compact: managementDesktopColumns == 4,
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AdminBulkImportScreen(),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 16,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.forum_outlined,
+          tone: Velora3DIconTone.primary,
+          title: 'Pesan Resmi Orang Tua',
+          subtitle: 'Koordinasi terarsip sekolah dengan wali murid',
+          compact: managementDesktopColumns == 4,
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SchoolParentInboxScreen(
+                  senderRole: widget.actorRole,
+                  senderName: widget.actorName,
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+      VeloraFadeSlideIn.stagger(
+        index: 17,
+        child: VeloraInteractiveCard.menuTile(
+          icon: Icons.cloud_download_rounded,
+          tone: Velora3DIconTone.neutral,
+          title: 'Cadangan Data Master',
+          subtitle: 'Unduh arsip cadangan data sekolah sebelum semester baru',
+          compact: managementDesktopColumns == 4,
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AdminBackupScreen(),
+              ),
+            );
+          },
+        ),
+      ),
+    ];
+
     return RefreshIndicator(
       color: _navyPrimary,
       backgroundColor: Colors.white,
       onRefresh: _handleRefresh,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 1. RINGKASAN PRESENSI HARI INI (Ramping & Interaktif — Tanpa Kotak Bersarang)
-            _buildCompactAttendanceHero(
-              hasTodayData: hasTodayData,
-              presensiPct: presensiPct,
-              totalRecordsToday: totalRecordsToday,
-            ),
-            const SizedBox(height: 12),
+        child: ResponsivePageContainer(
+          type: ResponsivePageWidth.wide,
+          padding: contentPadding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const AcademicCalendarBanner(),
+              // BARIS 1: Desktop = Split 2 Kolom (Hero flex:7 | KPI 2x2 flex:5); Mobile/Tablet = Vertikal utuh
+              if (isDesktop)
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        flex: 7,
+                        child: _buildCompactAttendanceHero(
+                          hasTodayData: hasTodayData,
+                          presensiPct: presensiPct,
+                          totalRecordsToday: totalRecordsToday,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        flex: 5,
+                        child: _buildDesktopKpi2x2Grid(),
+                      ),
+                    ],
+                  ),
+                )
+              else ...[
+                _buildCompactAttendanceHero(
+                  hasTodayData: hasTodayData,
+                  presensiPct: presensiPct,
+                  totalRecordsToday: totalRecordsToday,
+                ),
+                const SizedBox(height: 12),
+                _buildSchoolSummaryBar(),
+              ],
+              SizedBox(height: isDesktop ? 24 : 20),
 
-            // 2. BILAH RINGKASAN SEKOLAH (1 Kontainer Bersekat Vertikal)
-            _buildSchoolSummaryBar(),
-            const SizedBox(height: 20),
+              // BARIS 2 — PEMANTAUAN HARIAN (Desktop/Tablet = Grid 2 Kolom; Mobile = Clean Flat List)
+              _buildSectionLabel('PEMANTAUAN HARIAN'),
+              const SizedBox(height: 10),
+              if (isDesktop || isTablet)
+                ResponsiveCardGrid(
+                  mobileColumns: 1,
+                  tabletColumns: 2,
+                  desktopColumns: 2,
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: monitoringDesktopCards,
+                )
+              else
+                _buildCleanListGroup(
+                  children: <Widget>[
+                    _buildCleanMenuRow(
+                      icon: Icons.fact_check_outlined,
+                      title: 'Pantau Presensi Harian',
+                      subtitle: monitorSubtitle,
+                      badgeCount: attentionToday,
+                      badgeBg: const Color(0xFFFFFBEB),
+                      badgeText: const Color(0xFFB45309),
+                      onTap: () => _openAttendanceMonitor(),
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.analytics_outlined,
+                      title: 'Analitik & Early Warning (EWS)',
+                      subtitle:
+                          'Grafik tren kehadiran, siswa rawan & tindak lanjut',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AttendanceAnalyticsScreen(
+                              actorRole: 'admin',
+                              actorName: 'Administrator SMA Negeri 2 Tondano',
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.mark_email_unread_outlined,
+                      title: 'Persetujuan Izin & Sakit',
+                      subtitle: 'Tinjau lampiran dan setujui izin',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AdminLeaveApprovalScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.report_problem_outlined,
+                      title: 'Laporan Kendala',
+                      subtitle: issuesSubtitle,
+                      badgeCount: _pendingIssuesCount,
+                      badgeBg: const Color(0xFFFEF2F2),
+                      badgeText: const Color(0xFFDC2626),
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AdminIssueReportsScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.leaderboard_rounded,
+                      title: 'Dashboard Eksekutif Sekolah',
+                      subtitle:
+                          'Ringkasan makro Kepala Sekolah & laporan PDF',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const ExecutiveDashboardScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.sensor_door_rounded,
+                      title: 'Presensi Gerbang & Piket',
+                      subtitle: 'Scan QR Kartu Pelajar & log kedatangan',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                const GateAttendanceScreen(piketMode: true),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.how_to_reg_rounded,
+                      title: 'Kehadiran Harian Guru',
+                      subtitle: 'Rekap Check-In/Out & Dinas Luar pendidik',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                const AdminTeacherAttendanceScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.directions_walk_rounded,
+                      title: 'Dispensasi & Digital Gate Pass',
+                      subtitle: 'Persetujuan izin keluar sementara saat KBM',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                const GatePassScreen(staffMode: true),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.edit_calendar_rounded,
+                      title: 'Verifikasi Koreksi Kehadiran',
+                      subtitle: 'Tinjau sanggahan Alpa/Terlambat siswa',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                const AttendanceDisputeScreen(staffMode: true),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.gavel_rounded,
+                      title: 'Poin Tata Tertib & Prestasi',
+                      subtitle: 'Catat pelanggaran & penghargaan siswa',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                const DisciplinePointsScreen(staffMode: true),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              SizedBox(height: isDesktop ? 24 : 18),
 
-            // 3. GRUP 1 — PEMANTAUAN HARIAN (Clean Flat List)
-            _buildSectionLabel('PEMANTAUAN HARIAN'),
-            const SizedBox(height: 8),
-            _buildCleanListGroup(
-              children: <Widget>[
-                _buildCleanMenuRow(
-                  icon: Icons.fact_check_outlined,
-                  title: 'Pantau Presensi & Izin',
-                  subtitle: monitorSubtitle,
-                  badgeCount: attentionToday,
-                  badgeBg: const Color(0xFFFFFBEB),
-                  badgeText: const Color(0xFFB45309),
+              // BARIS 3 — MANAJEMEN SEKOLAH (Desktop >=1360 = 4 Kolom, 1024-1359 = 2x2; Tablet = 2 Kolom; Mobile = Clean Flat List)
+              _buildSectionLabel('MANAJEMEN SEKOLAH'),
+              const SizedBox(height: 10),
+              if (isDesktop || isTablet)
+                ResponsiveCardGrid(
+                  mobileColumns: 1,
+                  tabletColumns: 2,
+                  desktopColumns: managementDesktopColumns,
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: managementDesktopCards,
+                )
+              else
+                _buildCleanListGroup(
+                  children: <Widget>[
+                    _buildCleanMenuRow(
+                      icon: Icons.campaign_outlined,
+                      title: 'Papan Pengumuman',
+                      subtitle: 'Siarkan info ke siswa dan guru',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AdminAnnouncementsScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.class_outlined,
+                      title: 'Kelola Kelas',
+                      subtitle: classesSubtitle,
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AdminClassesScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.calendar_month_outlined,
+                      title: 'Kelola Jadwal',
+                      subtitle: schedulesSubtitle,
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AdminSchedulesScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.event_note_rounded,
+                      title: 'Kalender Akademik & Libur',
+                      subtitle: 'Hari libur nasional, ujian & agenda sekolah',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AdminAcademicCalendarScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.swap_horiz_rounded,
+                      title: 'Guru Pengganti Sementara',
+                      subtitle: 'Delegasi sesi tanpa mengubah jadwal induk',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                const AdminSubstituteTeacherScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.upgrade_rounded,
+                      title: 'Kenaikan Kelas & Kelulusan',
+                      subtitle: 'Pindahkan rombel & tutup tahun ajaran',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AdminClassPromotionScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.menu_book_rounded,
+                      title: 'Jurnal Mengajar Sekolah',
+                      subtitle: 'Pantau berita acara KBM seluruh guru',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                const TeacherJournalScreen(adminViewAll: true),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.upload_file_rounded,
+                      title: 'Impor Massal Siswa (PPDB)',
+                      subtitle: 'Unggah Excel/CSV dengan validasi baris',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AdminBulkImportScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.flag_rounded,
+                      title: 'Presensi Upacara & Ekskul',
+                      subtitle: 'Scan QR Kartu Pelajar kegiatan non-KBM',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const SchoolEventsScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.table_chart_rounded,
+                      title: 'Rekap e-Rapor / Dapodik S/I/A',
+                      subtitle: 'Format semester siap ekspor Excel & PDF',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const EraporExportScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.verified_user_rounded,
+                      title: 'Verifikasi Keaslian Dokumen PDF',
+                      subtitle: 'Scan QR stempel laporan resmi sekolah',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const DocumentVerifyScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.forum_rounded,
+                      title: 'Pesan Resmi Orang Tua',
+                      subtitle: 'Koordinasi terarsip sekolah & wali murid',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => SchoolParentInboxScreen(
+                              senderRole: widget.actorRole,
+                              senderName: widget.actorName,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.cloud_download_rounded,
+                      title: 'Cadangan Data Master',
+                      subtitle: 'Unduh arsip cadangan data sekolah',
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AdminBackupScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildCleanMenuRow(
+                      icon: Icons.tune_rounded,
+                      title: 'Pengaturan Sistem',
+                      subtitle: securitySubtitle,
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const SecuritySettingsScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              SizedBox(height: isDesktop ? 24 : 20),
+
+              // 5. AKTIVITAS TERBARU
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _buildSectionLabel('AKTIVITAS TERBARU'),
+                  MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => widget.onNavigateTab(3),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 2,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Lihat Semua',
+                              style: AppTypography.headingStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: _accentBlue,
+                                letterSpacing: -0.1,
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            const Icon(
+                              Icons.chevron_right_rounded,
+                              size: 16,
+                              color: _accentBlue,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              _buildRecentActivitiesList(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopKpi2x2Grid() {
+    final String siswaVal = _hasLoadedUsers ? '$_activeSiswaCount' : '-';
+    final String guruVal = _hasLoadedUsers ? '$_activeGuruCount' : '-';
+    final String sesiVal =
+        _hasLoadedSessions ? '$_todayActiveSessionsCount' : '-';
+    final String kelasVal = _hasLoadedClasses ? '$_activeClassesCount' : '7';
+
+    return Column(
+      children: [
+        Expanded(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: DesktopKpiCard(
+                  icon: Icons.groups_outlined,
+                  iconColor: _accentBlue,
+                  label: 'Siswa Aktif',
+                  value: siswaVal,
+                  onTap: () => widget.onNavigateTab(1),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: DesktopKpiCard(
+                  icon: Icons.school_outlined,
+                  iconColor: const Color(0xFF0F766E),
+                  label: 'Guru Aktif',
+                  value: guruVal,
+                  onTap: () => widget.onNavigateTab(1),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: DesktopKpiCard(
+                  icon: Icons.play_lesson_outlined,
+                  iconColor: _navyPrimary,
+                  label: 'Sesi Hari Ini',
+                  value: sesiVal,
                   onTap: () => _openAttendanceMonitor(),
                 ),
-                _buildCleanMenuRow(
-                  icon: Icons.report_problem_outlined,
-                  title: 'Laporan Kendala',
-                  subtitle: issuesSubtitle,
-                  badgeCount: _pendingIssuesCount,
-                  badgeBg: const Color(0xFFFEF2F2),
-                  badgeText: const Color(0xFFDC2626),
-                  onTap: () {
-                    Navigator.of(context, rootNavigator: true).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const AdminIssueReportsScreen(),
-                      ),
-                    );
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-
-            // 4. GRUP 2 — MANAJEMEN SEKOLAH (Clean Flat List)
-            _buildSectionLabel('MANAJEMEN SEKOLAH'),
-            const SizedBox(height: 8),
-            _buildCleanListGroup(
-              children: <Widget>[
-                _buildCleanMenuRow(
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: DesktopKpiCard(
                   icon: Icons.class_outlined,
-                  title: 'Kelola Kelas',
-                  subtitle: classesSubtitle,
+                  iconColor: const Color(0xFF64748B),
+                  label: 'Kelas Resmi',
+                  value: kelasVal,
                   onTap: () {
                     Navigator.of(context, rootNavigator: true).push(
                       MaterialPageRoute<void>(
@@ -836,76 +2113,11 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
                     );
                   },
                 ),
-                _buildCleanMenuRow(
-                  icon: Icons.calendar_month_outlined,
-                  title: 'Kelola Jadwal',
-                  subtitle: schedulesSubtitle,
-                  onTap: () {
-                    Navigator.of(context, rootNavigator: true).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const AdminSchedulesScreen(),
-                      ),
-                    );
-                  },
-                ),
-                _buildCleanMenuRow(
-                  icon: Icons.tune_rounded,
-                  title: 'Pengaturan Sistem',
-                  subtitle: securitySubtitle,
-                  onTap: () {
-                    Navigator.of(context, rootNavigator: true).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const SecuritySettingsScreen(),
-                      ),
-                    );
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-
-            // 5. AKTIVITAS TERBARU (Clean List Seragam)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _buildSectionLabel('AKTIVITAS TERBARU'),
-                InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => widget.onNavigateTab(3),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 2,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Lihat Semua',
-                          style: AppTypography.headingStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: _accentBlue,
-                            letterSpacing: -0.1,
-                          ),
-                        ),
-                        const SizedBox(width: 2),
-                        const Icon(
-                          Icons.chevron_right_rounded,
-                          size: 16,
-                          color: _accentBlue,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            _buildRecentActivitiesList(),
-          ],
+              ),
+            ],
+          ),
         ),
-      ),
+      ],
     );
   }
 
@@ -915,10 +2127,10 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
       child: Text(
         text,
         style: AppTypography.groupLabel(
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
           color: AppTypography.inkMuted,
-          letterSpacing: 0.5,
+          letterSpacing: 0.6,
         ),
       ),
     );
@@ -1429,68 +2641,33 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
   }
 
   Widget _buildRecentActivitiesList() {
-    final List<({String title, String subtitle, IconData icon, Color color})>
-        combined =
-        <({String title, String subtitle, IconData icon, Color color})>[];
+    final List<({String title, String subtitle, IconData icon, Velora3DIconTone tone})>
+        combined = <({
+      String title,
+      String subtitle,
+      IconData icon,
+      Velora3DIconTone tone,
+    })>[];
 
     for (final QueryDocumentSnapshot<Map<String, dynamic>> doc
         in _latestAuditDocs) {
       final Map<String, dynamic> data = doc.data();
       final String actionText =
           (data['action'] ?? 'Aktivitas Sistem').toString();
-      final String actionLower = actionText.toLowerCase();
-      final String category =
-          (data['category'] ?? 'Sistem').toString().toLowerCase();
-
-      IconData icon = Icons.history_rounded;
-      Color color = _accentBlue;
-
-      if (actionLower.contains('pengaturan') ||
-          actionLower.contains('keamanan sistem')) {
-        icon = Icons.tune_rounded;
-        color = _navyPrimary;
-      } else if (actionLower.contains('kelas')) {
-        icon = Icons.class_rounded;
-        color = _accentBlue;
-      } else if (actionLower.contains('jadwal')) {
-        icon = Icons.calendar_today_rounded;
-        color = const Color(0xFF0284C7);
-      } else if (actionLower.contains('perangkat') ||
-          actionLower.contains('tautan') ||
-          category.contains('perangkat')) {
-        icon = Icons.devices_rounded;
-        color = const Color(0xFF7C3AED);
-      } else if (actionLower.contains('menghapus akun') ||
-          actionLower.contains('membersihkan akun')) {
-        icon = Icons.person_remove_rounded;
-        color = const Color(0xFFDC2626);
-      } else if (actionLower.contains('tambah') ||
-          actionLower.contains('pengguna baru')) {
-        icon = Icons.person_add_alt_1_rounded;
-        color = _accentBlue;
-      } else if (actionLower.contains('lulus') ||
-          actionLower.contains('nonaktif') ||
-          actionLower.contains('memperbarui data')) {
-        icon = Icons.manage_accounts_rounded;
-        color = const Color(0xFFF59E0B);
-      } else if (actionLower.contains('menyelesaikan laporan')) {
-        icon = Icons.task_alt_rounded;
-        color = const Color(0xFF19B77A);
-      } else if (actionLower.contains('laporan') ||
-          category.contains('keamanan')) {
-        icon = Icons.report_problem_outlined;
-        color = const Color(0xFFF59E0B);
-      } else if (category.contains('login') || category.contains('masuk')) {
-        icon = Icons.check_circle_rounded;
-        color = const Color(0xFF19B77A);
-      }
+      final String category = (data['category'] ?? 'Sistem').toString();
+      final String badge = (data['badge'] ?? '').toString();
+      final sem = Velora3DIconBadge.resolveActivitySemantics(
+        statusOrAction: actionText,
+        category: category,
+        badge: badge,
+      );
 
       combined.add((
         title: actionText,
         subtitle:
             'oleh ${data['actor_name'] ?? 'Admin'} • ${_formatRelativeOrTime(data['timestamp'] as Timestamp?)}',
-        icon: icon,
-        color: color,
+        icon: sem.icon,
+        tone: sem.tone,
       ));
     }
 
@@ -1501,12 +2678,15 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
       final String nama =
           (data['nama_lengkap'] ?? data['nama'] ?? 'Siswa').toString();
       final String status = (data['status'] ?? 'Hadir').toString();
+      final sem = Velora3DIconBadge.resolveActivitySemantics(
+        statusOrAction: status,
+      );
       combined.add((
         title: 'Presensi tercatat ($status)',
         subtitle:
             'oleh $nama • ${_formatRelativeOrTime(data['waktu_absen'] as Timestamp?)}',
-        icon: Icons.check_circle_rounded,
-        color: const Color(0xFF19B77A),
+        icon: sem.icon,
+        tone: sem.tone,
       ));
     }
 
@@ -1516,75 +2696,82 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(color: _cardBorder),
         ),
         child: Text(
           'Belum ada aktivitas terbaru yang tercatat di sistem.',
           textAlign: TextAlign.center,
           style: AppTypography.bodyStyle(
-            fontSize: 12.5,
+            fontSize: 13,
             color: AppTypography.inkMuted,
           ),
         ),
       );
     }
 
-    final List<({String title, String subtitle, IconData icon, Color color})>
+    final List<({String title, String subtitle, IconData icon, Velora3DIconTone tone})>
         topItems = combined.take(3).toList();
 
     return _buildCleanListGroup(
       children: topItems.map((item) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
-          child: Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: item.color.withValues(alpha: 0.11),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Icon(
-                  item.icon,
-                  color: item.color,
-                  size: 17,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+        return MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              hoverColor: const Color(0xFFF8FAFC),
+              onTap: () => widget.onNavigateTab(3),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: Row(
                   children: [
-                    Text(
-                      item.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.primaryInfo(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: _navyPrimary,
-                        height: 1.28,
+                    Velora3DIconBadge(
+                      icon: item.icon,
+                      tone: item.tone,
+                      size: Velora3DIconSize.medium,
+                    ),
+                    const SizedBox(width: 13),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            item.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.dataValue(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: AppTypography.inkHeading,
+                              height: 1.28,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            item.subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.supporting(
+                              fontSize: 12,
+                              color: AppTypography.inkMuted,
+                              height: 1.3,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      item.subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.clockStatus(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w400,
-                        color: AppTypography.inkMuted,
-                        height: 1.3,
-                      ),
+                    const SizedBox(width: 8),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: AppTypography.inkHint,
                     ),
                   ],
                 ),
               ),
-            ],
+            ),
           ),
         );
       }).toList(),

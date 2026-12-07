@@ -18,6 +18,7 @@ dependencies:
   firebase_core:
   firebase_auth:
   cloud_firestore:
+  firebase_messaging:
 
   # Paket Keamanan Perangkat (Hardware Binding UUID)
   device_info_plus:
@@ -31,14 +32,23 @@ dependencies:
   sqflite:
   path:
 
-  # Paket Impor CSV & Pemilih Berkas Admin
+  # Paket Impor CSV, Export PDF Resmi & Excel (.xlsx)
   file_picker:
-  csv:
+  csv: ^8.0.0
+  pdf: ^3.11.1
+  excel: ^4.0.6
   path_provider: ^2.1.6
   share_plus: ^13.3.1
 
   # Paket Notifikasi Lokal Android (Heads-Up)
   flutter_local_notifications: ^18.0.1
+  local_auth: ^3.0.2
+  google_mlkit_face_detection: ^1.0.3
+
+  # Paket Mode Presensi Darurat (QR Code Dinamis / Offline QR)
+  qr_flutter: ^4.1.0
+  mobile_scanner: ^7.0.1
+  crypto: ^3.0.3
 
 dev_dependencies:
   flutter_test:
@@ -53,6 +63,31 @@ flutter:
   assets:
     - assets/app_logo.png
     - assets/login_bg_school.png
+
+  # Tipografi Enterprise Offline (Plus Jakarta Sans untuk Judul/KPI + Inter untuk Data/Tabel)
+  fonts:
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/PlusJakartaSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/PlusJakartaSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/PlusJakartaSans-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/PlusJakartaSans-ExtraBold.ttf
+          weight: 800
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
 
 # Konfigurasi generate logo aplikasi
 flutter_launcher_icons:

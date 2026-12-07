@@ -6,9 +6,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/responsive_layout.dart';
 import '../../core/utils/schedule_format_helper.dart';
+import '../../data/repositories/security_settings_service.dart';
 import '../../services/local_queue_service.dart';
 import '../../widgets/common/responsive_container.dart';
+import '../../widgets/common/velora_responsive_containers.dart';
 import 'presence_screen.dart';
 import 'widgets/local_image_preview.dart';
 
@@ -245,9 +248,9 @@ class _ScheduleSessionDetailScreenState
   static const Color _amberText = Color(0xFFB45309);
   static const Color _redText = Color(0xFFDC2626);
 
-  // Koordinat SMA Negeri 2 Tondano (selaras DashboardScreen & PresenceScreen)
-  static const double _schoolLat = 1.3094;
-  static const double _schoolLng = 124.9069;
+  // Koordinat SMA Negeri 2 Tondano dinamis (disinkronkan dari SecuritySettingsService)
+  double get _schoolLat => SecuritySettingsService.cached.schoolLat;
+  double get _schoolLng => SecuritySettingsService.cached.schoolLng;
 
   late String _effectiveUid;
   Timer? _tickTimer;
@@ -2824,29 +2827,14 @@ class _ScheduleSessionDetailScreenState
       }
     }
 
-    return Container(
-      width: double.infinity,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(
-          top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
-        ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: ResponsiveContainer(
-          maxWidth: 720,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            child: content,
-          ),
-        ),
-      ),
+    return VeloraFormBottomBar(
+      child: content,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final bool isDesktop = ResponsiveLayout.isDesktop(context);
     final ({
       StudentScheduleSessionDetail detail,
       List<Map<String, dynamic>> subjectHistory,
@@ -2863,57 +2851,113 @@ class _ScheduleSessionDetailScreenState
     final String appBarSubtitle = appBarSubParts.join(' • ');
 
     return Scaffold(
-      backgroundColor: _pageBg,
-      appBar: AppBar(
-        backgroundColor: _navyDark,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        systemOverlayStyle: AppTypography.navyStatusBarOverlay,
-        leading: IconButton(
-          tooltip: 'Kembali',
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-          onPressed: () => Navigator.of(context).maybePop(),
+      backgroundColor: isDesktop ? const Color(0xFFF8FAFC) : _pageBg,
+      appBar: VeloraAdaptivePageHeader(
+        title: d.subjectName,
+        subtitle: appBarSubtitle.isNotEmpty
+            ? appBarSubtitle
+            : 'SMA Negeri 2 Tondano',
+        desktopActions: <Widget>[
+          if (d.isToday && widget.onRequestLeave != null)
+            OutlinedButton(
+              onPressed: () => widget.onRequestLeave?.call(),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _brightBlue,
+                side: const BorderSide(color: Color(0xFFCBD5E1)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: Text(
+                'Ajukan Izin / Sakit',
+                style: AppTypography.subtitle(
+                  fontSize: 13,
+                  color: _brightBlue,
+                ),
+              ),
+            ),
+          if (d.canSubmitPresenceNow) ...<Widget>[
+            const SizedBox(width: 10),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: _navyDark,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () => _openPresenceScreen(d),
+              icon: const Icon(Icons.camera_alt_outlined, size: 18),
+              label: Text(
+                'Presensi Sekarang',
+                style: AppTypography.button(
+                  fontSize: 13.5,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+      body: SingleChildScrollView(
+        padding: EdgeInsets.symmetric(
+          horizontal: ResponsiveLayout.horizontalPadding(context),
+          vertical: isDesktop ? 24 : 16,
         ),
-        titleSpacing: 0,
-        title: Padding(
-          padding: const EdgeInsets.only(right: 16),
-          child: AppTypography.buildAppBarTitle(
-            title: d.subjectName,
-            subtitle: appBarSubtitle,
-            titleFontSize: 18.5,
-            subtitleFontSize: 12,
-          ),
+        child: ResponsivePageContainer(
+          type: ResponsivePageWidth.form,
+          child: isDesktop
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Expanded(
+                      flex: 7,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildHeaderInfoCard(d),
+                          const SizedBox(height: 16),
+                          _buildTimeAndSessionCard(d),
+                          if (d.isToday &&
+                              d.attendanceStatus.trim().isNotEmpty) ...[
+                            const SizedBox(height: 16),
+                            _buildTodayAttendanceStatusCard(d),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 24),
+                    Expanded(
+                      flex: 5,
+                      child: _buildSubjectHistoryCard(resolved.subjectHistory),
+                    ),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildHeaderInfoCard(d),
+                    const SizedBox(height: 12),
+                    _buildTimeAndSessionCard(d),
+                    if (d.isToday && d.attendanceStatus.trim().isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      _buildTodayAttendanceStatusCard(d),
+                    ],
+                    const SizedBox(height: 12),
+                    _buildSubjectHistoryCard(resolved.subjectHistory),
+                  ],
+                ),
         ),
       ),
-      body: ResponsiveContainer(
-        maxWidth: 720,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // KARTU 1 — Header Info Mata Pelajaran
-              _buildHeaderInfoCard(d),
-              const SizedBox(height: 12),
-
-              // KARTU 2 — Waktu & Sesi Presensi (Real-Time WITA)
-              _buildTimeAndSessionCard(d),
-
-              // KARTU 3 — Status Kehadiran Hari Ini (jika ada catatan hari ini)
-              if (d.isToday && d.attendanceStatus.trim().isNotEmpty) ...[
-                const SizedBox(height: 12),
-                _buildTodayAttendanceStatusCard(d),
-              ],
-
-              // KARTU 4 — Riwayat Kehadiran Mapel Ini
-              const SizedBox(height: 12),
-              _buildSubjectHistoryCard(resolved.subjectHistory),
-            ],
-          ),
-        ),
-      ),
-      bottomNavigationBar: _buildStickyBottomBar(d),
+      bottomNavigationBar: isDesktop ? null : _buildStickyBottomBar(d),
     );
   }
 }

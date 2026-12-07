@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../../core/theme/app_typography.dart';
-import '../../widgets/common/responsive_container.dart';
+import '../../core/utils/responsive_layout.dart';
+import '../../widgets/common/velora_responsive_containers.dart';
 
 class ReportIssueScreen extends StatefulWidget {
   final String role;
@@ -671,52 +671,21 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
             : _roleLabel);
     final String pelaporSub = _buildPelaporSubtitle();
 
-    return Scaffold(
-      backgroundColor: _bgSoft,
-      appBar: AppBar(
-        backgroundColor: _navyDark,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Kembali',
-          icon: const Icon(
-            Icons.arrow_back_rounded,
-            color: Colors.white,
-            size: 22,
-          ),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: Text(
-          'Lapor Kendala',
-          style: AppTypography.pageTitle(color: Colors.white),
-        ),
+    final bool isDesktop = ResponsiveLayout.isDesktop(context);
+    final Widget formCard = Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(isDesktop ? 24.0 : 16.0),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(isDesktop ? 14 : 16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
-      body: ResponsiveContainer(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16.0),
+      child: Form(
+        key: _formKey,
+        autovalidateMode: _autoValidateMode,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(16.0),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-                boxShadow: [
-                  BoxShadow(
-                    color: _navyDark.withValues(alpha: 0.04),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: Form(
-                key: _formKey,
-                autovalidateMode: _autoValidateMode,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
                     // Info Pelapor
                     Container(
                       width: double.infinity,
@@ -894,14 +863,42 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
                   ],
                 ),
               ),
-            ),
-            const SizedBox(height: 20),
+            );
 
-            // Bagian Riwayat Laporan Saya
-            _buildMyReportsSection(effectiveUid),
-            const SizedBox(height: 12),
-          ],
+    return Scaffold(
+      backgroundColor: isDesktop ? const Color(0xFFF8FAFC) : _bgSoft,
+      appBar: const VeloraAdaptivePageHeader(
+        title: 'Lapor Kendala',
+        subtitle: 'Bantuan Teknis • SMA Negeri 2 Tondano',
+      ),
+      body: SingleChildScrollView(
+        padding: EdgeInsets.symmetric(
+          horizontal: ResponsiveLayout.horizontalPadding(context),
+          vertical: isDesktop ? 24 : 16,
         ),
+        child: ResponsivePageContainer(
+          type: ResponsivePageWidth.form,
+          child: isDesktop
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Expanded(flex: 7, child: formCard),
+                    const SizedBox(width: 24),
+                    Expanded(
+                      flex: 5,
+                      child: _buildMyReportsSection(effectiveUid),
+                    ),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    formCard,
+                    const SizedBox(height: 20),
+                    _buildMyReportsSection(effectiveUid),
+                    const SizedBox(height: 12),
+                  ],
+                ),
         ),
       ),
     );

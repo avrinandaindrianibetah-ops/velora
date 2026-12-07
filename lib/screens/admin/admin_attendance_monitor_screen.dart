@@ -2,11 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:csv/csv.dart';
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/platform_io_helper.dart';
+import '../../core/utils/responsive_layout.dart';
 import '../../data/repositories/class_service.dart';
+import '../../services/report_export_service.dart';
 import '../../widgets/pickers/grouped_class_picker.dart';
-import '../../widgets/common/responsive_container.dart';
+import '../../widgets/common/velora_desktop_components.dart';
+import '../../widgets/common/velora_responsive_containers.dart';
 import '../../widgets/common/student_attendance_history_widgets.dart';
 
 /// Halaman **Pantau Presensi & Izin Admin** (read-only lintas seluruh kelas)
@@ -351,6 +357,11 @@ class _AdminAttendanceMonitorScreenState
     Map<String, dynamic> raw,
     String normalizedStatus,
   ) {
+    if (raw['needs_teacher_review'] == true) {
+      final String faceLabel =
+          (raw['face_match_label'] ?? '').toString().trim();
+      return faceLabel.isNotEmpty ? faceLabel : 'Perlu Review Wajah';
+    }
     if (normalizedStatus != 'Izin' && normalizedStatus != 'Sakit') return '';
     final String rawSt = (raw['status_verifikasi'] ??
             raw['statusVerifikasi'] ??
@@ -787,35 +798,246 @@ class _AdminAttendanceMonitorScreenState
     return _selectedStatusFilter == chipLabel;
   }
 
+  Future<void> _exportReport() async {
+    final ReportExportFormat? format =
+        await ReportExportService.showExportFormatSheet(
+      context,
+      title: 'Ekspor Laporan Kehadiran',
+    );
+    if (format == null || !mounted) return;
+
+    final int currentTab = _tabController.index;
+    final String timestamp =
+        DateTime.now().toIso8601String().replaceAll(':', '-').split('.').first;
+    final String activeClassFilter =
+        currentTab == 0 ? _selectedDailyClass : _selectedEwsClass;
+    final String scopeLabel = activeClassFilter == kAllClassesOptionValue
+        ? 'Seluruh Kelas (SMA Negeri 2 Tondano)'
+        : activeClassFilter;
+    final String dateLabel =
+        StudentAttendanceHistoryHelper.formatDateIndonesia(_selectedDate);
+
+    final List<_DailyAttendanceRecord> dailyRecords = _buildDailyRecords();
+    final List<_StudentEwsRow> ewsRecords = _buildEwsRows();
+
+    final List<AttendanceDetailReportRow> detailRows = dailyRecords
+        .map(
+          (_DailyAttendanceRecord r) => AttendanceDetailReportRow(
+            studentName: r.studentName,
+            nisn: r.nisn,
+            kelas: r.kelas,
+            mapel: r.mapel,
+            status: r.status,
+            timeDisplay: r.timeDisplay,
+            dateDisplay: dateLabel,
+            verificationStatus: r.verificationStatus,
+            note: r.note,
+          ),
+        )
+        .toList();
+
+    final List<StudentRecapReportRow> recapRows = ewsRecords.map((
+      _StudentEwsRow r,
+    ) {
+      String ewsStatus = 'Aman';
+      if (r.isCritical) {
+        ewsStatus = 'Kritis';
+      } else if (r.isWarning) {
+        ewsStatus = 'Waspada';
+      }
+      return StudentRecapReportRow(
+        studentName: r.nama,
+        nisn: r.nisn,
+        kelas: r.kelas,
+        total: r.summary.total,
+        hadir: r.summary.hadir,
+        terlambat: r.summary.terlambat,
+        izin: r.summary.izin,
+        sakit: r.summary.sakit,
+        alpa: r.summary.alpa,
+        attendancePercent: r.summary.attendancePercent,
+        ewsStatus: ewsStatus,
+      );
+    }).toList();
+
+    try {
+      if (format == ReportExportFormat.pdf) {
+        final String fileName = currentTab == 0
+            ? 'Laporan_Presensi_Harian_$timestamp.pdf'
+            : 'Laporan_Rekap_EWS_$timestamp.pdf';
+        final Uint8List pdfBytes =
+            await ReportExportService.generateOfficialAttendancePdfBytes(
+          reportTitle: currentTab == 0
+              ? 'Laporan Presensi Harian Siswa'
+              : 'Laporan Rekapitulasi & Early Warning Kehadiran',
+          scopeLabel: scopeLabel,
+          periodLabel: currentTab == 0 ? dateLabel : 'Akumulasi Semester Berjalan',
+          signerRoleLabel: 'Administrator / Wakil Kepala Sekolah',
+          recapRows: currentTab == 1 ? recapRows : const <StudentRecapReportRow>[],
+          detailRows:
+              currentTab == 0 ? detailRows : const <AttendanceDetailReportRow>[],
+        );
+        if (!mounted) return;
+        await ReportExportService.shareBinaryReport(
+          context: context,
+          fileName: fileName,
+          bytes: pdfBytes,
+          mimeType: 'application/pdf',
+          subject: 'Laporan Resmi SMA Negeri 2 Tondano',
+          text: 'Laporan PDF Resmi Kehadiran ($fileName)',
+        );
+        return;
+      }
+
+      if (format == ReportExportFormat.excel) {
+        final String fileName = currentTab == 0
+            ? 'Rekap_Presensi_Harian_$timestamp.xlsx'
+            : 'Rekap_Kehadiran_EWS_$timestamp.xlsx';
+        final Uint8List xlsxBytes =
+            ReportExportService.generateAttendanceExcelBytes(
+          reportTitle: 'Rekapitulasi Kehadiran Siswa',
+          scopeLabel: scopeLabel,
+          periodLabel: dateLabel,
+          recapRows: recapRows,
+          detailRows: detailRows,
+        );
+        if (!mounted) return;
+        await ReportExportService.shareBinaryReport(
+          context: context,
+          fileName: fileName,
+          bytes: xlsxBytes,
+          mimeType:
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          subject: 'Rekap Excel Kehadiran SMA Negeri 2 Tondano',
+          text: 'Export Excel Multi-Sheet Kehadiran ($fileName)',
+        );
+        return;
+      }
+
+      // Format CSV Standar
+      String fileName = '';
+      String csvData = '';
+      if (currentTab == 0) {
+        fileName = 'Rekap_Harian_$timestamp.csv';
+        final List<List<dynamic>> rows = <List<dynamic>>[
+          <dynamic>[
+            'Nama',
+            'NISN',
+            'Kelas',
+            'Mata Pelajaran',
+            'Status',
+            'Verifikasi',
+            'Waktu',
+            'Keterangan',
+            'Jarak GPS',
+          ],
+        ];
+        for (final _DailyAttendanceRecord r in dailyRecords) {
+          rows.add(<dynamic>[
+            r.studentName,
+            r.nisn,
+            r.kelas,
+            r.mapel,
+            r.status,
+            r.verificationStatus,
+            r.timeDisplay,
+            r.note,
+            r.gpsDistance,
+          ]);
+        }
+        csvData = Csv(addBom: true).encode(rows);
+      } else {
+        fileName = 'Rekap_EWS_$timestamp.csv';
+        final List<List<dynamic>> rows = <List<dynamic>>[
+          <dynamic>[
+            'Nama',
+            'NISN',
+            'Kelas',
+            'Total',
+            'Hadir',
+            'Terlambat',
+            'Izin',
+            'Sakit',
+            'Alpa',
+            'Persentase',
+            'Status EWS',
+          ],
+        ];
+        for (final StudentRecapReportRow r in recapRows) {
+          rows.add(<dynamic>[
+            r.studentName,
+            r.nisn,
+            r.kelas,
+            r.total,
+            r.hadir,
+            r.terlambat,
+            r.izin,
+            r.sakit,
+            r.alpa,
+            '${r.attendancePercent.toStringAsFixed(1)}%',
+            r.ewsStatus,
+          ]);
+        }
+        csvData = Csv(addBom: true).encode(rows);
+      }
+
+      final XFile xFile = await buildCsvExportXFile(
+        fileName: fileName,
+        csvContent: csvData,
+      );
+      await SharePlus.instance.share(
+        ShareParams(
+          files: <XFile>[xFile],
+          text: 'Export Rekap Kehadiran: $fileName',
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal mengekspor data: $e')),
+      );
+    }
+  }
+
   // ==================== BUILD ====================
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _bgSoft,
-      appBar: AppBar(
-        backgroundColor: _navyPrimary,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          tooltip: 'Kembali',
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        titleSpacing: 0,
-        title: AppTypography.buildAppBarTitle(
-          title: 'Pantau Presensi',
-          subtitle: 'SMA Negeri 2 Tondano',
-        ),
+      appBar: VeloraAdaptivePageHeader(
+        title: 'Pantau Presensi',
+        subtitle: 'Kehadiran harian siswa & pantauan cepat per kelas',
+        desktopActions: [
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: _navyPrimary,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: _exportReport,
+            icon: const Icon(Icons.download_rounded, size: 17),
+            label: const Text('Ekspor Laporan'),
+          ),
+        ],
+        mobileActions: [
+          IconButton(
+            tooltip: 'Ekspor PDF / Excel / CSV',
+            icon: const Icon(Icons.download_rounded, color: Colors.white),
+            onPressed: _exportReport,
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
       body: Column(
         children: [
           // TabBar bersih di bawah AppBar
           Container(
             color: Colors.white,
-            child: ResponsiveContainer(
-              maxWidth: 880,
+            child: ResponsivePageContainer(
+              type: ResponsivePageWidth.wide,
               child: TabBar(
                 controller: _tabController,
                 labelColor: _navyPrimary,
@@ -914,8 +1136,8 @@ class _AdminAttendanceMonitorScreenState
               bottom: BorderSide(color: _dividerColor, width: 1),
             ),
           ),
-          child: ResponsiveContainer(
-            maxWidth: 880,
+          child: ResponsivePageContainer(
+            type: ResponsivePageWidth.wide,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               child: Column(
@@ -1211,8 +1433,8 @@ class _AdminAttendanceMonitorScreenState
 
         // Daftar Baris Bersih (Clean Flat List)
         Expanded(
-          child: ResponsiveContainer(
-            maxWidth: 880,
+          child: ResponsivePageContainer(
+            type: ResponsivePageWidth.wide,
             child: RefreshIndicator(
               color: _navyPrimary,
               backgroundColor: Colors.white,
@@ -1245,37 +1467,152 @@ class _AdminAttendanceMonitorScreenState
                             ),
                           ],
                         )
-                      : ListView(
-                          keyboardDismissBehavior:
-                              ScrollViewKeyboardDismissBehavior.onDrag,
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-                          children: <Widget>[
-                            Container(
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: _borderSoft),
+                      : ResponsiveLayout.isDesktop(context)
+                          ? ListView(
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: EdgeInsets.fromLTRB(
+                                ResponsiveLayout.horizontalPadding(context),
+                                16,
+                                ResponsiveLayout.horizontalPadding(context),
+                                32,
                               ),
-                              clipBehavior: Clip.antiAlias,
-                              child: Column(
-                                children: <Widget>[
-                                  for (int i = 0; i < filtered.length; i++) ...[
-                                    _buildDailyRecordRow(filtered[i]),
-                                    if (i < filtered.length - 1)
-                                      const Divider(
-                                        height: 1,
-                                        thickness: 0.8,
-                                        color: _dividerColor,
-                                        indent: 16,
-                                        endIndent: 16,
-                                      ),
+                              children: <Widget>[
+                                DesktopDataTableCard(
+                                  columns: const <DesktopTableColumn>[
+                                    DesktopTableColumn(
+                                      label: 'Nama Siswa',
+                                      flex: 24,
+                                    ),
+                                    DesktopTableColumn(label: 'Kelas', flex: 14),
+                                    DesktopTableColumn(
+                                      label: 'Mata Pelajaran',
+                                      flex: 24,
+                                    ),
+                                    DesktopTableColumn(
+                                      label: 'Waktu (WITA)',
+                                      flex: 16,
+                                    ),
+                                    DesktopTableColumn(
+                                      label: 'Status',
+                                      flex: 14,
+                                    ),
+                                    DesktopTableColumn(
+                                      label: 'Aksi',
+                                      fixedWidth: 84,
+                                      alignment: Alignment.centerRight,
+                                    ),
                                   ],
-                                ],
+                                  rows: filtered.map((r) {
+                                    return DesktopTableRowData(
+                                      onTap: () => _showRecordDetailSheet(r),
+                                      cells: <Widget>[
+                                        Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              r.studentName,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTypography.dataValue(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: AppTypography.inkHeading,
+                                              ),
+                                            ),
+                                            if (r.nisn.isNotEmpty &&
+                                                r.nisn != '-')
+                                              Text(
+                                                'NISN ${r.nisn}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AppTypography.supporting(
+                                                  fontSize: 11.5,
+                                                  color: AppTypography.inkMuted,
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                        Text(
+                                          r.kelas,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTypography.supporting(
+                                            fontSize: 12.5,
+                                            color: AppTypography.inkSecondary,
+                                          ),
+                                        ),
+                                        Text(
+                                          r.mapel,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTypography.subtitle(
+                                            fontSize: 12.5,
+                                            color: AppTypography.inkBody,
+                                          ),
+                                        ),
+                                        Text(
+                                          r.timeDisplay,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTypography.supporting(
+                                            fontSize: 12,
+                                            color: AppTypography.inkMuted,
+                                          ),
+                                        ),
+                                        DesktopStatusDot.attendance(r.status),
+                                        DesktopGhostAction(
+                                          label: 'Detail',
+                                          onPressed: () =>
+                                              _showRecordDetailSheet(r),
+                                        ),
+                                      ],
+                                    );
+                                  }).toList(),
+                                ),
+                              ],
+                            )
+                          : ListView(
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                14,
+                                16,
+                                28,
                               ),
+                              children: <Widget>[
+                                Container(
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(color: _borderSoft),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: Column(
+                                    children: <Widget>[
+                                      for (int i = 0;
+                                          i < filtered.length;
+                                          i++) ...[
+                                        _buildDailyRecordRow(filtered[i]),
+                                        if (i < filtered.length - 1)
+                                          const Divider(
+                                            height: 1,
+                                            thickness: 0.8,
+                                            color: _dividerColor,
+                                            indent: 16,
+                                            endIndent: 16,
+                                          ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
             ),
           ),
         ),
@@ -1778,8 +2115,8 @@ class _AdminAttendanceMonitorScreenState
               bottom: BorderSide(color: _dividerColor, width: 1),
             ),
           ),
-          child: ResponsiveContainer(
-            maxWidth: 880,
+          child: ResponsivePageContainer(
+            type: ResponsivePageWidth.wide,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               child: Column(
@@ -1908,8 +2245,8 @@ class _AdminAttendanceMonitorScreenState
 
         // Daftar Siswa EWS (diurutkan dari persentase terendah ke tertinggi)
         Expanded(
-          child: ResponsiveContainer(
-            maxWidth: 880,
+          child: ResponsivePageContainer(
+            type: ResponsivePageWidth.wide,
             child: RefreshIndicator(
               color: _navyPrimary,
               backgroundColor: Colors.white,
@@ -1945,37 +2282,155 @@ class _AdminAttendanceMonitorScreenState
                             ),
                           ],
                         )
-                      : ListView(
-                          keyboardDismissBehavior:
-                              ScrollViewKeyboardDismissBehavior.onDrag,
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-                          children: <Widget>[
-                            Container(
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: _borderSoft),
+                      : ResponsiveLayout.isDesktop(context)
+                          ? ListView(
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: EdgeInsets.fromLTRB(
+                                ResponsiveLayout.horizontalPadding(context),
+                                16,
+                                ResponsiveLayout.horizontalPadding(context),
+                                32,
                               ),
-                              clipBehavior: Clip.antiAlias,
-                              child: Column(
-                                children: <Widget>[
-                                  for (int i = 0; i < rows.length; i++) ...[
-                                    _buildEwsStudentRow(rows[i]),
-                                    if (i < rows.length - 1)
-                                      const Divider(
-                                        height: 1,
-                                        thickness: 0.8,
-                                        color: _dividerColor,
-                                        indent: 16,
-                                        endIndent: 16,
-                                      ),
+                              children: <Widget>[
+                                DesktopDataTableCard(
+                                  columns: const <DesktopTableColumn>[
+                                    DesktopTableColumn(
+                                      label: 'Siswa',
+                                      flex: 26,
+                                    ),
+                                    DesktopTableColumn(label: 'Kelas', flex: 14),
+                                    DesktopTableColumn(
+                                      label: 'Kehadiran',
+                                      flex: 14,
+                                    ),
+                                    DesktopTableColumn(
+                                      label: 'Rincian (H/I/S/A)',
+                                      flex: 22,
+                                    ),
+                                    DesktopTableColumn(
+                                      label: 'Status EWS',
+                                      flex: 16,
+                                    ),
+                                    DesktopTableColumn(
+                                      label: 'Aksi',
+                                      fixedWidth: 84,
+                                      alignment: Alignment.centerRight,
+                                    ),
                                   ],
-                                ],
+                                  rows: rows.map((row) {
+                                    final bool hasData = row.summary.total > 0;
+                                    final String pctLabel = hasData
+                                        ? '${row.summary.attendancePercent.toStringAsFixed(1).replaceAll('.', ',')}%'
+                                        : '—';
+                                    final DesktopStatusDot ewsDot = !hasData
+                                        ? DesktopStatusDot.inactive(
+                                            label: 'Belum Ada Sesi',
+                                          )
+                                        : row.isCritical
+                                            ? const DesktopStatusDot(
+                                                label: 'Rawan (<75%)',
+                                                color: Color(0xFFEF4444),
+                                                textColor: Color(0xFF991B1B),
+                                              )
+                                            : row.isWarning
+                                                ? const DesktopStatusDot(
+                                                    label: 'Waspada',
+                                                    color: Color(0xFFF59E0B),
+                                                    textColor:
+                                                        Color(0xFF92400E),
+                                                  )
+                                                : DesktopStatusDot.active(
+                                                    label: 'Aman',
+                                                  );
+
+                                    return DesktopTableRowData(
+                                      onTap: () => _showEwsDetailSheet(row),
+                                      cells: <Widget>[
+                                        Text(
+                                          row.nama,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTypography.dataValue(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppTypography.inkHeading,
+                                          ),
+                                        ),
+                                        Text(
+                                          row.kelas,
+                                          style: AppTypography.supporting(
+                                            fontSize: 12.5,
+                                            color: AppTypography.inkSecondary,
+                                          ),
+                                        ),
+                                        Text(
+                                          pctLabel,
+                                          style: AppTypography.dataValue(
+                                            fontSize: 13,
+                                            color: row.isCritical
+                                                ? _redText
+                                                : (row.isWarning
+                                                    ? _amberText
+                                                    : AppTypography.inkHeading),
+                                          ),
+                                        ),
+                                        Text(
+                                          '${row.summary.hadir}H • ${row.summary.izin}I • ${row.summary.sakit}S • ${row.summary.alpa}A',
+                                          style: AppTypography.supporting(
+                                            fontSize: 12.5,
+                                            color: AppTypography.inkSecondary,
+                                          ),
+                                        ),
+                                        ewsDot,
+                                        DesktopGhostAction(
+                                          label: 'Detail',
+                                          onPressed: () =>
+                                              _showEwsDetailSheet(row),
+                                        ),
+                                      ],
+                                    );
+                                  }).toList(),
+                                ),
+                              ],
+                            )
+                          : ListView(
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                14,
+                                16,
+                                28,
                               ),
+                              children: <Widget>[
+                                Container(
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(color: _borderSoft),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: Column(
+                                    children: <Widget>[
+                                      for (int i = 0; i < rows.length; i++) ...[
+                                        _buildEwsStudentRow(rows[i]),
+                                        if (i < rows.length - 1)
+                                          const Divider(
+                                            height: 1,
+                                            thickness: 0.8,
+                                            color: _dividerColor,
+                                            indent: 16,
+                                            endIndent: 16,
+                                          ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
             ),
           ),
         ),

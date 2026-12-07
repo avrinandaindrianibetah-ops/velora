@@ -1,0 +1,330 @@
+rules_version = '2';
+
+// VELORA — SMA Negeri 2 Tondano
+// Production Role-Based Access Control (RBAC) Firestore Security Rules
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userRole() {
+      return isSignedIn() && userDoc().exists
+        ? userDoc().data.role
+        : '';
+    }
+
+    function isAdmin() {
+      return userRole() in ['admin', 'operator'];
+    }
+
+    function isTeacher() {
+      return userRole() == 'guru';
+    }
+
+    function isExecutive() {
+      return userRole() in ['kepsek', 'wakasek'];
+    }
+
+    function isStaff() {
+      return isAdmin() || isTeacher() || isExecutive();
+    }
+
+    function isParent() {
+      return userRole() == 'ortu';
+    }
+
+    function isOwnUser(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isLinkedChild(studentUid) {
+      return isParent() && userDoc().exists && (
+        userDoc().data.child_uid == studentUid ||
+        userDoc().data.siswa_id == studentUid
+      );
+    }
+
+    // 1. Pengguna (Admin penuh; Staf baca; Pengguna baca/update profil non-role sendiri)
+    match /users/{uid} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin();
+      allow delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isOwnUser(uid) &&
+        (!('role' in request.resource.data) || request.resource.data.role == resource.data.role)
+      );
+
+      // Subkoleksi kompatibilitas perangkat terdaftar
+      match /registeredDevices/{deviceId} {
+        allow read, write: if isAdmin() || isOwnUser(uid);
+      }
+    }
+
+    // 2. Master Kelas, Mata Pelajaran, Jadwal & Metadata Sistem
+    match /classes/{classId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /subjects/{subjectId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /schedules/{scheduleId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /system_metadata/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /devices/{deviceId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() || (
+        isSignedIn() && (
+          request.resource.data.uid == request.auth.uid ||
+          request.resource.data.userId == request.auth.uid
+        )
+      );
+    }
+
+    // 3. Pengaturan Keamanan & Geofence
+    match /settings/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // 4. Sesi Presensi KBM (Guru & Admin buka/tutup sesi; siswa baca & tulis subkoleksi presensi sendiri)
+    match /sessions/{sessionId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() || isTeacher();
+
+      match /presensi/{studentId} {
+        allow read: if isSignedIn();
+        allow create, update: if isAdmin() || isTeacher() || isOwnUser(studentId);
+        allow delete: if isAdmin();
+      }
+    }
+
+    // Alias attendance_sessions jika digunakan
+    match /attendance_sessions/{sessionId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() || isTeacher();
+    }
+
+    // 5. Rekam Kehadiran KBM Siswa (siswa & orang tua buat/sinkronkan milik sendiri; Guru & Admin koreksi penuh)
+    match /attendance_records/{recordId} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin() || isTeacher() || (
+        isSignedIn() && (
+          request.resource.data.uid == request.auth.uid ||
+          request.resource.data.userId == request.auth.uid ||
+          request.resource.data.siswa_id == request.auth.uid ||
+          isLinkedChild(request.resource.data.siswa_id) ||
+          isLinkedChild(request.resource.data.uid)
+        )
+      );
+      allow update: if isAdmin() || isTeacher() || (
+        isSignedIn() && (
+          resource.data.uid == request.auth.uid ||
+          resource.data.userId == request.auth.uid ||
+          resource.data.siswa_id == request.auth.uid
+        ) && (
+          request.resource.data.uid == request.auth.uid ||
+          request.resource.data.userId == request.auth.uid ||
+          request.resource.data.siswa_id == request.auth.uid
+        )
+      );
+      allow delete: if isAdmin() || isTeacher();
+    }
+
+    // 6. Pengajuan Izin / Sakit (Siswa & Orang Tua anak terkait dapat membuat/memperbarui selama Menunggu; Admin/Guru verifikasi)
+    match /izin/{leaveId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isAdmin() || isTeacher() || (
+        isSignedIn() &&
+        resource.data.status_verifikasi == 'Menunggu' && (
+          resource.data.uid == request.auth.uid ||
+          resource.data.siswa_id == request.auth.uid ||
+          resource.data.parent_uid == request.auth.uid
+        )
+      );
+      allow delete: if isAdmin() || isTeacher();
+    }
+
+    // 7. Pengumuman, Notifikasi, Antrean Push FCM & Laporan Kendala
+    match /announcements/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() || isTeacher();
+    }
+
+    match /notifications/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn();
+      allow delete: if isAdmin();
+    }
+
+    match /fcm_queue/{docId} {
+      allow create: if isSignedIn();
+      allow read, update, delete: if isAdmin();
+    }
+
+    match /issue_reports/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update, delete: if isAdmin();
+    }
+
+    // 8. Log Audit, Audit Trail Pelanggaran Perangkat & Riwayat Kenaikan Kelas
+    match /audit_logs/{docId} {
+      allow read: if isStaff();
+      allow create: if isSignedIn();
+      allow update, delete: if isAdmin();
+    }
+
+    match /audit_trail/{docId} {
+      allow read: if isStaff();
+      allow create: if isSignedIn();
+      allow update, delete: if isAdmin();
+    }
+
+    match /promotion_history/{docId} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+
+    // ================= KOLEKSI GELOMBANG 2 =================
+
+    // 9. Kalender Akademik & Hari Libur
+    match /academic_calendar/{eventId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // 10. Jurnal Mengajar & Berita Acara Guru
+    match /teaching_journals/{journalId} {
+      allow read: if isStaff();
+      allow create, update: if isAdmin() || isTeacher();
+      allow delete: if isAdmin() || (isTeacher() && resource.data.teacher_uid == request.auth.uid);
+    }
+
+    // 11. Kasus Tindak Lanjut Pembinaan EWS
+    match /ews_cases/{studentUid} {
+      allow read: if isStaff() || isOwnUser(studentUid) || isLinkedChild(studentUid);
+      allow write: if isAdmin() || isTeacher();
+    }
+
+    match /ews_followups/{docId} {
+      allow read: if isStaff();
+      allow write: if isAdmin() || isTeacher();
+    }
+
+    // 12. Penugasan Guru Pengganti Sementara
+    match /schedule_substitutions/{subId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // 13. Presensi Gerbang Sekolah 2-Lapis
+    match /gate_attendance/{docId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin() || isTeacher() || (
+        isSignedIn() && request.resource.data.student_uid == request.auth.uid
+      );
+      allow delete: if isAdmin();
+    }
+
+    // 14. Profil Referensi Wajah 1-ke-1
+    match /face_profiles/{studentUid} {
+      allow read: if isStaff() || isOwnUser(studentUid);
+      allow create, update: if isAdmin() || isOwnUser(studentUid);
+      allow delete: if isAdmin();
+    }
+
+    // ================= KOLEKSI GELOMBANG 3 =================
+
+    // 15. Presensi Harian & Dinas Luar Guru/Tendik
+    match /teacher_daily_attendance/{docId} {
+      allow read: if isStaff();
+      allow create, update: if isAdmin() || (
+        isTeacher() && request.resource.data.teacher_uid == request.auth.uid
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /teacher_attendance/{docId} {
+      allow read: if isStaff();
+      allow create: if isAdmin() || isTeacher();
+      allow update, delete: if isAdmin();
+    }
+
+    // 16. Izin Keluar Sementara / Digital Gate Pass
+    match /gate_passes/{passId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update, delete: if isAdmin() || isTeacher();
+    }
+
+    // 17. Pengajuan Koreksi / Sanggahan Kehadiran Siswa
+    match /attendance_disputes/{disputeId} {
+      allow read: if isStaff() || (
+        isSignedIn() && (
+          resource.data.student_uid == request.auth.uid ||
+          isLinkedChild(resource.data.student_uid)
+        )
+      );
+      allow create: if isSignedIn();
+      allow update, delete: if isAdmin() || isTeacher();
+    }
+
+    // 18. Buku Poin Tata Tertib, Pelanggaran & Prestasi Siswa
+    match /discipline_records/{recId} {
+      allow read: if isStaff() || (
+        isSignedIn() && (
+          resource.data.student_uid == request.auth.uid ||
+          isLinkedChild(resource.data.student_uid)
+        )
+      );
+      allow create, update, delete: if isAdmin() || isTeacher();
+    }
+
+    // 19. Presensi Kegiatan Non-KBM, Upacara & Ekstrakurikuler
+    match /school_events/{eventId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() || isTeacher();
+    }
+
+    // 20. Pesan Resmi Terarsip Wali Kelas <-> Orang Tua
+    match /school_parent_messages/{msgId} {
+      allow read: if isStaff() || (
+        isSignedIn() && (
+          resource.data.parent_uid == request.auth.uid ||
+          isLinkedChild(resource.data.student_uid)
+        )
+      );
+      allow create: if isSignedIn();
+      allow update: if isAdmin() || isTeacher() || (
+        isSignedIn() && resource.data.sender_uid == request.auth.uid
+      );
+      allow delete: if isAdmin();
+    }
+
+    // 21. Registri Verifikasi Keaslian Dokumen PDF Resmi
+    match /issued_documents/{docCode} {
+      allow read: if isSignedIn();
+      allow create: if isStaff();
+      allow update, delete: if isAdmin();
+    }
+  }
+}

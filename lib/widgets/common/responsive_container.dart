@@ -23,6 +23,7 @@ class ResponsiveContainer extends StatelessWidget {
               constraints.maxWidth < maxWidth ? constraints.maxWidth : maxWidth;
           return Align(
             alignment: alignment,
+            heightFactor: constraints.hasTightHeight ? null : 1.0,
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: maxWidth),
               child: SizedBox(

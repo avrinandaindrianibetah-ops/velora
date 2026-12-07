@@ -18,9 +18,21 @@ Future<XFile> buildCsvExportXFile({
   required String fileName,
   required String csvContent,
 }) async {
-  return XFile.fromData(
-    Uint8List.fromList(utf8.encode(csvContent)),
+  return buildBinaryExportXFile(
+    fileName: fileName,
+    bytes: Uint8List.fromList(utf8.encode(csvContent)),
     mimeType: 'text/csv',
+  );
+}
+
+Future<XFile> buildBinaryExportXFile({
+  required String fileName,
+  required Uint8List bytes,
+  required String mimeType,
+}) async {
+  return XFile.fromData(
+    bytes,
+    mimeType: mimeType,
     name: fileName,
   );
 }

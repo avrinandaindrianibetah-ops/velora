@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/responsive_layout.dart';
 import '../../data/repositories/security_settings_service.dart';
 import '../../services/device_binding_service.dart';
 import '../../services/notification_service.dart';
+import '../../widgets/common/velora_desktop_components.dart';
+import '../../widgets/common/velora_responsive_containers.dart';
 
 class _AdminDeviceSlot {
   final String docId;
@@ -218,11 +221,282 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
                     slot.deviceName.toLowerCase().contains(q);
               }).toList();
 
-              return Column(
-                children: [
+              final double hPad = ResponsiveLayout.horizontalPadding(context);
+              final bool isDesktop = ResponsiveLayout.isDesktop(context);
+              final bool isWide = !ResponsiveLayout.isMobile(context);
+
+              if (isDesktop) {
+                return ResponsivePageContainer(
+                  type: ResponsivePageWidth.wide,
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 32),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // 1. 3 Kartu KPI Desktop Rata Kiri (Tanpa border navy tebal / latar pastel)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: DesktopKpiCard(
+                                label: 'Total Perangkat',
+                                value: '$totalPerangkat',
+                                icon: Icons.devices_outlined,
+                                iconColor: const Color(0xFF1E5AA8),
+                                isActive: _selectedStatusFilter == 'Semua',
+                                onTap: () => setState(
+                                  () => _selectedStatusFilter = 'Semua',
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: DesktopKpiCard(
+                                label: 'Terikat',
+                                value: '$aktifDevicesCount',
+                                icon: Icons.verified_user_outlined,
+                                iconColor: const Color(0xFF10B981),
+                                valueColor: const Color(0xFF065F46),
+                                isActive: _selectedStatusFilter == 'Aktif',
+                                onTap: () => setState(
+                                  () => _selectedStatusFilter = 'Aktif',
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: DesktopKpiCard(
+                                label: 'Belum Terikat',
+                                value: '$belumTertautCount',
+                                icon: Icons.smartphone_outlined,
+                                iconColor: const Color(0xFF64748B),
+                                isActive:
+                                    _selectedStatusFilter == 'Tidak Aktif',
+                                onTap: () => setState(
+                                  () => _selectedStatusFilter = 'Tidak Aktif',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+
+                        // 2. Filter Toolbar Satu Baris (Tab Hitungan + Search Bar Proporsional)
+                        DesktopFilterToolbar(
+                          options: <DesktopFilterOption>[
+                            DesktopFilterOption(
+                              value: 'Semua',
+                              label: 'Semua',
+                              count: totalPerangkat,
+                            ),
+                            DesktopFilterOption(
+                              value: 'Aktif',
+                              label: 'Terikat',
+                              count: aktifDevicesCount,
+                            ),
+                            DesktopFilterOption(
+                              value: 'Tidak Aktif',
+                              label: 'Belum Terikat',
+                              count: belumTertautCount,
+                            ),
+                          ],
+                          selectedValue: _selectedStatusFilter,
+                          onSelected: (String value) => setState(
+                            () => _selectedStatusFilter = value,
+                          ),
+                          searchController: _searchController,
+                          searchFocusNode: _searchFocusNode,
+                          searchHint: 'Cari nama siswa, NISN, kelas, atau ID...',
+                          searchWidth: 340,
+                          onSearchChanged: (String val) =>
+                              setState(() => _searchQuery = val),
+                          onClearSearch: _clearSearch,
+                        ),
+                        const SizedBox(height: 16),
+
+                        // 3. Tabel 6 Kolom Anti-Kaku
+                        DesktopDataTableCard(
+                          columns: const <DesktopTableColumn>[
+                            DesktopTableColumn(
+                              label: 'Siswa / Pemilik',
+                              flex: 26,
+                            ),
+                            DesktopTableColumn(label: 'Perangkat', flex: 24),
+                            DesktopTableColumn(label: 'Slot', flex: 10),
+                            DesktopTableColumn(label: 'Status', flex: 14),
+                            DesktopTableColumn(
+                              label: 'Terakhir Aktif',
+                              flex: 16,
+                            ),
+                            DesktopTableColumn(
+                              label: 'Aksi',
+                              fixedWidth: 136,
+                              alignment: Alignment.centerRight,
+                            ),
+                          ],
+                          emptyIcon: Icons.devices_other_rounded,
+                          emptyTitle: _hasActiveFilters
+                              ? 'Tidak ada perangkat yang cocok dengan filter saat ini'
+                              : 'Belum ada data perangkat siswa',
+                          emptyAction: _hasActiveFilters
+                              ? OutlinedButton.icon(
+                                  onPressed: _resetFilters,
+                                  icon: const Icon(
+                                    Icons.restart_alt_rounded,
+                                    size: 16,
+                                  ),
+                                  label: const Text('Reset Filter'),
+                                )
+                              : null,
+                          rows: filteredSlots.map((_AdminDeviceSlot slot) {
+                            final String shortId = slot.deviceId.length > 10
+                                ? '...${slot.deviceId.substring(slot.deviceId.length - 8)}'
+                                : slot.deviceId;
+                            final String ownerMeta = <String>[
+                              'Kuota ${slot.ownerDeviceCount}/$activeMaxDevices',
+                              if (slot.ownerClass.trim().isNotEmpty &&
+                                  slot.ownerClass != '-')
+                                slot.ownerClass.trim(),
+                            ].join(' • ');
+
+                            return DesktopTableRowData(
+                              cells: <Widget>[
+                                // 1. Siswa / Pemilik (Utama)
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      slot.ownerName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.dataValue(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppTypography.inkHeading,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      ownerMeta,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.supporting(
+                                        fontSize: 12,
+                                        color: AppTypography.inkMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+
+                                // 2. Perangkat + Potongan ID (Tooltip ID penuh)
+                                slot.isBound
+                                    ? Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            slot.deviceName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: AppTypography.subtitle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w500,
+                                              color: AppTypography.inkHeading,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Tooltip(
+                                            message: slot.deviceId,
+                                            child: Text(
+                                              shortId,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTypography.supporting(
+                                                fontSize: 11.5,
+                                                color: AppTypography.inkMuted,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      )
+                                    : Text(
+                                        '— Belum tertaut',
+                                        style: AppTypography.supporting(
+                                          fontSize: 12.5,
+                                          color: AppTypography.inkMuted,
+                                        ),
+                                      ),
+
+                                // 3. Slot
+                                Text(
+                                  slot.isBound
+                                      ? 'Slot ${slot.slotNumber}'
+                                      : '—',
+                                  style: AppTypography.dataValue(
+                                    fontSize: 12.5,
+                                    color: slot.isBound
+                                        ? AppTypography.inkBody
+                                        : AppTypography.inkHint,
+                                  ),
+                                ),
+
+                                // 4. Status
+                                slot.isBound
+                                    ? DesktopStatusDot.active()
+                                    : DesktopStatusDot.inactive(),
+
+                                // 5. Terakhir Aktif
+                                Text(
+                                  slot.isBound
+                                      ? DeviceBindingService
+                                          .formatShortLastActive(
+                                          slot.lastActive,
+                                          fallback: 'Tersinkron',
+                                        )
+                                      : '—',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.supporting(
+                                    fontSize: 12.5,
+                                    color: AppTypography.inkSecondary,
+                                  ),
+                                ),
+
+                                // 6. Aksi
+                                slot.isBound
+                                    ? DesktopGhostAction(
+                                        label: 'Lepas Tautan',
+                                        color: const Color(0xFFDC2626),
+                                        onPressed: () => _confirmUnbindDevice(
+                                          context,
+                                          slot,
+                                          activeMaxDevices,
+                                        ),
+                                      )
+                                    : Text(
+                                        '—',
+                                        style: AppTypography.supporting(
+                                          color: AppTypography.inkHint,
+                                        ),
+                                      ),
+                              ],
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
+
+              return ResponsivePageContainer(
+                type: ResponsivePageWidth.wide,
+                child: Column(
+                  children: [
                   // 1. 3 KARTU FILTER STATISTIK PERANGKAT INTERAKTIF REAL-TIME
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                    padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 12),
                     child: Row(
                       children: [
                         Expanded(
@@ -270,7 +544,7 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
 
                   // 2. KOLOM PENCARIAN PERANGKAT REAL-TIME
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: EdgeInsets.symmetric(horizontal: hPad),
                     child: TextField(
                       controller: _searchController,
                       focusNode: _searchFocusNode,
@@ -385,7 +659,7 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
                   Expanded(
                     child: filteredSlots.isEmpty
                         ? Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                            padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 16),
                             child: Align(
                               alignment: Alignment.topCenter,
                               child: Container(
@@ -453,287 +727,293 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
                               ),
                             ),
                           )
-                        : ListView.builder(
-                            keyboardDismissBehavior:
-                                ScrollViewKeyboardDismissBehavior.onDrag,
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-                        itemCount: filteredSlots.length,
-                        itemBuilder: (context, index) {
-                          final _AdminDeviceSlot slot = filteredSlots[index];
-                          final bool isQuotaFull =
-                              slot.ownerDeviceCount >= activeMaxDevices;
-
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: const Color(0xFFE2E8F0),
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: const Color(0xFF0B2454)
-                                      .withValues(alpha: 0.03),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 3),
-                                ),
-                              ],
-                            ),
-                            child: Column(
-                              children: [
-                                Row(
-                                  children: [
-                                    Container(
-                                      width: 42,
-                                      height: 48,
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          colors: slot.isBound
-                                              ? const [
-                                                  Color(0xFF1769D2),
-                                                  Color(0xFF0B2454),
-                                                ]
-                                              : const [
-                                                  Color(0xFFCBD5E1),
-                                                  Color(0xFF94A3B8),
-                                                ],
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                        ),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: const Icon(
-                                        Icons.smartphone_rounded,
-                                        color: Colors.white,
-                                        size: 22,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              Expanded(
-                                                child: Text(
-                                                  slot.deviceName,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: const TextStyle(
-                                                    fontSize: 13,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: Color(0xFF0B2454),
-                                                  ),
-                                                ),
-                                              ),
-                                              if (slot.isBound) ...[
-                                                const SizedBox(width: 6),
-                                                Container(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                    horizontal: 6,
-                                                    vertical: 2,
-                                                  ),
-                                                  decoration: BoxDecoration(
-                                                    color:
-                                                        const Color(0xFFF1F5F9),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                      8,
-                                                    ),
-                                                  ),
-                                                  child: Text(
-                                                    'Slot ${slot.slotNumber}',
-                                                    style: const TextStyle(
-                                                      fontSize: 9,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      color: Color(0xFF475569),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ],
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            slot.isBound
-                                                ? 'ID: ${slot.deviceId}'
-                                                : 'ID: Belum tertaut',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontSize: 11,
-                                              color: Color(0xFF64748B),
-                                            ),
-                                          ),
-                                          const SizedBox(height: 3),
-                                          Row(
-                                            children: [
-                                              Flexible(
-                                                child: Text(
-                                                  'Pemilik: ${slot.ownerName}',
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: const TextStyle(
-                                                    fontSize: 11,
-                                                    color: Color(0xFF475569),
-                                                    fontWeight: FontWeight.w500,
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 6),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 6,
-                                                  vertical: 2,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: !slot.isBound
-                                                      ? const Color(0xFFF1F5F9)
-                                                      : isQuotaFull
-                                                          ? const Color(
-                                                              0xFFFEF3C7,
-                                                            )
-                                                          : const Color(
-                                                              0xFFEAF2FF,
-                                                            ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(10),
-                                                ),
-                                                child: Text(
-                                                  '${slot.ownerDeviceCount}/$activeMaxDevices',
-                                                  style: TextStyle(
-                                                    fontSize: 9,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: !slot.isBound
-                                                        ? const Color(
-                                                            0xFF64748B,
-                                                          )
-                                                        : isQuotaFull
-                                                            ? const Color(
-                                                                0xFFB45309,
-                                                              )
-                                                            : const Color(
-                                                                0xFF1769D2,
-                                                              ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.end,
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 9,
-                                            vertical: 3,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: slot.isBound
-                                                ? const Color(0xFFE1F7EE)
-                                                : const Color(0xFFF1F5F9),
-                                            borderRadius:
-                                                BorderRadius.circular(20),
-                                          ),
-                                          child: Text(
-                                            slot.isBound
-                                                ? 'Aktif'
-                                                : 'Tidak Aktif',
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.bold,
-                                              color: slot.isBound
-                                                  ? const Color(0xFF19B77A)
-                                                  : const Color(0xFF64748B),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          'Terakhir:\n${DeviceBindingService.formatShortLastActive(slot.lastActive, fallback: slot.isBound ? 'Tersinkron' : 'Belum Masuk')}',
-                                          textAlign: TextAlign.right,
-                                          style: const TextStyle(
-                                            fontSize: 9,
-                                            color: Color(0xFF64748B),
-                                            height: 1.2,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                                if (slot.isBound) ...[
-                                  const Divider(
-                                    height: 16,
-                                    color: Color(0xFFE2E8F0),
-                                  ),
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.end,
-                                    children: [
-                                      OutlinedButton.icon(
-                                        style: OutlinedButton.styleFrom(
-                                          foregroundColor:
-                                              const Color(0xFFDC2626),
-                                          backgroundColor:
-                                              const Color(0xFFFFF5F5),
-                                          side: const BorderSide(
-                                            color: Color(0xFFFCA5A5),
-                                          ),
-                                          minimumSize: const Size(0, 34),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 12,
-                                            vertical: 4,
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                          ),
-                                        ),
-                                        onPressed: () => _confirmUnbindDevice(
+                        : isWide
+                            ? SingleChildScrollView(
+                                keyboardDismissBehavior:
+                                    ScrollViewKeyboardDismissBehavior.onDrag,
+                                padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 24),
+                                child: ResponsiveCardGrid(
+                                  mobileColumns: 1,
+                                  tabletColumns: 2,
+                                  desktopColumns: 2,
+                                  spacing: 14,
+                                  runSpacing: 12,
+                                  children: filteredSlots
+                                      .map(
+                                        (slot) => _buildDeviceSlotCard(
                                           context,
                                           slot,
                                           activeMaxDevices,
+                                          bottomMargin: 0,
                                         ),
-                                        icon: const Icon(
-                                          Icons.link_off_rounded,
-                                          size: 15,
-                                        ),
-                                        label: const Text(
-                                          'Lepas Tautan',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ],
-                            ),
-                          );
-                        },
-                      ),
+                                      )
+                                      .toList(),
+                                ),
+                              )
+                            : ListView.builder(
+                                keyboardDismissBehavior:
+                                    ScrollViewKeyboardDismissBehavior.onDrag,
+                                padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 20),
+                                itemCount: filteredSlots.length,
+                                itemBuilder: (context, index) =>
+                                    _buildDeviceSlotCard(
+                                  context,
+                                  filteredSlots[index],
+                                  activeMaxDevices,
+                                  bottomMargin: 10,
+                                ),
+                              ),
+                  ),
+                ],
               ),
-            ],
+              );
+            },
           );
         },
-      );
-        },
+      ),
+    );
+  }
+
+  Widget _buildDeviceSlotCard(
+    BuildContext context,
+    _AdminDeviceSlot slot,
+    int activeMaxDevices, {
+    double bottomMargin = 10,
+  }) {
+    final bool isQuotaFull = slot.ownerDeviceCount >= activeMaxDevices;
+
+    return Container(
+      margin: EdgeInsets.only(bottom: bottomMargin),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: const Color(0xFFE2E8F0),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0B2454).withValues(alpha: 0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 48,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: slot.isBound
+                        ? const [
+                            Color(0xFF1769D2),
+                            Color(0xFF0B2454),
+                          ]
+                        : const [
+                            Color(0xFFCBD5E1),
+                            Color(0xFF94A3B8),
+                          ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.smartphone_rounded,
+                  color: Colors.white,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            slot.deviceName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF0B2454),
+                            ),
+                          ),
+                        ),
+                        if (slot.isBound) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              'Slot ${slot.slotNumber}',
+                              style: const TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF475569),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      slot.isBound
+                          ? 'ID: ${slot.deviceId}'
+                          : 'ID: Belum tertaut',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Pemilik: ${slot.ownerName}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF475569),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: !slot.isBound
+                                ? const Color(0xFFF1F5F9)
+                                : isQuotaFull
+                                    ? const Color(0xFFFEF3C7)
+                                    : const Color(0xFFEAF2FF),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '${slot.ownerDeviceCount}/$activeMaxDevices',
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                              color: !slot.isBound
+                                  ? const Color(0xFF64748B)
+                                  : isQuotaFull
+                                      ? const Color(0xFFB45309)
+                                      : const Color(0xFF1769D2),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: slot.isBound
+                          ? const Color(0xFFE1F7EE)
+                          : const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      slot.isBound ? 'Aktif' : 'Tidak Aktif',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: slot.isBound
+                            ? const Color(0xFF19B77A)
+                            : const Color(0xFF64748B),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Terakhir:\n${DeviceBindingService.formatShortLastActive(slot.lastActive, fallback: slot.isBound ? 'Tersinkron' : 'Belum Masuk')}',
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      fontSize: 9,
+                      color: Color(0xFF64748B),
+                      height: 1.2,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          if (slot.isBound) ...[
+            const Divider(
+              height: 16,
+              color: Color(0xFFE2E8F0),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFDC2626),
+                    backgroundColor: const Color(0xFFFFF5F5),
+                    side: const BorderSide(
+                      color: Color(0xFFFCA5A5),
+                    ),
+                    minimumSize: const Size(0, 34),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: () => _confirmUnbindDevice(
+                    context,
+                    slot,
+                    activeMaxDevices,
+                  ),
+                  icon: const Icon(
+                    Icons.link_off_rounded,
+                    size: 15,
+                  ),
+                  label: const Text(
+                    'Lepas Tautan',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }

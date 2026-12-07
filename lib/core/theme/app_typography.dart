@@ -25,12 +25,19 @@ extension VeloraTypographyCompatExtension on TextStyle {
 class AppTypography {
   AppTypography._();
 
+  /// Font Display institusional untuk Judul, Header, KPI & Nama Utama (bundled offline).
+  static const String displayFontFamily = 'PlusJakartaSans';
+
+  /// Font UI & Data presisi untuk Tabel, Label, Status, Timestamp & Formulir (bundled offline).
+  static const String uiFontFamily = 'Inter';
+
+  /// Palet tinta kontras tinggi (WCAG AA/AAA) agar seluruh teks tegas terpisah dari latar belakang.
   static const Color inkPrimary = Color(0xFF0B1F4B);
-  static const Color inkHeading = Color(0xFF111827);
-  static const Color inkBody = Color(0xFF111827);
-  static const Color inkSecondary = Color(0xFF475569);
-  static const Color inkMuted = Color(0xFF64748B);
-  static const Color inkHint = Color(0xFF94A3B8);
+  static const Color inkHeading = Color(0xFF0A1429);
+  static const Color inkBody = Color(0xFF1E293B);
+  static const Color inkSecondary = Color(0xFF334155);
+  static const Color inkMuted = Color(0xFF475569);
+  static const Color inkHint = Color(0xFF64748B);
 
   /// Dipertahankan kosong demi kompatibilitas mundur tanpa `FontFeature.tabularFigures()`.
   static const List<FontFeature> tabularFeatures = <FontFeature>[];
@@ -43,29 +50,30 @@ class AppTypography {
 
   // ==================== LAPIS 1: JUDUL (BOLD w700) ====================
 
-  /// Judul AppBar / Layar (`Roboto`, Bold `w700`, `19.5 sp`, `height: 1.2`).
+  /// Judul AppBar / Layar (`Roboto`, Bold `w700`, `20 sp` Desktop / `18.5 sp` Mobile, `height: 1.2`).
   static TextStyle pageTitle({
-    double fontSize = 19.5,
+    double fontSize = 18.5,
     FontWeight fontWeight = FontWeight.w700,
     Color color = Colors.white,
-    double letterSpacing = 0.0,
+    double? letterSpacing,
     double height = 1.2,
   }) {
     return TextStyle(
+      fontFamily: displayFontFamily,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
-      letterSpacing: letterSpacing,
+      letterSpacing: letterSpacing ?? (fontSize >= 20 ? -0.3 : -0.1),
       height: height,
     );
   }
 
-  /// Alias eksplisit judul AppBar (`19.5 sp`, Bold `w700`, `height: 1.2`).
+  /// Alias eksplisit judul AppBar (`18.5 sp`, Bold `w700`, `height: 1.2`).
   static TextStyle appBarTitle({
-    double fontSize = 19.5,
+    double fontSize = 18.5,
     FontWeight fontWeight = FontWeight.w700,
     Color color = Colors.white,
-    double letterSpacing = 0.0,
+    double? letterSpacing,
     double height = 1.2,
   }) {
     return pageTitle(
@@ -77,16 +85,16 @@ class AppTypography {
     );
   }
 
-  /// Angka KPI / Statistik Besar (kartu ringkasan Admin, persentase kehadiran)
-  /// (`Roboto`, Bold `w700`, `20–24 sp`, natural spacing tanpa `tabularFigures`).
+  /// Angka KPI / Statistik Besar (`PlusJakartaSans`, ExtraBold/Bold `w700–w800`, `26–28 sp`).
   static TextStyle heroMetric({
-    double fontSize = 24,
-    FontWeight fontWeight = FontWeight.w700,
-    Color color = inkPrimary,
-    double letterSpacing = 0.0,
-    double height = 1.15,
+    double fontSize = 27,
+    FontWeight fontWeight = FontWeight.w800,
+    Color color = inkHeading,
+    double letterSpacing = -0.45,
+    double height = 1.12,
   }) {
     return TextStyle(
+      fontFamily: displayFontFamily,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -95,16 +103,16 @@ class AppTypography {
     );
   }
 
-  /// Judul Seksi (`Informasi Akun`, `Jadwal Hari Ini`, `Ringkasan Kehadiran`)
-  /// (`Roboto`, Bold `w700`, `16 sp`, `#111827`).
+  /// Judul Seksi (`Informasi Akun`, `Jadwal Hari Ini`, `Ringkasan Kehadiran`).
   static TextStyle sectionTitle({
     double fontSize = 16,
     FontWeight fontWeight = FontWeight.w700,
     Color color = inkHeading,
-    double letterSpacing = 0.0,
+    double letterSpacing = -0.15,
     double height = 1.25,
   }) {
     return TextStyle(
+      fontFamily: displayFontFamily,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -113,16 +121,16 @@ class AppTypography {
     );
   }
 
-  /// Judul Kartu / Nama Utama / Nama Mapel / Judul Dialog & BottomSheet
-  /// (`Roboto`, Bold `w700`, `15.5–16.5 sp`, `height: 1.25`, `#111827`).
+  /// Judul Kartu / Nama Utama / Nama Mapel / Judul Dialog & BottomSheet.
   static TextStyle cardTitle({
-    double fontSize = 15.5,
+    double fontSize = 15,
     FontWeight fontWeight = FontWeight.w700,
     Color color = inkHeading,
-    double letterSpacing = 0.0,
+    double letterSpacing = -0.1,
     double height = 1.25,
   }) {
     return TextStyle(
+      fontFamily: displayFontFamily,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -131,16 +139,16 @@ class AppTypography {
     );
   }
 
-  /// Informasi Utama: Nama Pengguna, Nama Mapel, Judul Kartu, Judul Aktivitas
-  /// (`Roboto`, Bold `w700`, `15.5 sp`, `height: 1.25`, `#111827`).
+  /// Informasi Utama: Nama Pengguna, Nama Mapel, Judul Kartu, Judul Aktivitas.
   static TextStyle primaryInfo({
-    double fontSize = 15.5,
+    double fontSize = 15,
     FontWeight fontWeight = FontWeight.w700,
     Color color = inkHeading,
-    double letterSpacing = 0.0,
+    double letterSpacing = -0.1,
     double height = 1.25,
   }) {
     return TextStyle(
+      fontFamily: displayFontFamily,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -149,36 +157,36 @@ class AppTypography {
     );
   }
 
-  /// Helper judul / heading utama (`Roboto`, Bold `w700`, `16 sp`, `#111827`).
+  /// Helper judul / heading utama (`PlusJakartaSans`, Bold `w700`).
   static TextStyle headingStyle({
     double fontSize = 16,
     FontWeight fontWeight = FontWeight.w700,
     Color color = inkHeading,
     double height = 1.25,
-    double letterSpacing = 0.0,
+    double? letterSpacing,
   }) {
     return TextStyle(
+      fontFamily: displayFontFamily,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
       height: height,
-      letterSpacing: letterSpacing,
+      letterSpacing: letterSpacing ?? (fontSize >= 20 ? -0.3 : -0.1),
     );
   }
 
   // ==================== LAPIS 2: SUBJUDUL & KONTROL UI (MEDIUM w500) ====================
 
-  /// Subjudul AppBar, Subjudul Kartu (nama guru, kelas/NISN ringkas, status),
-  /// chip filter, segmented control, tab aktif, badge status, dan tombol sekunder
-  /// (`Roboto`, Medium `w500`, `12.5–13.5 sp`, `#475569`).
+  /// Subjudul AppBar, Subjudul Kartu, chip filter, tab, badge status, dan tombol sekunder (`Inter`).
   static TextStyle subtitle({
     double fontSize = 13,
     FontWeight fontWeight = FontWeight.w500,
     Color color = inkSecondary,
-    double letterSpacing = 0.0,
-    double height = 1.3,
+    double letterSpacing = -0.05,
+    double height = 1.32,
   }) {
     return TextStyle(
+      fontFamily: uiFontFamily,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -187,16 +195,16 @@ class AppTypography {
     );
   }
 
-  /// Label Grup (`PEMANTAUAN HARIAN`, `KELOLA DATA`, `SESI PRESENSI AKTIF`)
-  /// (`Roboto`, Medium `w500`, `12 sp`, `letterSpacing: 0.15`).
+  /// Label Grup & Header Kolom Tabel Uppercase (`Inter`, Bold `w700`, `#334155`).
   static TextStyle groupLabel({
-    double fontSize = 12,
-    FontWeight fontWeight = FontWeight.w500,
-    Color color = inkMuted,
-    double letterSpacing = 0.15,
+    double fontSize = 11.5,
+    FontWeight fontWeight = FontWeight.w700,
+    Color color = inkSecondary,
+    double letterSpacing = 0.65,
     double height = 1.25,
   }) {
     return TextStyle(
+      fontFamily: uiFontFamily,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -207,16 +215,16 @@ class AppTypography {
 
   // ==================== LAPIS 3: NILAI DATA KUNCI & TOMBOL UTAMA (SEMIBOLD w600) ====================
 
-  /// Nilai Data Kunci pada baris informasi (`NISN`, `Kelas`, `2026/2027`, `Ganjil`,
-  /// Email, waktu utama sesi) (`Roboto`, SemiBold `w600`, `13.5–14 sp`, `#111827`).
+  /// Nilai Data Kunci pada tabel & baris informasi (`Inter`, SemiBold `w600`, `#0A1429`).
   static TextStyle dataValue({
-    double fontSize = 13.5,
+    double fontSize = 14,
     FontWeight fontWeight = FontWeight.w600,
     Color color = inkHeading,
-    double letterSpacing = 0.0,
-    double height = 1.3,
+    double letterSpacing = -0.05,
+    double height = 1.32,
   }) {
     return TextStyle(
+      fontFamily: uiFontFamily,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -225,8 +233,7 @@ class AppTypography {
     );
   }
 
-  /// Teks Tombol Aksi Utama (`MASUK`, `Presensi Sekarang`, `Simpan`, `Tambah`)
-  /// (`Roboto`, SemiBold `w600`, `14.5–15 sp`).
+  /// Teks Tombol Aksi Utama (`PlusJakartaSans`, SemiBold/Bold `w600–w700`).
   static TextStyle button({
     double fontSize = 14.5,
     FontWeight fontWeight = FontWeight.w600,
@@ -235,6 +242,7 @@ class AppTypography {
     double height = 1.25,
   }) {
     return TextStyle(
+      fontFamily: displayFontFamily,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -243,8 +251,7 @@ class AppTypography {
     );
   }
 
-  /// Nilai waktu WITA, durasi jadwal, jarak GPS, kode NIP/NISN, dan hitungan sesi
-  /// (`Roboto`, SemiBold `w600`, natural spacing tanpa `tabularFigures`).
+  /// Nilai waktu WITA, durasi jadwal, jarak GPS, kode NIP/NISN, dan hitungan sesi (`Inter`).
   static TextStyle clockStatus({
     double fontSize = 13,
     FontWeight fontWeight = FontWeight.w600,
@@ -253,6 +260,7 @@ class AppTypography {
     double? height,
   }) {
     return TextStyle(
+      fontFamily: uiFontFamily,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -261,7 +269,7 @@ class AppTypography {
     );
   }
 
-  /// Alias kompatibel untuk angka/kode data tanpa `tabularFigures`.
+  /// Alias kompatibel untuk angka/kode data (`Inter`, SemiBold `w600`).
   static TextStyle tabularNumStyle({
     double fontSize = 13.5,
     FontWeight fontWeight = FontWeight.w600,
@@ -271,6 +279,7 @@ class AppTypography {
     bool useDisplayFont = false,
   }) {
     return TextStyle(
+      fontFamily: useDisplayFont ? displayFontFamily : uiFontFamily,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -281,69 +290,70 @@ class AppTypography {
 
   // ==================== LAPIS 4: LABEL FIELD, PARAGRAF & METADATA (REGULAR w400) ====================
 
-  /// Teks Isi / Paragraf / Input Standar (`Roboto`, Regular `w400`, `13.5 sp`, `height: 1.4`).
+  /// Teks Isi / Paragraf / Input Standar (`Inter`, Regular `w400`, `#1E293B`).
   static TextStyle body({
     double fontSize = 13.5,
     FontWeight fontWeight = FontWeight.w400,
     Color color = inkBody,
-    double height = 1.4,
+    double height = 1.48,
     double? letterSpacing,
   }) {
     return TextStyle(
+      fontFamily: uiFontFamily,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
       height: height,
-      letterSpacing: letterSpacing ?? 0.05,
+      letterSpacing: letterSpacing ?? 0.0,
     );
   }
 
-  /// Alias teks isi standar (`Roboto`, Regular `w400`, `13.5 sp`, `height: 1.4`).
+  /// Alias teks isi standar (`Inter`, Regular `w400`, `#1E293B`).
   static TextStyle bodyStyle({
     double fontSize = 13.5,
     FontWeight fontWeight = FontWeight.w400,
     Color color = inkBody,
-    double height = 1.4,
+    double height = 1.48,
     double? letterSpacing,
   }) {
     return TextStyle(
+      fontFamily: uiFontFamily,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
       height: height,
-      letterSpacing: letterSpacing ?? 0.05,
+      letterSpacing: letterSpacing ?? 0.0,
     );
   }
 
-  /// Label kiri baris info (`NISN`, `Kelas`, `Tahun Ajaran`, `Semester`, `Email`),
-  /// deskripsi, catatan bantuan, placeholder, teks kosong, dan footer (`© 2026 VELORA`)
-  /// (`Roboto`, Regular `w400`, `12–13.5 sp`, `height: 1.4`, `#64748B`).
+  /// Label kiri baris info, deskripsi, catatan bantuan, placeholder, dan metadata (`Inter`).
   static TextStyle supporting({
     double fontSize = 12.5,
     FontWeight fontWeight = FontWeight.w400,
     Color color = inkMuted,
-    double height = 1.4,
+    double height = 1.45,
     double? letterSpacing,
   }) {
     return TextStyle(
+      fontFamily: uiFontFamily,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
       height: height,
-      letterSpacing: letterSpacing ?? 0.05,
+      letterSpacing: letterSpacing ?? 0.0,
     );
   }
 
   // ==================== HELPER HEADER APPBAR SERAGAM ====================
 
   /// Widget judul + subjudul AppBar seragam lintas role (Admin, Guru, Siswa):
-  /// - Judul: `Roboto` Bold `w700`, `19.5 sp`, `height: 1.2`, putih.
-  /// - Subjudul: `Roboto` Medium `w500`, `12.5 sp`, putih opacity `0.85`.
+  /// - Judul: `Roboto` Bold `w700`, `18.5 sp`, `height: 1.2`, putih.
+  /// - Subjudul: `Roboto` Medium `w500`, `12 sp`, putih opacity `0.85`.
   static Widget buildAppBarTitle({
     required String title,
     String subtitle = 'SMA Negeri 2 Tondano',
-    double titleFontSize = 19.5,
-    double subtitleFontSize = 12.5,
+    double titleFontSize = 18.5,
+    double subtitleFontSize = 12.0,
   }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -389,90 +399,103 @@ class AppTypography {
     final TextTheme root = base ?? ThemeData.light(useMaterial3: true).textTheme;
     return root.copyWith(
       displayLarge: const TextStyle(
-        fontSize: 30,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.0,
+        fontFamily: displayFontFamily,
+        fontSize: 28,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.45,
         height: 1.15,
         color: inkHeading,
       ),
       displayMedium: const TextStyle(
+        fontFamily: displayFontFamily,
         fontSize: 26,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.0,
-        height: 1.18,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.4,
+        height: 1.15,
         color: inkHeading,
       ),
       displaySmall: const TextStyle(
+        fontFamily: displayFontFamily,
         fontSize: 24,
         fontWeight: FontWeight.w700,
-        letterSpacing: 0.0,
+        letterSpacing: -0.3,
         height: 1.2,
         color: inkHeading,
       ),
       headlineLarge: const TextStyle(
+        fontFamily: displayFontFamily,
         fontSize: 22,
         fontWeight: FontWeight.w700,
-        letterSpacing: 0.0,
+        letterSpacing: -0.25,
         height: 1.2,
         color: inkHeading,
       ),
       headlineMedium: const TextStyle(
+        fontFamily: displayFontFamily,
         fontSize: 20,
         fontWeight: FontWeight.w700,
-        letterSpacing: 0.0,
+        letterSpacing: -0.2,
         height: 1.2,
         color: inkHeading,
       ),
       headlineSmall: const TextStyle(
-        fontSize: 18,
+        fontFamily: displayFontFamily,
+        fontSize: 18.5,
         fontWeight: FontWeight.w700,
-        letterSpacing: 0.0,
-        height: 1.25,
+        letterSpacing: -0.1,
+        height: 1.2,
         color: inkHeading,
       ),
       titleLarge: const TextStyle(
+        fontFamily: displayFontFamily,
         fontSize: 16,
         fontWeight: FontWeight.w700,
-        letterSpacing: 0.0,
+        letterSpacing: -0.1,
         height: 1.25,
         color: inkHeading,
       ),
       titleMedium: const TextStyle(
-        fontSize: 15.5,
+        fontFamily: displayFontFamily,
+        fontSize: 15,
         fontWeight: FontWeight.w700,
-        letterSpacing: 0.0,
+        letterSpacing: -0.05,
         height: 1.25,
         color: inkHeading,
       ),
       titleSmall: const TextStyle(
-        fontSize: 13.5,
+        fontFamily: uiFontFamily,
+        fontSize: 13,
         fontWeight: FontWeight.w500,
         letterSpacing: 0.0,
-        height: 1.3,
+        height: 1.32,
         color: inkSecondary,
       ),
       bodyLarge: const TextStyle(
-        fontSize: 14.5,
+        fontFamily: uiFontFamily,
+        fontSize: 14,
         fontWeight: FontWeight.w400,
-        letterSpacing: 0.05,
-        height: 1.4,
+        letterSpacing: 0.0,
+        height: 1.48,
         color: inkBody,
       ),
       bodyMedium: const TextStyle(
+        fontFamily: uiFontFamily,
         fontSize: 13.5,
         fontWeight: FontWeight.w400,
-        letterSpacing: 0.05,
-        height: 1.4,
+        letterSpacing: 0.0,
+        height: 1.48,
         color: inkBody,
       ),
       bodySmall: const TextStyle(
+        fontFamily: uiFontFamily,
         fontSize: 12.5,
         fontWeight: FontWeight.w400,
-        letterSpacing: 0.05,
-        height: 1.4,
+        letterSpacing: 0.0,
+        height: 1.42,
         color: inkMuted,
       ),
       labelLarge: const TextStyle(
+        fontFamily: displayFontFamily,
         fontSize: 14.5,
         fontWeight: FontWeight.w600,
         letterSpacing: 0.0,
@@ -480,28 +503,31 @@ class AppTypography {
         color: inkHeading,
       ),
       labelMedium: const TextStyle(
+        fontFamily: uiFontFamily,
         fontSize: 12.5,
         fontWeight: FontWeight.w500,
-        letterSpacing: 0.05,
+        letterSpacing: 0.0,
         height: 1.3,
         color: inkSecondary,
       ),
       labelSmall: const TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w500,
-        letterSpacing: 0.05,
-        height: 1.3,
-        color: inkMuted,
+        fontFamily: uiFontFamily,
+        fontSize: 11.5,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.65,
+        height: 1.25,
+        color: inkSecondary,
       ),
     );
   }
 
-  /// Membangun [ThemeData] global VELORA (Material 3 Roboto native standar Android).
+  /// Membangun [ThemeData] global VELORA (Dual Typeface Offline: PlusJakartaSans + Inter).
   static ThemeData buildTheme() {
     final TextTheme textTheme = buildTextTheme();
 
     return ThemeData(
       useMaterial3: true,
+      fontFamily: uiFontFamily,
       scaffoldBackgroundColor: AppColors.background,
       colorScheme: ColorScheme.fromSeed(
         seedColor: AppColors.primary,
@@ -518,7 +544,7 @@ class AppTypography {
         scrolledUnderElevation: 0,
         systemOverlayStyle: navyStatusBarOverlay,
         titleTextStyle: pageTitle(
-          fontSize: 19.5,
+          fontSize: 18.5,
           fontWeight: FontWeight.w700,
           color: Colors.white,
         ),
@@ -575,6 +601,33 @@ class AppTypography {
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: const Color(0xFFF8FAFC),
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 14,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(11),
+          borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(11),
+          borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(11),
+          borderSide: const BorderSide(color: Color(0xFF1D4ED8), width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(11),
+          borderSide: const BorderSide(color: AppColors.danger, width: 1.3),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(11),
+          borderSide: const BorderSide(color: AppColors.danger, width: 1.5),
+        ),
         labelStyle: supporting(
           fontSize: 13.5,
           fontWeight: FontWeight.w400,
@@ -582,8 +635,8 @@ class AppTypography {
           height: 1.35,
         ),
         floatingLabelStyle: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w500,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w600,
           letterSpacing: 0.0,
           color: inkPrimary,
         ),
@@ -623,12 +676,12 @@ class AppTypography {
         selectedItemColor: AppColors.primary,
         unselectedItemColor: inkMuted,
         selectedLabelStyle: TextStyle(
-          fontSize: 12,
+          fontSize: 11.5,
           fontWeight: FontWeight.w600,
           letterSpacing: 0.0,
         ),
         unselectedLabelStyle: TextStyle(
-          fontSize: 12,
+          fontSize: 11.5,
           fontWeight: FontWeight.w400,
           letterSpacing: 0.0,
         ),
@@ -639,14 +692,14 @@ class AppTypography {
           (Set<WidgetState> states) {
             if (states.contains(WidgetState.selected)) {
               return const TextStyle(
-                fontSize: 12,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 0.0,
                 color: AppColors.primary,
               );
             }
             return const TextStyle(
-              fontSize: 12,
+              fontSize: 11.5,
               fontWeight: FontWeight.w400,
               letterSpacing: 0.0,
               color: inkMuted,

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemChrome;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_typography.dart';
@@ -14,10 +15,12 @@ import 'screens/shared/splash_screen.dart';
 import 'screens/student/dashboard_screen.dart';
 import 'screens/teacher/teacher_dashboard_screen.dart';
 import 'screens/admin/admin_dashboard_screen.dart';
+import 'screens/admin/executive_dashboard_screen.dart';
+import 'screens/parent/parent_dashboard_screen.dart';
+import 'screens/auth/biometric_lock_screen.dart';
 import 'data/repositories/data_migration_service.dart';
+import 'services/fcm_service.dart';
 import 'services/notification_service.dart';
-import 'services/device_binding_service.dart';
-import 'widgets/common/responsive_container.dart';
 
 class _VeloraScrollBehavior extends MaterialScrollBehavior {
   const _VeloraScrollBehavior();
@@ -51,7 +54,13 @@ void main() async {
   }
   if (!kIsWeb) {
     try {
+      FirebaseMessaging.onBackgroundMessage(veloraFcmBackgroundHandler);
+    } catch (_) {}
+    try {
       await NotificationService.initialize();
+    } catch (_) {}
+    try {
+      await FcmService.initialize();
     } catch (_) {}
   }
   runApp(const VeloraApp());
@@ -107,9 +116,86 @@ class VeloraApp extends StatelessWidget {
         );
       },
       theme: AppTypography.buildTheme(),
-      home: const VeloraSplashScreen(
-        resolveNextScreen: _resolveInitialDestination,
-        minimumDisplayDuration: Duration(milliseconds: 1100),
+      home: (kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+          ? const _AndroidWebWarningScreen()
+          : const VeloraSplashScreen(
+              resolveNextScreen: _resolveInitialDestination,
+              minimumDisplayDuration: Duration(milliseconds: 1100),
+            ),
+    );
+  }
+}
+
+class _AndroidWebWarningScreen extends StatelessWidget {
+  const _AndroidWebWarningScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.warning_amber_rounded,
+                size: 80,
+                color: Colors.orange,
+              ),
+              const SizedBox(height: 24),
+              const Text(
+                'Peringatan',
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.primary,
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Anda mengakses aplikasi via browser di perangkat Android. '
+                'Untuk pengalaman terbaik dan performa yang lebih stabil, sangat disarankan untuk mengunduh dan menginstal aplikasi native Velora.\n\n'
+                'Akses melalui browser ini dikhususkan bagi pengguna iOS.',
+                textAlign: TextAlign.center,
+                style:
+                    TextStyle(fontSize: 16, color: Colors.black87, height: 1.5),
+              ),
+              const SizedBox(height: 32),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 32,
+                    vertical: 16,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: () {
+                  Navigator.of(context).pushReplacement(
+                    MaterialPageRoute(
+                      builder: (context) => const VeloraSplashScreen(
+                        resolveNextScreen: VeloraApp._resolveInitialDestination,
+                        minimumDisplayDuration: Duration(milliseconds: 1100),
+                      ),
+                    ),
+                  );
+                },
+                child: const Text(
+                  'Lanjutkan ke Browser',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -134,6 +220,9 @@ class AuthGate extends StatelessWidget {
     }
     if (lower.contains('operator')) {
       return 'operator';
+    }
+    if (lower.contains('kepsek') || lower.contains('wakasek')) {
+      return 'kepsek';
     }
     if (lower.contains('guru') ||
         lower.contains('dosen') ||
@@ -197,6 +286,8 @@ class AuthGate extends StatelessWidget {
             }
 
             String role = _detectFallbackRole(currentUser.email ?? '');
+            String? userKelas;
+            String? linkedChildUid;
 
             if (userSnapshot.hasData && userSnapshot.data!.exists) {
               final Map<String, dynamic>? rawData = userSnapshot.data!.data();
@@ -206,11 +297,18 @@ class AuthGate extends StatelessWidget {
                         .toString()
                         .toLowerCase()
                         .trim();
-                if (accountStatus == 'nonaktif' || accountStatus == 'lulus') {
+                final String academicStatus =
+                    (rawData['status_akademik'] ?? '')
+                        .toString()
+                        .toLowerCase()
+                        .trim();
+                if (accountStatus == 'nonaktif' ||
+                    accountStatus == 'lulus' ||
+                    academicStatus == 'lulus') {
                   return _RevokedAccountSignOutGate(
                     key: ValueKey<String>('disabled_${currentUser.uid}'),
                     message:
-                        'Akun ini telah dihapus atau dinonaktifkan oleh Administrator.',
+                        'Akun ini berstatus Nonaktif atau Lulus dan tidak lagi aktif di sistem.',
                   );
                 }
 
@@ -219,41 +317,68 @@ class AuthGate extends StatelessWidget {
                 if (dbRole == 'admin' ||
                     dbRole == 'guru' ||
                     dbRole == 'operator' ||
-                    dbRole == 'siswa') {
+                    dbRole == 'siswa' ||
+                    dbRole == 'ortu' ||
+                    dbRole == 'kepsek' ||
+                    dbRole == 'wakasek') {
                   role = dbRole;
                 }
+                userKelas = (rawData['kelas'] ?? '').toString().trim();
+                linkedChildUid =
+                    (rawData['child_uid'] ?? rawData['siswa_id'] ?? '')
+                        .toString()
+                        .trim();
               }
             }
 
-            // Blokir & keluarkan otomatis sesi role `siswa` di browser (Web)
-            if (kIsWeb && role == 'siswa') {
-              return _RevokedAccountSignOutGate(
-                key: ValueKey<String>('web_siswa_blocked_${currentUser.uid}'),
-                message:
-                    'Akun Siswa tidak dapat diakses melalui browser. Silakan masuk menggunakan aplikasi mobile VELORA di ponsel Anda.',
-              );
+            // Sinkronisasi token & topik push FCM (non-blocking, terdeduplikasi)
+            FcmService.syncUserRegistration(
+              uid: currentUser.uid,
+              role: role,
+              kelas: userKelas,
+              childUid: linkedChildUid,
+            ).catchError((_) {});
+
+            // Siswa, Guru, dan Admin diizinkan penuh pada Android APK maupun Chrome Web (Mobile & Desktop)
+
+            // Jalankan penyelarasan data Kurikulum Merdeka & jadwal khusus untuk peran Admin/Operator
+            if (role == 'admin' || role == 'operator') {
+              DataMigrationService.runOnceIfNeeded().catchError((_) {});
             }
 
-            // Jalankan penyelarasan data Kurikulum Merdeka, jadwal Senin–Jumat, & pembersihan akun uji coba
-            DataMigrationService.runOnceIfNeeded().catchError((_) {});
-
             if (role == 'admin' || role == 'operator') {
-              return AdminDashboardScreen(
-                key: ValueKey<String>('admin_${currentUser.uid}'),
+              return BiometricLockScreen(
+                child: AdminDashboardScreen(
+                  key: ValueKey<String>('admin_${currentUser.uid}'),
+                ),
               );
             }
             if (role == 'guru') {
-              return TeacherDashboardScreen(
-                key: ValueKey<String>('guru_${currentUser.uid}'),
+              return BiometricLockScreen(
+                child: TeacherDashboardScreen(
+                  key: ValueKey<String>('guru_${currentUser.uid}'),
+                ),
               );
             }
-            if (!DeviceBindingService.isMobilePlatform) {
-              return _StudentMobileOnlyScreen(
-                key: ValueKey<String>('siswa_blocked_${currentUser.uid}'),
+            if (role == 'kepsek' || role == 'wakasek') {
+              return BiometricLockScreen(
+                child: ExecutiveDashboardScreen(
+                  key: ValueKey<String>('kepsek_${currentUser.uid}'),
+                  standaloneMode: true,
+                ),
               );
             }
-            return DashboardScreen(
-              key: ValueKey<String>('siswa_${currentUser.uid}'),
+            if (role == 'ortu') {
+              return BiometricLockScreen(
+                child: ParentDashboardScreen(
+                  key: ValueKey<String>('ortu_${currentUser.uid}'),
+                ),
+              );
+            }
+            return BiometricLockScreen(
+              child: DashboardScreen(
+                key: ValueKey<String>('siswa_${currentUser.uid}'),
+              ),
             );
           },
         );
@@ -291,6 +416,9 @@ class _RevokedAccountSignOutGateState
     if (_triggered) return;
     _triggered = true;
     NotificationService.stopListening();
+    await FcmService.clearOnLogout(
+      uid: FirebaseAuth.instance.currentUser?.uid,
+    );
     try {
       await FirebaseAuth.instance.signOut();
     } catch (_) {}
@@ -324,92 +452,6 @@ class _RevokedAccountSignOutGateState
       backgroundColor: AppColors.background,
       body: Center(
         child: CircularProgressIndicator(color: AppColors.primary),
-      ),
-    );
-  }
-}
-
-class _StudentMobileOnlyScreen extends StatelessWidget {
-  const _StudentMobileOnlyScreen({super.key});
-
-  Future<void> _signOutSafely() async {
-    NotificationService.stopListening();
-    NotificationService.scaffoldMessengerKey.currentState?.clearSnackBars();
-    await FirebaseAuth.instance.signOut();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      body: SafeArea(
-        child: ResponsiveContainer(
-          maxWidth: 460,
-          alignment: Alignment.center,
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFEF2F2),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: const Icon(
-                        Icons.smartphone_rounded,
-                        size: 36,
-                        color: Color(0xFFDC2626),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Akses Khusus Perangkat Seluler',
-                      textAlign: TextAlign.center,
-                      style: AppTypography.sectionTitle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: AppTypography.inkHeading,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      'Akun Siswa hanya dapat digunakan melalui aplikasi seluler (Android atau iPhone) untuk validasi GPS dan kamera presensi.',
-                      textAlign: TextAlign.center,
-                      style: AppTypography.body(
-                        fontSize: 13.5,
-                        color: AppTypography.inkSecondary,
-                        height: 1.45,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: _signOutSafely,
-                        icon: const Icon(Icons.logout_rounded, size: 18),
-                        label: Text(
-                          'Kembali ke Halaman Login',
-                          style: AppTypography.button(color: Colors.white),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

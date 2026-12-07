@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
@@ -7,18 +9,35 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/responsive_layout.dart';
 import '../../core/utils/schedule_format_helper.dart';
 import '../../data/repositories/security_settings_service.dart';
-import '../../services/device_binding_service.dart';
+import '../../services/gate_attendance_service.dart';
 import '../../services/local_queue_service.dart';
 import '../../services/notification_service.dart';
-import '../../widgets/common/responsive_container.dart';
+import '../../services/positive_recognition_service.dart';
+import '../../services/schedule_reminder_service.dart';
+import '../../widgets/common/academic_calendar_banner.dart';
+import '../../widgets/common/positive_recognition_card.dart';
+import '../../widgets/common/velora_3d_icon.dart';
+import '../../widgets/common/velora_command_palette.dart';
+import '../../widgets/common/velora_desktop_components.dart';
+import '../../widgets/common/velora_motion.dart';
+import '../../widgets/common/velora_responsive_containers.dart';
+import '../../widgets/common/velora_responsive_shell.dart';
 import '../../widgets/pickers/subject_picker_sheet.dart';
+import 'face_enrollment_screen.dart';
+import 'gate_attendance_screen.dart';
 import 'notifications_screen.dart';
 import 'presence_screen.dart';
 import 'profile_screen.dart';
 import 'report_issue_screen.dart';
 import 'schedule_session_detail_screen.dart';
+import 'student_id_card_screen.dart';
+import 'student_qr_presence_screen.dart';
+import '../shared/attendance_dispute_screen.dart';
+import '../shared/discipline_points_screen.dart';
+import '../shared/gate_pass_screen.dart';
 import '../shared/settings_menu_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -28,7 +47,8 @@ class DashboardScreen extends StatefulWidget {
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends State<DashboardScreen> {
+class _DashboardScreenState extends State<DashboardScreen>
+    with WidgetsBindingObserver {
   int _currentIndex = 0;
 
   // Palet Warna Utama VELORA (Selaras Panel Guru & Panel Admin)
@@ -40,9 +60,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   static const Color orangeWarning = Color(0xFFF59E0B);
   static const Color redDanger = Color(0xFFDC2626);
 
-  // Koordinat SMA Negeri 2 Tondano & Konfigurasi Keamanan Real-Time
-  static const double schoolLat = 1.3094;
-  static const double schoolLng = 124.9069;
+  // Koordinat SMA Negeri 2 Tondano dinamis (disinkronkan dari SecuritySettingsService)
+  double get schoolLat => _securitySettings.schoolLat;
+  double get schoolLng => _securitySettings.schoolLng;
 
   SecuritySettings _securitySettings = SecuritySettingsService.cached;
   StreamSubscription<SecuritySettings>? _securitySub;
@@ -69,6 +89,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       'Semua Mata Pelajaran (Seharian)';
 
   late String _selectedHari;
+  String? _selectedDesktopHari;
+  String _jadwalDesktopQuery = '';
   bool _userManuallyPickedHari = false;
   String _selectedRiwayatFilter = 'Semua';
   String _selectedRiwayatMapel = _allMapelFilter;
@@ -89,6 +111,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // Catatan presensi lokal yang belum tersinkron ke Firestore (LocalQueueService)
   List<Map<String, dynamic>> _pendingOfflineRecords =
       const <Map<String, dynamic>>[];
+  bool _isSyncingOfflineQueue = false;
+  bool _reminderEnabled = true;
+  int _reminderLeadMinutes = 15;
+  String _lastEvaluatedReminderKey = '';
 
   DateTime _nowWita() => DateTime.now().toUtc().add(const Duration(hours: 8));
   DateTime _toWita(DateTime dt) => dt.toUtc().add(const Duration(hours: 8));
@@ -96,6 +122,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _selectedHari = _getTodayDayNameForFilter();
     _riwayatScrollController.addListener(_handleRiwayatScroll);
     _securitySub = SecuritySettingsService.watchSettings().listen((settings) {
@@ -105,10 +132,68 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
     _refreshGpsStatus();
     _loadPendingOfflineQueue();
+    _loadReminderPreferences();
   }
 
-  Future<void> _loadPendingOfflineQueue() async {
+  Future<void> _loadReminderPreferences() async {
+    final bool enabled = await ScheduleReminderService.isReminderEnabled();
+    final int lead = await ScheduleReminderService.getLeadMinutes();
+    if (!mounted) return;
+    if (enabled != _reminderEnabled || lead != _reminderLeadMinutes) {
+      setState(() {
+        _reminderEnabled = enabled;
+        _reminderLeadMinutes = lead;
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadPendingOfflineQueue();
+      _loadReminderPreferences();
+    }
+  }
+
+  Future<void> _manualSyncOfflineQueue() async {
+    if (_isSyncingOfflineQueue) return;
+    setState(() => _isSyncingOfflineQueue = true);
     try {
+      final OfflineSyncResult res = await LocalQueueService.syncAllPending();
+      await _loadPendingOfflineQueue(runSyncFirst: false);
+      if (!mounted) return;
+      final String msg = !res.hadInternet
+          ? 'Koneksi internet belum tersedia. Data tetap aman di perangkat.'
+          : (res.totalSynced > 0
+              ? 'Berhasil menyinkronkan ${res.totalSynced} presensi offline ke server.'
+              : (res.remaining > 0
+                  ? 'Sebagian data masih menunggu koneksi stabil (${res.remaining} tertunda).'
+                  : 'Seluruh presensi sudah tersinkron.'));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: res.totalSynced > 0 ? greenSuccess : navyDark,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          content: Text(
+            msg,
+            style: AppTypography.subtitle(color: Colors.white),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isSyncingOfflineQueue = false);
+    }
+  }
+
+  Future<void> _loadPendingOfflineQueue({bool runSyncFirst = true}) async {
+    try {
+      // Otomatis sinkronkan seluruh antrean presensi offline (Selfie GPS + QR Darurat) bila online
+      if (runSyncFirst) {
+        await LocalQueueService.syncAllPending();
+      }
+
       final List<Map<String, dynamic>> rows =
           await LocalQueueService.getPendingData();
       final List<Map<String, dynamic>> normalized = <Map<String, dynamic>>[];
@@ -152,6 +237,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
           'isPendingSync': true,
         });
       }
+
+      // Gabungkan juga antrean QR Darurat offline yang masih menunggu koneksi
+      final List<Map<String, dynamic>> pendingQrRows =
+          await LocalQueueService.getPendingQrAttendances();
+      for (final Map<String, dynamic> row in pendingQrRows) {
+        final String sid = (row['session_id'] ?? '').toString().trim();
+        final String tsRaw = (row['recorded_at'] ?? '').toString().trim();
+        final DateTime parsed = DateTime.tryParse(tsRaw) ?? DateTime.now();
+        final DateTime wita = _toWita(parsed);
+        normalized.add(<String, dynamic>{
+          'sessionId': sid,
+          'scheduleId': '',
+          'tanggalKey': (row['tanggal_key'] ?? _formatDateKey(wita)).toString(),
+          'status': 'Hadir',
+          'sortTime': parsed,
+          'gpsDistanceLabel': 'QR Darurat (Offline)',
+          'gpsAccuracyLabel': '',
+          'localPhotoPath': '',
+          'photoUrl': '',
+          'photoBase64': '',
+          'attachmentName': '',
+          'verificationStatus': '',
+          'catatan': 'Presensi QR Darurat menunggu sinkronisasi internet',
+          'isDailyLeave': false,
+          'isLeaveRequest': false,
+          'isPendingSync': true,
+        });
+      }
+
       if (!mounted) return;
       setState(() => _pendingOfflineRecords = normalized);
     } catch (_) {}
@@ -159,6 +273,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     NotificationService.stopListening();
     _riwayatScrollController
       ..removeListener(_handleRiwayatScroll)
@@ -260,15 +375,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _refreshGpsStatus() async {
-    if (!DeviceBindingService.isMobilePlatform) {
-      if (mounted) {
-        setState(() {
-          _isCheckingGps = false;
-          _gpsReady = false;
-        });
-      }
-      return;
-    }
+    // Blokir GPS untuk web dihapus agar web juga bisa membaca lokasi
+    // if (!DeviceBindingService.isMobilePlatform) {
+    //   if (mounted) {
+    //     setState(() {
+    //       _isCheckingGps = false;
+    //       _gpsReady = false;
+    //     });
+    //   }
+    //   return;
+    // }
 
     if (mounted) {
       setState(() {
@@ -317,12 +433,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
         schoolLng,
       );
 
+      bool mocked = false;
+      if (!kIsWeb) {
+        try {
+          mocked = position.isMocked;
+        } catch (_) {
+          mocked = false;
+        }
+      }
+
       if (!mounted) return;
       setState(() {
         _isCheckingGps = false;
         _gpsReady = true;
         _gpsPermissionDenied = false;
-        _isMockLocation = position.isMocked;
+        _isMockLocation = mocked;
         _distanceToSchool = distance;
         _gpsAccuracy = position.accuracy;
       });
@@ -507,9 +632,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final String startClean = startRaw
         .replaceAll(RegExp(r'\s*WITA$', caseSensitive: false), '')
         .trim();
-    final String endClean = endRaw
-        .replaceAll(RegExp(r'\s*WITA$', caseSensitive: false), '')
-        .trim();
+    final String endClean =
+        endRaw.replaceAll(RegExp(r'\s*WITA$', caseSensitive: false), '').trim();
     if (startClean.isNotEmpty && endClean.isNotEmpty) {
       return '$startClean - $endClean WITA';
     }
@@ -646,12 +770,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 .timeout(const Duration(seconds: 4));
         final Map<String, dynamic>? uData = userDoc.data();
         if (uData != null) {
-          final String fetched = (uData['kelas'] ??
-                  uData['className'] ??
-                  uData['class'] ??
-                  '')
-              .toString()
-              .trim();
+          final String fetched =
+              (uData['kelas'] ?? uData['className'] ?? uData['class'] ?? '')
+                  .toString()
+                  .trim();
           if (fetched.isNotEmpty && fetched != '-') {
             resolvedKelas = fetched;
           }
@@ -835,7 +957,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return '$h:$m WITA';
   }
 
-  bool _isRecordFromToday(Map<String, dynamic> rec, String todayKey, DateTime nowWita) {
+  bool _isRecordFromToday(
+      Map<String, dynamic> rec, String todayKey, DateTime nowWita) {
     final String recKey = (rec['tanggalKey'] ?? '').toString().trim();
     if (recKey.isNotEmpty) return recKey == todayKey;
     final DateTime? recDt =
@@ -922,11 +1045,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
       final String recStart =
           _normalizeHHmmKey((rec['waktuMulai'] ?? '').toString());
-      if (normStart.isNotEmpty && recStart.isNotEmpty && recStart == normStart) {
+      if (normStart.isNotEmpty &&
+          recStart.isNotEmpty &&
+          recStart == normStart) {
         return rec;
       }
 
-      if (rec['isLeaveRequest'] == true && recSid.isEmpty && recSchedId.isEmpty) {
+      if (rec['isLeaveRequest'] == true &&
+          recSid.isEmpty &&
+          recSchedId.isEmpty) {
         subjectLeaveFallback ??= rec;
         continue;
       }
@@ -1022,12 +1149,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
         rawRuang,
         fallbackKelas: kelasSiswa,
       );
-      final String waktuMulai = (data['jamMulai'] ??
-              data['waktu_mulai'] ??
-              data['jam_mulai'] ??
-              '')
-          .toString()
-          .trim();
+      final String waktuMulai =
+          (data['jamMulai'] ?? data['waktu_mulai'] ?? data['jam_mulai'] ?? '')
+              .toString()
+              .trim();
       final String waktuSelesai = (data['jamSelesai'] ??
               data['waktu_tutup'] ??
               data['jam_selesai'] ??
@@ -1095,7 +1220,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final List<Map<String, dynamic>> rawSchedules = <Map<String, dynamic>>[];
     final Set<String> seenScheduleKeys = <String>{};
 
-    for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in scheduleDocs) {
+    for (final QueryDocumentSnapshot<Map<String, dynamic>> doc
+        in scheduleDocs) {
       final Map<String, dynamic> data = doc.data();
       final String docClass = (data['kelas'] ?? '').toString().trim();
       if (!matchesStudentClass(docClass)) continue;
@@ -1132,12 +1258,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
               (docClass.isNotEmpty ? docClass : kelasSiswa))
           .toString()
           .trim();
-      final String waktuMulai = (data['jamMulai'] ??
-              data['jam_mulai'] ??
-              data['waktu_mulai'] ??
-              '')
-          .toString()
-          .trim();
+      final String waktuMulai =
+          (data['jamMulai'] ?? data['jam_mulai'] ?? data['waktu_mulai'] ?? '')
+              .toString()
+              .trim();
       final String waktuSelesai = (data['jamSelesai'] ??
               data['jam_selesai'] ??
               data['waktu_tutup'] ??
@@ -1326,10 +1450,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       Map<String, dynamic>? matchedSession,
       Map<String, dynamic>? matchedRecord,
     }) {
-      final String effectiveRawGuru =
-          rawGuru.trim().isNotEmpty
-              ? rawGuru.trim()
-              : (matchedSession?['guru'] ?? '').toString().trim();
+      final String effectiveRawGuru = rawGuru.trim().isNotEmpty
+          ? rawGuru.trim()
+          : (matchedSession?['guru'] ?? '').toString().trim();
       final ScheduleTeacherDisplay teacherInfo =
           ScheduleFormatHelper.formatTeacherInfo(effectiveRawGuru);
       final String categoryLabel = ScheduleFormatHelper.resolveCategoryLabel(
@@ -1343,9 +1466,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
       final String attStatus =
           isToday ? (matchedRecord?['status'] ?? '').toString().trim() : '';
-      final DateTime? recordedAt = isToday && matchedRecord?['sortTime'] is DateTime
-          ? matchedRecord!['sortTime'] as DateTime
-          : null;
+      final DateTime? recordedAt =
+          isToday && matchedRecord?['sortTime'] is DateTime
+              ? matchedRecord!['sortTime'] as DateTime
+              : null;
       final String recordedWita =
           attStatus == 'Hadir' ? _formatClockHHmmWita(recordedAt) : '';
 
@@ -1365,8 +1489,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         endTime: waktuSelesai,
         timeRangeLabel: waktuLabel,
         isToday: isToday,
-        sessionId:
-            isToday ? (matchedSession?['sessionId'] ?? '').toString().trim() : '',
+        sessionId: isToday
+            ? (matchedSession?['sessionId'] ?? '').toString().trim()
+            : '',
         isSessionActive: isToday && matchedSession?['isActive'] == true,
         isSessionClosed: isToday && matchedSession?['isClosed'] == true,
         sessionOpenedAt: isToday && matchedSession?['openedAt'] is DateTime
@@ -1391,15 +1516,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ? (matchedRecord?['gpsAccuracyLabel'] ?? '').toString().trim()
             : '',
         isPendingSync: isToday && matchedRecord?['isPendingSync'] == true,
-        reason: isToday
-            ? (matchedRecord?['catatan'] ?? '').toString().trim()
-            : '',
+        reason:
+            isToday ? (matchedRecord?['catatan'] ?? '').toString().trim() : '',
         verificationStatus: isToday
             ? (matchedRecord?['verificationStatus'] ?? '').toString().trim()
             : '',
-        photoUrl: isToday
-            ? (matchedRecord?['photoUrl'] ?? '').toString().trim()
-            : '',
+        photoUrl:
+            isToday ? (matchedRecord?['photoUrl'] ?? '').toString().trim() : '',
         photoBase64: isToday
             ? (matchedRecord?['photoBase64'] ?? '').toString().trim()
             : '',
@@ -1823,11 +1946,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
             final int totalPertemuan = attendanceList.length;
             int hadirCount = 0;
+            int izinCount = 0;
+            int sakitCount = 0;
             int alpaCount = 0;
             for (final rec in attendanceList) {
               final String st = (rec['status'] ?? '').toString().toLowerCase();
               if (st == 'hadir') {
                 hadirCount++;
+              } else if (st == 'izin') {
+                izinCount++;
+              } else if (st == 'sakit') {
+                sakitCount++;
               } else if (st == 'alpha' || st == 'alpa') {
                 alpaCount++;
               }
@@ -1838,33 +1967,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 (maxAlphaPerSemester - alpaCount).clamp(0, maxAlphaPerSemester);
 
             return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: FirebaseFirestore.instance
-                  .collection('sessions')
-                  .snapshots(),
+              stream:
+                  FirebaseFirestore.instance.collection('sessions').snapshots(),
               builder: (context, sessionsSnapshot) {
                 return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                   stream: FirebaseFirestore.instance
                       .collection('schedules')
                       .snapshots(),
                   builder: (context, schedulesSnapshot) {
-                    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                      stream: FirebaseFirestore.instance
-                          .collection('jadwal')
-                          .snapshots(),
-                      builder: (context, jadwalSnapshot) {
-                        final List<QueryDocumentSnapshot<Map<String, dynamic>>>
-                            combinedScheduleDocs = [
-                          ...(schedulesSnapshot.data?.docs ?? const []),
-                          ...(jadwalSnapshot.data?.docs ?? const []),
-                        ];
-                        final resolvedScheduleData =
-                            _resolveUnifiedStudentScheduleData(
-                          sessionDocs: sessionsSnapshot.data?.docs ?? const [],
-                          scheduleDocs: combinedScheduleDocs,
-                          kelasSiswa: kelasSiswa,
-                          kelasDisplay: kelasDisplay,
-                          attendanceList: attendanceList,
-                        );
+                    final List<QueryDocumentSnapshot<Map<String, dynamic>>>
+                        combinedScheduleDocs =
+                        schedulesSnapshot.data?.docs ?? const [];
+                    final resolvedScheduleData =
+                        _resolveUnifiedStudentScheduleData(
+                      sessionDocs: sessionsSnapshot.data?.docs ?? const [],
+                      scheduleDocs: combinedScheduleDocs,
+                      kelasSiswa: kelasSiswa,
+                      kelasDisplay: kelasDisplay,
+                      attendanceList: attendanceList,
+                    );
                         final List<Map<String, dynamic>> allSchedules =
                             resolvedScheduleData.rawSchedules;
                         final List<StudentScheduleSessionDetail>
@@ -1881,9 +2002,320 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         final Set<int> scheduledWeekdays =
                             _collectScheduledWeekdays(allSchedules);
 
-                        return Scaffold(
-                          backgroundColor: bgSoft,
-                          appBar: _currentIndex == 0
+                        final bool isDesktop =
+                            ResponsiveLayout.isDesktop(context);
+                        final String activePageTitle = switch (_currentIndex) {
+                          0 => 'Beranda',
+                          1 => 'Jadwal Pelajaran',
+                          2 => 'Riwayat Kehadiran',
+                          _ => 'Profil',
+                        };
+                        final String? secondaryBadge =
+                            (kelasDisplay.isNotEmpty &&
+                                    kelasDisplay != '-' &&
+                                    kelasDisplay != 'Kelas Belum Diatur')
+                                ? kelasDisplay
+                                : null;
+
+                        final List<Widget> desktopTopActions = <Widget>[
+                          _buildDesktopNotificationIconButton(
+                            uid: currentUid,
+                            kelasSiswa: kelasSiswa,
+                            persentaseKehadiran: persentaseKehadiran,
+                            totalCompletedSessions: totalPertemuan,
+                          ),
+                          if (_currentIndex == 0 || _currentIndex == 2) ...[
+                            const SizedBox(width: 8),
+                            OutlinedButton.icon(
+                              onPressed: () => _showAjukanIzinSheet(
+                                uid: currentUid,
+                                namaLengkap: namaLengkap,
+                                nisnSiswa: nisnSiswa,
+                                kelasSiswa: kelasSiswa,
+                                availableSubjects: classSubjects,
+                                scheduledWeekdays: scheduledWeekdays,
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: navyDark,
+                                side: const BorderSide(
+                                  color: Color(0xFFE2E8F0),
+                                ),
+                                backgroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 9,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.edit_note_rounded,
+                                size: 17,
+                              ),
+                              label: Text(
+                                'Ajukan Izin',
+                                style: AppTypography.subtitle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: navyDark,
+                                ),
+                              ),
+                            ),
+                          ],
+                          if (_currentIndex == 3) ...[
+                            const SizedBox(width: 8),
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                Navigator.of(context, rootNavigator: true).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => SettingsMenuScreen(
+                                      role: 'siswa',
+                                      uid: currentUid,
+                                      nama: namaLengkap,
+                                      idNumber: nisnSiswa,
+                                      extraInfo: kelasSiswa,
+                                    ),
+                                  ),
+                                );
+                              },
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: navyDark,
+                                side: const BorderSide(
+                                  color: Color(0xFFE2E8F0),
+                                ),
+                                backgroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 9,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.settings_outlined,
+                                size: 17,
+                              ),
+                              label: Text(
+                                'Pengaturan',
+                                style: AppTypography.subtitle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: navyDark,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ];
+
+                        final List<VeloraCommandItem> studentCommandItems =
+                            <VeloraCommandItem>[
+                          VeloraCommandItem(
+                            title: 'Check-In / Check-Out Gerbang Sekolah',
+                            subtitle:
+                                'Catat kedatangan pagi & kepulangan gerbang SMA Negeri 2 Tondano',
+                            category: 'Presensi',
+                            icon: Icons.sensor_door_rounded,
+                            tone: Velora3DIconTone.success,
+                            onSelect: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => GateAttendanceScreen(
+                                  piketMode: false,
+                                  studentUid: currentUid,
+                                  studentName: namaLengkap,
+                                  studentNisn: nisnSiswa,
+                                  studentClass: kelasSiswa,
+                                ),
+                              ),
+                            ),
+                          ),
+                          VeloraCommandItem(
+                            title: 'Kartu Pelajar Digital & QR',
+                            subtitle:
+                                'Tunjukkan kartu & QR identitas resmi ke Guru Piket',
+                            category: 'Identitas',
+                            icon: Icons.badge_outlined,
+                            onSelect: () => Navigator.of(context, rootNavigator: true).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => StudentIdCardScreen(
+                                  uid: currentUid,
+                                  studentName: namaLengkap,
+                                  nisn: nisnSiswa,
+                                  kelas: kelasSiswa,
+                                ),
+                              ),
+                            ),
+                          ),
+                          VeloraCommandItem(
+                            title: 'Verifikasi Profil Wajah',
+                            subtitle:
+                                'Daftarkan atau perbarui foto referensi presensi Anda',
+                            category: 'Keamanan',
+                            icon: Icons.face_retouching_natural_rounded,
+                            onSelect: () => Navigator.of(context, rootNavigator: true).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => FaceEnrollmentScreen(
+                                  uid: currentUid,
+                                  studentName: namaLengkap,
+                                  studentClass: kelasSiswa,
+                                ),
+                              ),
+                            ),
+                          ),
+                          VeloraCommandItem(
+                            title: 'Ajukan Izin / Sakit',
+                            subtitle:
+                                'Kirim pengajuan izin atau sakit beserta surat pendukung',
+                            category: 'Layanan',
+                            icon: Icons.medical_information_outlined,
+                            onSelect: () => _showAjukanIzinSheet(
+                              uid: currentUid,
+                              namaLengkap: namaLengkap,
+                              nisnSiswa: nisnSiswa,
+                              kelasSiswa: kelasSiswa,
+                              availableSubjects: classSubjects,
+                              scheduledWeekdays: scheduledWeekdays,
+                            ),
+                          ),
+                          VeloraCommandItem(
+                            title: 'Izin Keluar / Gate Pass',
+                            subtitle:
+                                'Ajukan dispensasi keluar sementara atau pulang awal UKS',
+                            category: 'Layanan',
+                            icon: Icons.directions_walk_outlined,
+                            onSelect: () => Navigator.of(context, rootNavigator: true).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => GatePassScreen(
+                                  staffMode: false,
+                                  studentUid: currentUid,
+                                  studentName: namaLengkap,
+                                  studentNisn: nisnSiswa,
+                                  studentClass: kelasSiswa,
+                                ),
+                              ),
+                            ),
+                          ),
+                          VeloraCommandItem(
+                            title: 'Ajukan Koreksi Kehadiran',
+                            subtitle:
+                                'Sanggah catatan Alpa atau Terlambat ke Guru Mapel',
+                            category: 'Layanan',
+                            icon: Icons.edit_calendar_outlined,
+                            onSelect: () => Navigator.of(context, rootNavigator: true).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => AttendanceDisputeScreen(
+                                  staffMode: false,
+                                  studentUid: currentUid,
+                                  studentName: namaLengkap,
+                                  studentNisn: nisnSiswa,
+                                  studentClass: kelasSiswa,
+                                ),
+                              ),
+                            ),
+                          ),
+                          VeloraCommandItem(
+                            title: 'Poin Tata Tertib & Prestasi',
+                            subtitle:
+                                'Lihat skor kedisiplinan & riwayat penghargaan Anda',
+                            category: 'Kesiswaan',
+                            icon: Icons.workspace_premium_outlined,
+                            onSelect: () => Navigator.of(context, rootNavigator: true).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => DisciplinePointsScreen(
+                                  staffMode: false,
+                                  studentUid: currentUid,
+                                  studentName: namaLengkap,
+                                  studentClass: kelasSiswa,
+                                ),
+                              ),
+                            ),
+                          ),
+                          VeloraCommandItem(
+                            title: 'Scan QR Presensi Darurat',
+                            subtitle:
+                                'Pindai QR dinamis dari layar Guru saat presensi darurat',
+                            category: 'Presensi',
+                            icon: Icons.qr_code_scanner_rounded,
+                            onSelect: () => Navigator.of(context, rootNavigator: true).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => StudentQrPresenceScreen(
+                                  studentUid: currentUid,
+                                  studentName: namaLengkap,
+                                  studentNisn: nisnSiswa,
+                                  studentClass: kelasSiswa,
+                                ),
+                              ),
+                            ),
+                          ),
+                          VeloraCommandItem(
+                            title: 'Notifikasi & Pengumuman',
+                            subtitle:
+                                'Lihat pengumuman sekolah dan pemberitahuan terbaru',
+                            category: 'Informasi',
+                            icon: Icons.notifications_outlined,
+                            onSelect: () => Navigator.of(context, rootNavigator: true).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => StudentNotificationsScreen(
+                                  uid: currentUid,
+                                  studentKelas: kelasSiswa,
+                                  persentaseKehadiran: persentaseKehadiran,
+                                  totalCompletedSessions: totalPertemuan,
+                                ),
+                              ),
+                            ),
+                          ),
+                          VeloraCommandItem(
+                            title: 'Laporkan Kendala Teknis',
+                            subtitle:
+                                'Laporkan masalah akun, perangkat, atau aplikasi ke Admin',
+                            category: 'Bantuan',
+                            icon: Icons.support_agent_outlined,
+                            onSelect: () => Navigator.of(context, rootNavigator: true).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => ReportIssueScreen(
+                                  role: 'siswa',
+                                  uid: currentUid,
+                                  nama: namaLengkap,
+                                  idNumber: nisnSiswa,
+                                  extraInfo: kelasDisplay,
+                                ),
+                              ),
+                            ),
+                          ),
+                          VeloraCommandItem(
+                            title: 'Pengaturan & Ubah Kata Sandi',
+                            subtitle:
+                                'Keamanan akun, pengingat jadwal & panduan penggunaan',
+                            category: 'Akun',
+                            icon: Icons.settings_outlined,
+                            onSelect: () => Navigator.of(context, rootNavigator: true).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => SettingsMenuScreen(
+                                  role: 'siswa',
+                                  uid: currentUid,
+                                  nama: namaLengkap,
+                                  idNumber: nisnSiswa,
+                                  extraInfo: kelasDisplay,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ];
+
+                        return VeloraResponsiveShell(
+                          selectedIndex: _currentIndex,
+                          onSelectedIndexChanged: _openTab,
+                          activePageTitle: activePageTitle,
+                          userName: namaLengkap,
+                          roleBadge: 'Siswa',
+                          secondaryRoleBadge: secondaryBadge,
+                          onProfileTap: () => _openTab(3),
+                          backgroundColor:
+                              isDesktop ? const Color(0xFFF8FAFC) : bgSoft,
+                          desktopTopBarActions: desktopTopActions,
+                          commandItems: studentCommandItems,
+                          mobileAppBar: _currentIndex == 0
                               ? null
                               : _buildStudentAppBar(
                                   namaLengkap: namaLengkap,
@@ -1892,7 +2324,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   nisnSiswa: nisnSiswa,
                                   kelasSiswa: kelasSiswa,
                                 ),
-                          floatingActionButton: _currentIndex == 2
+                          floatingActionButton: (!isDesktop &&
+                                  _currentIndex == 2)
                               ? FloatingActionButton.extended(
                                   onPressed: () => _showAjukanIzinSheet(
                                     uid: currentUid,
@@ -1925,8 +2358,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   ),
                                 )
                               : null,
+                          navItems: const <VeloraShellNavItem>[
+                            VeloraShellNavItem(
+                              label: 'Beranda',
+                              description: 'Ringkasan kehadiran & jadwal aktif hari ini',
+                              icon: Icons.home_outlined,
+                              activeIcon: Icons.home_rounded,
+                            ),
+                            VeloraShellNavItem(
+                              label: 'Jadwal',
+                              description: 'Jadwal pelajaran mingguan kelas Anda',
+                              icon: Icons.calendar_today_outlined,
+                              activeIcon: Icons.calendar_today_rounded,
+                            ),
+                            VeloraShellNavItem(
+                              label: 'Riwayat',
+                              description: 'Catatan presensi, izin & sakit semester ini',
+                              icon: Icons.history_outlined,
+                              activeIcon: Icons.history_rounded,
+                            ),
+                            VeloraShellNavItem(
+                              label: 'Profil',
+                              description: 'Data pelajar, perangkat & keamanan akun',
+                              icon: Icons.person_outline_rounded,
+                              activeIcon: Icons.person_rounded,
+                            ),
+                          ],
                           body: ColoredBox(
-                            color: bgSoft,
+                            color: isDesktop ? const Color(0xFFF8FAFC) : bgSoft,
                             child: _currentIndex == 0
                                 ? _buildBerandaTab(
                                     uid: currentUid,
@@ -1936,72 +2395,54 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     kelasSiswa: kelasSiswa,
                                     kelasDisplay: kelasDisplay,
                                     totalPertemuan: totalPertemuan,
+                                    hadirCount: hadirCount,
+                                    izinCount: izinCount,
+                                    sakitCount: sakitCount,
+                                    alpaCount: alpaCount,
                                     persentaseKehadiran: persentaseKehadiran,
                                     sisaJatahAlpa: sisaJatahAlpa,
+                                    attendanceList: attendanceList,
                                     allScheduleDetails: scheduleDetails,
                                     activeSessionDetails: activeSessionDetails,
                                     availableSubjects: classSubjects,
                                     scheduledWeekdays: scheduledWeekdays,
                                   )
-                                : ResponsiveContainer(
-                                    child: _currentIndex == 1
-                                        ? _buildJadwalTab(
-                                            uid: currentUid,
-                                            namaLengkap: namaLengkap,
-                                            nisnSiswa: nisnSiswa,
-                                            kelasSiswa: kelasSiswa,
-                                            allScheduleDetails: scheduleDetails,
-                                            activeSessionDetails:
-                                                activeSessionDetails,
-                                            availableSubjects: classSubjects,
-                                            scheduledWeekdays:
-                                                scheduledWeekdays,
-                                          )
-                                        : _currentIndex == 2
-                                            ? _buildRiwayatTab(
+                                : _currentIndex == 3
+                                    ? const ProfileScreen(isTeacher: false)
+                                    : ResponsivePageContainer(
+                                        type: isDesktop
+                                            ? ResponsivePageWidth.wide
+                                            : ResponsivePageWidth.studentTablet,
+                                        child: _currentIndex == 1
+                                            ? _buildJadwalTab(
+                                                uid: currentUid,
+                                                namaLengkap: namaLengkap,
+                                                nisnSiswa: nisnSiswa,
+                                                kelasSiswa: kelasSiswa,
+                                                allScheduleDetails:
+                                                    scheduleDetails,
+                                                activeSessionDetails:
+                                                    activeSessionDetails,
+                                                availableSubjects:
+                                                    classSubjects,
+                                                scheduledWeekdays:
+                                                    scheduledWeekdays,
+                                              )
+                                            : _buildRiwayatTab(
+                                                uid: currentUid,
+                                                namaLengkap: namaLengkap,
+                                                nisnSiswa: nisnSiswa,
+                                                kelasSiswa: kelasSiswa,
                                                 attendanceList: attendanceList,
                                                 availableSubjects:
                                                     classSubjects,
+                                                scheduledWeekdays:
+                                                    scheduledWeekdays,
                                                 kelasDisplay: kelasDisplay,
-                                              )
-                                            : const ProfileScreen(
-                                                isTeacher: false,
                                               ),
-                                  ),
-                          ),
-                          bottomNavigationBar: BottomNavigationBar(
-                            currentIndex: _currentIndex,
-                            type: BottomNavigationBarType.fixed,
-                            backgroundColor: Colors.white,
-                            selectedItemColor: navyDark,
-                            unselectedItemColor: AppTypography.inkMuted,
-                            onTap: _openTab,
-                            items: const [
-                              BottomNavigationBarItem(
-                                icon: Icon(Icons.home_outlined),
-                                activeIcon: Icon(Icons.home_rounded),
-                                label: 'Beranda',
-                              ),
-                              BottomNavigationBarItem(
-                                icon: Icon(Icons.calendar_today_outlined),
-                                activeIcon: Icon(Icons.calendar_today_rounded),
-                                label: 'Jadwal',
-                              ),
-                              BottomNavigationBarItem(
-                                icon: Icon(Icons.history_outlined),
-                                activeIcon: Icon(Icons.history_rounded),
-                                label: 'Riwayat',
-                              ),
-                              BottomNavigationBarItem(
-                                icon: Icon(Icons.person_outline_rounded),
-                                activeIcon: Icon(Icons.person_rounded),
-                                label: 'Profil',
-                              ),
-                            ],
+                                      ),
                           ),
                         );
-                      },
-                    );
                   },
                 );
               },
@@ -2080,6 +2521,117 @@ class _DashboardScreenState extends State<DashboardScreen> {
           },
         ),
       ],
+    );
+  }
+
+  Widget _buildDesktopNotificationIconButton({
+    required String uid,
+    required String kelasSiswa,
+    required double persentaseKehadiran,
+    required int totalCompletedSessions,
+  }) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('notifications')
+          .orderBy('createdAt', descending: true)
+          .limit(30)
+          .snapshots(),
+      builder: (context, notifSnap) {
+        int unreadCount = 0;
+        final docs = notifSnap.data?.docs ?? const [];
+        for (final doc in docs) {
+          final Map<String, dynamic> data = doc.data();
+          if (NotificationService.matchesStudent(
+                data: data,
+                uid: uid,
+                studentKelas: kelasSiswa,
+              ) &&
+              NotificationService.isUnreadBy(data, uid)) {
+            unreadCount++;
+          }
+        }
+        if (totalCompletedSessions >= 1 && persentaseKehadiran < 75.0) {
+          unreadCount++;
+        }
+
+        return Tooltip(
+          message: 'Notifikasi',
+          child: Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () async {
+                final bool? jumpToHome = await Navigator.of(
+                  context,
+                  rootNavigator: true,
+                ).push<bool>(
+                  MaterialPageRoute<bool>(
+                    builder: (_) => StudentNotificationsScreen(
+                      uid: uid,
+                      studentKelas: kelasSiswa,
+                      persentaseKehadiran: persentaseKehadiran,
+                      totalCompletedSessions: totalCompletedSessions,
+                    ),
+                  ),
+                );
+                if (jumpToHome == true && mounted) {
+                  _openTab(0);
+                }
+              },
+              child: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Center(
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      const Icon(
+                        Icons.notifications_outlined,
+                        color: navyDark,
+                        size: 20,
+                      ),
+                      if (unreadCount > 0)
+                        Positioned(
+                          right: -4,
+                          top: -4,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 1,
+                            ),
+                            constraints: const BoxConstraints(
+                              minWidth: 15,
+                              minHeight: 15,
+                            ),
+                            decoration: BoxDecoration(
+                              color: redDanger,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Center(
+                              child: Text(
+                                unreadCount > 9 ? '9+' : '$unreadCount',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -2267,6 +2819,259 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  DesktopStatusDot _buildDesktopScheduleStatusDot(String statusLabel) {
+    final String lower = statusLabel.trim().toLowerCase();
+    if (lower == 'sesi dibuka') {
+      return DesktopStatusDot(
+        label: statusLabel,
+        color: tealAccent,
+        textColor: const Color(0xFF0F766E),
+      );
+    }
+    if (lower == 'hadir' ||
+        lower == 'izin' ||
+        lower == 'sakit' ||
+        lower == 'alpa' ||
+        lower == 'alpha') {
+      return DesktopStatusDot.attendance(statusLabel);
+    }
+    if (lower == 'sesi selesai') {
+      return DesktopStatusDot.inactive(label: statusLabel);
+    }
+    return DesktopStatusDot(
+      label: statusLabel,
+      color: brightBlue,
+      textColor: navyDark,
+    );
+  }
+
+  Widget _buildDesktopQuickActionRow({
+    required IconData icon,
+    required Velora3DIconTone tone,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return VeloraInteractiveCard.menuTile(
+      icon: icon,
+      tone: tone,
+      title: title,
+      subtitle: subtitle,
+      compact: true,
+      onTap: onTap,
+    );
+  }
+
+  /// Strip Layanan Cepat Siswa: Pengingat Jadwal Cerdas, Presensi Gerbang 2-Lapis,
+  /// Kartu Pelajar Digital QR, dan Pendaftaran Profil Wajah 1-ke-1.
+  Widget _buildStudentQuickServicesStrip({
+    required String uid,
+    required String namaLengkap,
+    required String nisnSiswa,
+    required String kelasSiswa,
+    required List<Map<String, dynamic>> todayScheduleMaps,
+  }) {
+    final List<UpcomingScheduleReminder> upcoming = _reminderEnabled
+        ? ScheduleReminderService.findUpcomingSessionsWithinWindow(
+            todaySchedules: todayScheduleMaps,
+            nowWita: _nowWita(),
+            leadMinutes: _reminderLeadMinutes,
+          )
+        : const <UpcomingScheduleReminder>[];
+
+    if (_reminderEnabled && upcoming.isNotEmpty) {
+      final String reminderBatchKey =
+          '${upcoming.first.scheduleId}_${upcoming.first.startTime}_$_reminderLeadMinutes';
+      if (_lastEvaluatedReminderKey != reminderBatchKey) {
+        _lastEvaluatedReminderKey = reminderBatchKey;
+        ScheduleReminderService.evaluateAndNotify(
+          todaySchedules: todayScheduleMaps,
+          isTeacher: false,
+        ).catchError((_) => const <UpcomingScheduleReminder>[]);
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (upcoming.isNotEmpty) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFFDE68A)),
+            ),
+            child: Row(
+              children: [
+                const Velora3DIconBadge(
+                  icon: Icons.alarm_rounded,
+                  tone: Velora3DIconTone.warning,
+                  size: Velora3DIconSize.medium,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Sesi Segera Dimulai: ${upcoming.first.subject}',
+                        style: AppTypography.cardTitle(
+                          fontSize: 13.5,
+                          color: const Color(0xFF92400E),
+                        ),
+                      ),
+                      Text(
+                        upcoming.first.minutesUntilStart == 0
+                            ? 'Dimulai sekarang (${upcoming.first.startTime} WITA) • Ruang ${upcoming.first.room}'
+                            : 'Dalam ${upcoming.first.minutesUntilStart} menit (${upcoming.first.startTime} WITA) • Ruang ${upcoming.first.room}',
+                        style: AppTypography.supporting(
+                          fontSize: 12,
+                          color: const Color(0xFF78350F),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        StreamBuilder<GateAttendanceRecord?>(
+          stream: GateAttendanceService.streamTodayGateRecord(uid),
+          builder: (
+            BuildContext context,
+            AsyncSnapshot<GateAttendanceRecord?> gateSnap,
+          ) {
+            final GateAttendanceRecord? gate = gateSnap.data;
+            final String gateSub = gate?.hasCheckedOut == true
+                ? 'Masuk ${gate!.checkInWita} • Pulang ${gate.checkOutWita}'
+                : (gate?.hasCheckedIn == true
+                    ? 'Tiba ${gate!.checkInWita} WITA • Tap untuk Check-Out'
+                    : 'Catat tiba pagi & pulang gerbang sekolah');
+
+            return ResponsiveCardGrid(
+              mobileColumns: 1,
+              tabletColumns: 3,
+              desktopColumns: 3,
+              spacing: 12,
+              runSpacing: 10,
+              children: [
+                VeloraInteractiveCard.menuTile(
+                  icon: Icons.sensor_door_rounded,
+                  tone: gate?.hasCheckedIn == true
+                      ? Velora3DIconTone.success
+                      : Velora3DIconTone.primary,
+                  title: 'Gerbang Sekolah',
+                  subtitle: gateSub,
+                  compact: true,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => GateAttendanceScreen(
+                        piketMode: false,
+                        studentUid: uid,
+                        studentName: namaLengkap,
+                        studentNisn: nisnSiswa,
+                        studentClass: kelasSiswa,
+                      ),
+                    ),
+                  ),
+                ),
+                VeloraInteractiveCard.menuTile(
+                  icon: Icons.badge_rounded,
+                  tone: Velora3DIconTone.info,
+                  title: 'Kartu Pelajar Digital',
+                  subtitle: 'Kartu identitas & kode QR resmi sekolah',
+                  compact: true,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => StudentIdCardScreen(
+                        uid: uid,
+                        studentName: namaLengkap,
+                        nisn: nisnSiswa,
+                        kelas: kelasSiswa,
+                      ),
+                    ),
+                  ),
+                ),
+                VeloraInteractiveCard.menuTile(
+                  icon: Icons.face_retouching_natural_rounded,
+                  tone: Velora3DIconTone.warning,
+                  title: 'Verifikasi Profil Wajah',
+                  subtitle: 'Foto referensi pribadi untuk presensi kelas',
+                  compact: true,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => FaceEnrollmentScreen(
+                        uid: uid,
+                        studentName: namaLengkap,
+                        studentClass: kelasSiswa,
+                      ),
+                    ),
+                  ),
+                ),
+                VeloraInteractiveCard.menuTile(
+                  icon: Icons.directions_walk_rounded,
+                  tone: Velora3DIconTone.warning,
+                  title: 'Izin Keluar / Gate Pass',
+                  subtitle: 'Dispensasi lomba atau izin pulang awal UKS',
+                  compact: true,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => GatePassScreen(
+                        staffMode: false,
+                        studentUid: uid,
+                        studentName: namaLengkap,
+                        studentNisn: nisnSiswa,
+                        studentClass: kelasSiswa,
+                      ),
+                    ),
+                  ),
+                ),
+                VeloraInteractiveCard.menuTile(
+                  icon: Icons.edit_calendar_rounded,
+                  tone: Velora3DIconTone.info,
+                  title: 'Koreksi Kehadiran',
+                  subtitle: 'Ajukan sanggahan Alpa/Terlambat ke Guru',
+                  compact: true,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => AttendanceDisputeScreen(
+                        staffMode: false,
+                        studentUid: uid,
+                        studentName: namaLengkap,
+                        studentNisn: nisnSiswa,
+                        studentClass: kelasSiswa,
+                      ),
+                    ),
+                  ),
+                ),
+                VeloraInteractiveCard.menuTile(
+                  icon: Icons.workspace_premium_rounded,
+                  tone: Velora3DIconTone.success,
+                  title: 'Poin & Prestasi',
+                  subtitle: 'Skor tata tertib & penghargaan kesiswaan',
+                  compact: true,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => DisciplinePointsScreen(
+                        staffMode: false,
+                        studentUid: uid,
+                        studentName: namaLengkap,
+                        studentClass: kelasSiswa,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
   // ==================== TAB 0: BERANDA SISWA ====================
   Widget _buildBerandaTab({
     required String uid,
@@ -2276,13 +3081,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required String kelasSiswa,
     required String kelasDisplay,
     required int totalPertemuan,
+    required int hadirCount,
+    required int izinCount,
+    required int sakitCount,
+    required int alpaCount,
     required double persentaseKehadiran,
     required int sisaJatahAlpa,
+    required List<Map<String, dynamic>> attendanceList,
     required List<StudentScheduleSessionDetail> allScheduleDetails,
     required List<StudentScheduleSessionDetail> activeSessionDetails,
     required List<String> availableSubjects,
     required Set<int> scheduledWeekdays,
   }) {
+    final List<({String tanggalKey, String status, bool isLate})>
+        recognitionEntries = attendanceList.map((Map<String, dynamic> rec) {
+      final DateTime? dt =
+          rec['sortTime'] is DateTime ? rec['sortTime'] as DateTime : null;
+      final DateTime witaDt = dt != null ? _toWita(dt) : _nowWita();
+      final String dateKey =
+          '${witaDt.year}-${witaDt.month.toString().padLeft(2, '0')}-${witaDt.day.toString().padLeft(2, '0')}';
+      final String st = (rec['status'] ?? '').toString().trim();
+      final bool isLate = st.toLowerCase() == 'terlambat' ||
+          rec['isLate'] == true ||
+          rec['terlambat'] == true;
+      return (tanggalKey: dateKey, status: st, isLate: isLate);
+    }).toList();
     final DateTime nowWita = _nowWita();
     final bool isBelowMinimum =
         totalPertemuan > 0 && persentaseKehadiran < 75.0;
@@ -2304,6 +3127,685 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final String todayCountPillLabel = preview.todaySessionCount > 0
         ? '${preview.todaySessionCount} sesi hari ini'
         : 'Tidak ada sesi hari ini';
+
+    if (ResponsiveLayout.isDesktop(context)) {
+      return RefreshIndicator(
+        color: navyDark,
+        onRefresh: () async {
+          await Future.wait<void>(<Future<void>>[
+            _refreshGpsStatus(),
+            _loadPendingOfflineQueue(),
+          ]);
+        },
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: ResponsivePageContainer(
+            type: ResponsivePageWidth.wide,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(0, 22, 0, 32),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Header Sapaan Ringkas Desktop (Enterprise Clean)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Halo, $namaDepan',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.pageTitle(
+                                fontSize: 22,
+                                color: AppTypography.inkHeading,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '$kelasDisplay • ${_formatFullIndonesianDate(nowWita)} • $todayCountPillLabel',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.subtitle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w400,
+                                color: AppTypography.inkMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          await Navigator.of(context).push<bool>(
+                            MaterialPageRoute<bool>(
+                              builder: (_) => StudentQrPresenceScreen(
+                                studentUid: uid,
+                                studentName: namaLengkap,
+                                studentNisn: nisnSiswa,
+                                studentClass: kelasSiswa,
+                              ),
+                            ),
+                          );
+                          if (mounted) {
+                            _loadPendingOfflineQueue();
+                          }
+                        },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: navyDark,
+                          backgroundColor: Colors.white,
+                          side: const BorderSide(color: Color(0xFFE2E8F0)),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        icon: const Icon(
+                          Icons.qr_code_scanner_rounded,
+                          size: 17,
+                          color: Color(0xFF059669),
+                        ),
+                        label: Text(
+                          'Presensi QR Darurat',
+                          style: AppTypography.subtitle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                            color: navyDark,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+
+                  const AcademicCalendarBanner(),
+                  PositiveRecognitionCard(
+                    profile: PositiveRecognitionService.evaluateStudentRecognition(
+                      totalSessions: totalPertemuan,
+                      hadirCount: hadirCount,
+                      alpaCount: alpaCount,
+                      recentEntries: recognitionEntries,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildStudentQuickServicesStrip(
+                    uid: uid,
+                    namaLengkap: namaLengkap,
+                    nisnSiswa: nisnSiswa,
+                    kelasSiswa: kelasSiswa,
+                    todayScheduleMaps: allScheduleDetails
+                        .where((s) => s.isToday)
+                        .map(
+                          (s) => <String, dynamic>{
+                            'id': s.scheduleId,
+                            'mataPelajaran': s.subjectName,
+                            'kelas': kelasSiswa,
+                            'jam': s.timeRangeLabel,
+                            'ruangan': s.cleanRoomName,
+                          },
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: 16),
+
+                  if (_pendingOfflineRecords.isNotEmpty) ...[
+                    _buildOfflineSyncBanner(),
+                    const SizedBox(height: 18),
+                  ],
+
+                  // 2-Kolom Utama Desktop: Kiri (flex: 7) Sesi & Jadwal | Kanan (flex: 5) KPI & Aksi
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 7,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // 1. Sesi Presensi Aktif
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Sesi Presensi Aktif',
+                                    style: AppTypography.sectionTitle(
+                                      fontSize: 15.5,
+                                      color: AppTypography.inkHeading,
+                                    ),
+                                  ),
+                                ),
+                                if (activeSessionDetails.isNotEmpty)
+                                  DesktopStatusDot(
+                                    label:
+                                        '${activeSessionDetails.length} sesi dibuka',
+                                    color: tealAccent,
+                                    textColor: const Color(0xFF0F766E),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            if (activeSessionDetails.isNotEmpty) ...[
+                              if (hasUnattendedActiveSession) ...[
+                                _buildCompactGpsLocationStrip(),
+                                const SizedBox(height: 10),
+                              ],
+                              for (int i = 0;
+                                  i < activeSessionDetails.length;
+                                  i++) ...[
+                                _buildActiveSessionCard(
+                                  detail: activeSessionDetails[i],
+                                  uid: uid,
+                                  namaLengkap: namaLengkap,
+                                  nisnSiswa: nisnSiswa,
+                                  kelasSiswa: kelasSiswa,
+                                  availableSubjects: availableSubjects,
+                                  scheduledWeekdays: scheduledWeekdays,
+                                ),
+                                if (i < activeSessionDetails.length - 1)
+                                  const SizedBox(height: 10),
+                              ],
+                            ] else
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(20),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 42,
+                                      height: 42,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFF8FAFC),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: const Color(0xFFE2E8F0),
+                                        ),
+                                      ),
+                                      child: const Icon(
+                                        Icons.schedule_rounded,
+                                        size: 20,
+                                        color: AppTypography.inkMuted,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Belum ada sesi presensi aktif saat ini',
+                                            style: AppTypography.cardTitle(
+                                              fontSize: 14,
+                                              color: AppTypography.inkHeading,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            'Tombol Presensi Sekarang muncul otomatis setelah guru membuka sesi kelas Anda.',
+                                            style: AppTypography.supporting(
+                                              fontSize: 12.5,
+                                              color: AppTypography.inkMuted,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+
+                            const SizedBox(height: 22),
+
+                            // 2. Jadwal Hari Ini / Terdekat
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  preview.title,
+                                  style: AppTypography.sectionTitle(
+                                    fontSize: 15.5,
+                                    color: AppTypography.inkHeading,
+                                  ),
+                                ),
+                                DesktopGhostAction(
+                                  label: 'Lihat Semua Jadwal',
+                                  icon: Icons.arrow_forward_rounded,
+                                  onPressed: () => _openTab(1),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            if (preview.items.isNotEmpty)
+                              Container(
+                                width: double.infinity,
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: Column(
+                                  children: List<Widget>.generate(
+                                    preview.items.length,
+                                    (int idx) {
+                                      final StudentScheduleSessionDetail item =
+                                          preview.items[idx];
+                                      final String statusLabel =
+                                          item.resolvedStatusLabel;
+                                      final String timeMeta = preview.isTodayMode
+                                          ? '${item.timeRangeLabel} • ${item.cleanRoomName} • ${item.teacherLabel}'
+                                          : '${item.dayName} • ${item.timeRangeLabel} • ${item.cleanRoomName}';
+
+                                      return Column(
+                                        children: [
+                                          if (idx > 0)
+                                            const Divider(
+                                              height: 1,
+                                              thickness: 1,
+                                              color: Color(0xFFF1F5F9),
+                                            ),
+                                          MouseRegion(
+                                            cursor: SystemMouseCursors.click,
+                                            child: Material(
+                                              color: Colors.transparent,
+                                              child: InkWell(
+                                                hoverColor:
+                                                    const Color(0xFFF8FAFC),
+                                                onTap: () =>
+                                                    _openScheduleDetailScreen(
+                                                  detail: item,
+                                                  uid: uid,
+                                                  namaLengkap: namaLengkap,
+                                                  nisnSiswa: nisnSiswa,
+                                                  kelasSiswa: kelasSiswa,
+                                                  availableSubjects:
+                                                      availableSubjects,
+                                                  scheduledWeekdays:
+                                                      scheduledWeekdays,
+                                                ),
+                                                child: Padding(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: 18,
+                                                    vertical: 14,
+                                                  ),
+                                                  child: Row(
+                                                    children: [
+                                                      Container(
+                                                        width: 38,
+                                                        height: 38,
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          color: item
+                                                                      .isSessionActive &&
+                                                                  item.isToday
+                                                              ? const Color(
+                                                                  0xFFF0FDFA,
+                                                                )
+                                                              : const Color(
+                                                                  0xFFF8FAFC,
+                                                                ),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(10),
+                                                          border: Border.all(
+                                                            color: const Color(
+                                                              0xFFE2E8F0,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        child: Icon(
+                                                          item.subjectIcon,
+                                                          color: item
+                                                                      .isSessionActive &&
+                                                                  item.isToday
+                                                              ? tealAccent
+                                                              : item
+                                                                  .subjectIconColor,
+                                                          size: 19,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 14),
+                                                      Expanded(
+                                                        child: Column(
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .start,
+                                                          children: [
+                                                            Text(
+                                                              item.subjectName,
+                                                              maxLines: 1,
+                                                              overflow:
+                                                                  TextOverflow
+                                                                      .ellipsis,
+                                                              style:
+                                                                  AppTypography
+                                                                      .primaryInfo(
+                                                                fontSize: 14,
+                                                                color: AppTypography
+                                                                    .inkHeading,
+                                                              ),
+                                                            ),
+                                                            const SizedBox(
+                                                              height: 2,
+                                                            ),
+                                                            Text(
+                                                              timeMeta,
+                                                              maxLines: 1,
+                                                              overflow:
+                                                                  TextOverflow
+                                                                      .ellipsis,
+                                                              style:
+                                                                  AppTypography
+                                                                      .supporting(
+                                                                fontSize: 12,
+                                                                color: AppTypography
+                                                                    .inkMuted,
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 12),
+                                                      _buildDesktopScheduleStatusDot(
+                                                        statusLabel,
+                                                      ),
+                                                      const SizedBox(width: 12),
+                                                      if (item
+                                                          .canSubmitPresenceNow)
+                                                        FilledButton(
+                                                          style: FilledButton
+                                                              .styleFrom(
+                                                            backgroundColor:
+                                                                navyDark,
+                                                            foregroundColor:
+                                                                Colors.white,
+                                                            padding:
+                                                                const EdgeInsets
+                                                                    .symmetric(
+                                                              horizontal: 12,
+                                                              vertical: 8,
+                                                            ),
+                                                            minimumSize:
+                                                                Size.zero,
+                                                            shape:
+                                                                RoundedRectangleBorder(
+                                                              borderRadius:
+                                                                  BorderRadius
+                                                                      .circular(
+                                                                8,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                          onPressed: () =>
+                                                              _bukaHalamanPresensi(
+                                                            subject: item
+                                                                .subjectName,
+                                                            className:
+                                                                kelasSiswa != '-'
+                                                                    ? kelasSiswa
+                                                                    : null,
+                                                            sessionId:
+                                                                item.sessionId,
+                                                            scheduleId: item
+                                                                    .scheduleId
+                                                                    .isNotEmpty
+                                                                ? item
+                                                                    .scheduleId
+                                                                : null,
+                                                            room: item
+                                                                .cleanRoomName,
+                                                            teacherName: item
+                                                                .teacherRawName,
+                                                            sessionTime: item
+                                                                .timeRangeLabel,
+                                                          ),
+                                                          child: Text(
+                                                            'Presensi',
+                                                            style: AppTypography
+                                                                .button(
+                                                              fontSize: 12,
+                                                              color:
+                                                                  Colors.white,
+                                                            ),
+                                                          ),
+                                                        )
+                                                      else
+                                                        const Icon(
+                                                          Icons
+                                                              .chevron_right_rounded,
+                                                          size: 18,
+                                                          color: AppTypography
+                                                              .inkHint,
+                                                        ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                    },
+                                  ),
+                                ),
+                              )
+                            else
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(22),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                child: Text(
+                                  'Belum ada jadwal pelajaran yang tercatat untuk kelas ini.',
+                                  style: AppTypography.supporting(
+                                    fontSize: 13,
+                                    color: AppTypography.inkMuted,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 24),
+                      // Kolom Kanan (flex: 5): 2x2 KPI + Aksi Cepat + Pengumuman
+                      Expanded(
+                        flex: 5,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Ringkasan Kehadiran',
+                              style: AppTypography.sectionTitle(
+                                fontSize: 15.5,
+                                color: AppTypography.inkHeading,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: DesktopKpiCard(
+                                    label: 'Kehadiran',
+                                    value: totalPertemuan == 0
+                                        ? '—'
+                                        : '${persentaseKehadiran.round()}%',
+                                    icon: Icons.pie_chart_outline_rounded,
+                                    iconColor: progressColor,
+                                    valueColor: isBelowMinimum
+                                        ? redDanger
+                                        : AppTypography.inkHeading,
+                                    subtitle: isBelowMinimum
+                                        ? 'Di bawah batas 75%'
+                                        : '$totalPertemuan pertemuan',
+                                    onTap: () => _openTab(2),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: DesktopKpiCard(
+                                    label: 'Hadir',
+                                    value: '$hadirCount',
+                                    icon: Icons.check_circle_outline_rounded,
+                                    iconColor: const Color(0xFF059669),
+                                    subtitle: 'Sesi terverifikasi',
+                                    onTap: () {
+                                      setState(
+                                        () => _selectedRiwayatFilter = 'Hadir',
+                                      );
+                                      _openTab(2);
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: DesktopKpiCard(
+                                    label: 'Izin / Sakit',
+                                    value: '${izinCount + sakitCount}',
+                                    icon: Icons.assignment_outlined,
+                                    iconColor: brightBlue,
+                                    subtitle:
+                                        '$izinCount izin • $sakitCount sakit',
+                                    onTap: () {
+                                      setState(
+                                        () => _selectedRiwayatFilter = 'Izin',
+                                      );
+                                      _openTab(2);
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: DesktopKpiCard(
+                                    label: 'Alpa',
+                                    value: '$alpaCount',
+                                    icon: Icons.cancel_outlined,
+                                    iconColor: alpaCount > 0
+                                        ? redDanger
+                                        : const Color(0xFF64748B),
+                                    valueColor:
+                                        alpaCount > 0 ? redDanger : null,
+                                    subtitle:
+                                        'Sisa jatah alpa: $sisaJatahAlpa',
+                                    onTap: () {
+                                      setState(
+                                        () => _selectedRiwayatFilter = 'Alpa',
+                                      );
+                                      _openTab(2);
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 20),
+
+                            Text(
+                              'Aksi Cepat',
+                              style: AppTypography.sectionTitle(
+                                fontSize: 16,
+                                color: AppTypography.inkHeading,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            VeloraFadeSlideIn.stagger(
+                              index: 1,
+                              child: _buildDesktopQuickActionRow(
+                                icon: Icons.edit_note_rounded,
+                                tone: Velora3DIconTone.info,
+                                title: 'Ajukan Izin / Sakit',
+                                subtitle:
+                                    'Kirim permohonan ketidakhadiran & lampiran',
+                                onTap: () => _showAjukanIzinSheet(
+                                  uid: uid,
+                                  namaLengkap: namaLengkap,
+                                  nisnSiswa: nisnSiswa,
+                                  kelasSiswa: kelasSiswa,
+                                  availableSubjects: availableSubjects,
+                                  scheduledWeekdays: scheduledWeekdays,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            VeloraFadeSlideIn.stagger(
+                              index: 2,
+                              child: _buildDesktopQuickActionRow(
+                                icon: Icons.qr_code_scanner_rounded,
+                                tone: Velora3DIconTone.success,
+                                title: 'Presensi QR Darurat',
+                                subtitle:
+                                    'Pindai QR dinamis Guru saat sinyal / GPS lemah',
+                                onTap: () async {
+                                  await Navigator.of(context).push<bool>(
+                                    MaterialPageRoute<bool>(
+                                      builder: (_) => StudentQrPresenceScreen(
+                                        studentUid: uid,
+                                        studentName: namaLengkap,
+                                        studentNisn: nisnSiswa,
+                                        studentClass: kelasSiswa,
+                                      ),
+                                    ),
+                                  );
+                                  if (mounted) {
+                                    _loadPendingOfflineQueue();
+                                  }
+                                },
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            VeloraFadeSlideIn.stagger(
+                              index: 3,
+                              child: _buildDesktopQuickActionRow(
+                                icon: Icons.flag_outlined,
+                                tone: Velora3DIconTone.neutral,
+                                title: 'Laporkan Kendala',
+                                subtitle:
+                                    'Bantuan kamera browser, GPS, dan sesi',
+                                onTap: () => _openReportIssueScreen(
+                                  uid: uid,
+                                  namaLengkap: namaLengkap,
+                                  nisnSiswa: nisnSiswa,
+                                  kelasSiswa: kelasSiswa,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            _buildAnnouncementsSection(),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: AppTypography.navyStatusBarOverlay,
@@ -2342,7 +3844,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     ),
                   ),
-                  ResponsiveContainer(
+                  ResponsivePageContainer(
+                    type: ResponsivePageWidth.studentTablet,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -2640,12 +4143,48 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
 
               // KONTEN BAWAH BERANDA
-              ResponsiveContainer(
+              ResponsivePageContainer(
+                type: ResponsivePageWidth.studentTablet,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 18, 16, 32),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      const AcademicCalendarBanner(),
+                      PositiveRecognitionCard(
+                        profile: PositiveRecognitionService
+                            .evaluateStudentRecognition(
+                          totalSessions: totalPertemuan,
+                          hadirCount: hadirCount,
+                          alpaCount: alpaCount,
+                          recentEntries: recognitionEntries,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _buildStudentQuickServicesStrip(
+                        uid: uid,
+                        namaLengkap: namaLengkap,
+                        nisnSiswa: nisnSiswa,
+                        kelasSiswa: kelasSiswa,
+                        todayScheduleMaps: allScheduleDetails
+                            .where((s) => s.isToday)
+                            .map(
+                              (s) => <String, dynamic>{
+                                'id': s.scheduleId,
+                                'mataPelajaran': s.subjectName,
+                                'kelas': kelasSiswa,
+                                'jam': s.timeRangeLabel,
+                                'ruangan': s.cleanRoomName,
+                              },
+                            )
+                            .toList(),
+                      ),
+                      const SizedBox(height: 14),
+                      if (_pendingOfflineRecords.isNotEmpty) ...[
+                        _buildOfflineSyncBanner(),
+                        const SizedBox(height: 14),
+                      ],
+                      _buildAnnouncementsSection(),
                       // 2. SESI PRESENSI AKTIF (Kontekstual — hanya tampil saat Guru membuka sesi)
                       if (activeSessionDetails.isNotEmpty) ...[
                         Row(
@@ -2675,7 +4214,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           _buildCompactGpsLocationStrip(),
                         ],
                         const SizedBox(height: 10),
-                        for (int i = 0; i < activeSessionDetails.length; i++) ...[
+                        for (int i = 0;
+                            i < activeSessionDetails.length;
+                            i++) ...[
                           _buildActiveSessionCard(
                             detail: activeSessionDetails[i],
                             uid: uid,
@@ -2932,6 +4473,87 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 12),
+                      Material(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () async {
+                            await Navigator.of(context).push<bool>(
+                              MaterialPageRoute<bool>(
+                                builder: (_) => StudentQrPresenceScreen(
+                                  studentUid: uid,
+                                  studentName: namaLengkap,
+                                  studentNisn: nisnSiswa,
+                                  studentClass: kelasSiswa,
+                                ),
+                              ),
+                            );
+                            if (mounted) {
+                              _loadPendingOfflineQueue();
+                            }
+                          },
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(16),
+                              border:
+                                  Border.all(color: const Color(0xFFE2E8F0)),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFE1F7EE),
+                                    borderRadius: BorderRadius.circular(11),
+                                  ),
+                                  child: const Icon(
+                                    Icons.qr_code_scanner_rounded,
+                                    size: 21,
+                                    color: Color(0xFF19B77A),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Presensi QR Darurat',
+                                        style: AppTypography.cardTitle(
+                                          fontSize: 13.5,
+                                          color: navyDark,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Pindai QR dinamis Guru (mendukung mode offline & GPS lemah)',
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTypography.supporting(
+                                          fontSize: 11.5,
+                                          color: AppTypography.inkMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                const Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 20,
+                                  color: AppTypography.inkHint,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -2939,6 +4561,87 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildOfflineSyncBanner() {
+    final int count = _pendingOfflineRecords.length;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFFDE68A)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF3C7),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.cloud_upload_outlined,
+              size: 19,
+              color: Color(0xFFB45309),
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$count presensi menunggu sinkronisasi',
+                  style: AppTypography.cardTitle(
+                    fontSize: 13,
+                    color: const Color(0xFF78350F),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Data tersimpan aman secara offline di perangkat Anda.',
+                  style: AppTypography.supporting(
+                    fontSize: 11.5,
+                    color: const Color(0xFF92400E),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            style: TextButton.styleFrom(
+              backgroundColor: navyDark,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: _isSyncingOfflineQueue ? null : _manualSyncOfflineQueue,
+            child: _isSyncingOfflineQueue
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : Text(
+                    'Sinkronkan',
+                    style: AppTypography.button(
+                      fontSize: 12,
+                      color: Colors.white,
+                    ),
+                  ),
+          ),
+        ],
       ),
     );
   }
@@ -3126,9 +4829,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     Color bg = const Color(0xFFECFDF5);
     Color textColor = const Color(0xFF15803D);
     IconData icon = Icons.check_circle_rounded;
-    String label = attendedTimeWita.isNotEmpty
-        ? 'Hadir • $attendedTimeWita'
-        : 'Hadir';
+    String label =
+        attendedTimeWita.isNotEmpty ? 'Hadir • $attendedTimeWita' : 'Hadir';
 
     if (lower == 'izin') {
       bg = const Color(0xFFEFF6FF);
@@ -3282,8 +4984,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 overflow: TextOverflow.ellipsis,
                 style: AppTypography.supporting(
                   fontSize: 12,
-                  fontWeight:
-                      detail.isTeacherLinked ? FontWeight.w500 : FontWeight.w400,
+                  fontWeight: detail.isTeacherLinked
+                      ? FontWeight.w500
+                      : FontWeight.w400,
                   color: detail.isTeacherLinked
                       ? AppTypography.inkSecondary
                       : AppTypography.inkMuted,
@@ -3730,6 +5433,266 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     final String sessionCountBadge = '${dayDetails.length} Sesi';
 
+    if (ResponsiveLayout.isDesktop(context)) {
+      final String desktopSelectedDay = _selectedDesktopHari ?? effectiveHari;
+      final List<StudentScheduleSessionDetail> baseDesktopList =
+          desktopSelectedDay == 'Semua'
+              ? allScheduleDetails
+              : allScheduleDetails
+                  .where(
+                    (d) =>
+                        d.dayName.toLowerCase().trim() ==
+                        desktopSelectedDay.toLowerCase().trim(),
+                  )
+                  .toList();
+
+      final String q = _jadwalDesktopQuery.trim().toLowerCase();
+      final List<StudentScheduleSessionDetail> filteredDesktopList = q.isEmpty
+          ? baseDesktopList
+          : baseDesktopList.where((StudentScheduleSessionDetail d) {
+              return d.subjectName.toLowerCase().contains(q) ||
+                  d.teacherLabel.toLowerCase().contains(q) ||
+                  d.cleanRoomName.toLowerCase().contains(q) ||
+                  d.dayName.toLowerCase().contains(q);
+            }).toList();
+
+      final List<DesktopFilterOption> dayOptions = <DesktopFilterOption>[
+        DesktopFilterOption(
+          value: 'Semua',
+          label: 'Semua Hari',
+          count: allScheduleDetails.length,
+        ),
+        for (final String hari in visibleDays)
+          DesktopFilterOption(
+            value: hari,
+            label: hari,
+            count: allScheduleDetails
+                .where(
+                  (d) => d.dayName.toLowerCase().trim() == hari.toLowerCase(),
+                )
+                .length,
+          ),
+      ];
+
+      return SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(0, 22, 0, 32),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (activeSessionDetails.isNotEmpty) ...[
+              Row(
+                children: [
+                  Text(
+                    'Sesi Presensi Aktif',
+                    style: AppTypography.sectionTitle(
+                      fontSize: 15.5,
+                      color: AppTypography.inkHeading,
+                    ),
+                  ),
+                  const Spacer(),
+                  DesktopStatusDot(
+                    label: '${activeSessionDetails.length} sesi dibuka',
+                    color: tealAccent,
+                    textColor: const Color(0xFF0F766E),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              for (int i = 0; i < activeSessionDetails.length; i++) ...[
+                _buildActiveSessionCard(
+                  detail: activeSessionDetails[i],
+                  uid: uid,
+                  namaLengkap: namaLengkap,
+                  nisnSiswa: nisnSiswa,
+                  kelasSiswa: kelasSiswa,
+                  availableSubjects: availableSubjects,
+                  scheduledWeekdays: scheduledWeekdays,
+                ),
+                if (i < activeSessionDetails.length - 1)
+                  const SizedBox(height: 10),
+              ],
+              const SizedBox(height: 18),
+            ],
+            DesktopFilterToolbar(
+              options: dayOptions,
+              selectedValue: desktopSelectedDay,
+              onSelected: (String value) {
+                setState(() {
+                  _selectedDesktopHari = value;
+                  if (value != 'Semua') {
+                    _selectedHari = value;
+                    _userManuallyPickedHari = true;
+                  }
+                });
+              },
+              searchHint: 'Cari mata pelajaran, guru, atau ruang...',
+              onSearchChanged: (String v) =>
+                  setState(() => _jadwalDesktopQuery = v),
+              onClearSearch: () => setState(() => _jadwalDesktopQuery = ''),
+            ),
+            const SizedBox(height: 14),
+            DesktopDataTableCard(
+              emptyIcon: Icons.calendar_today_outlined,
+              emptyTitle: desktopSelectedDay == 'Semua'
+                  ? 'Belum ada jadwal pelajaran tercatat'
+                  : 'Tidak ada jadwal pada hari $desktopSelectedDay',
+              emptySubtitle:
+                  'Jadwal kelas diatur oleh Administrator sekolah sesuai tahun ajaran aktif.',
+              columns: const <DesktopTableColumn>[
+                DesktopTableColumn(label: 'Hari', fixedWidth: 96),
+                DesktopTableColumn(label: 'Waktu (WITA)', fixedWidth: 128),
+                DesktopTableColumn(label: 'Mata Pelajaran', flex: 3),
+                DesktopTableColumn(label: 'Guru Pengampu', flex: 2),
+                DesktopTableColumn(label: 'Ruangan', flex: 1),
+                DesktopTableColumn(label: 'Status', fixedWidth: 130),
+                DesktopTableColumn(
+                  label: 'Aksi',
+                  fixedWidth: 112,
+                  alignment: Alignment.centerRight,
+                ),
+              ],
+              rows: filteredDesktopList.map((StudentScheduleSessionDetail d) {
+                return DesktopTableRowData(
+                  onTap: () => _openScheduleDetailScreen(
+                    detail: d,
+                    uid: uid,
+                    namaLengkap: namaLengkap,
+                    nisnSiswa: nisnSiswa,
+                    kelasSiswa: kelasSiswa,
+                    availableSubjects: availableSubjects,
+                    scheduledWeekdays: scheduledWeekdays,
+                  ),
+                  cells: <Widget>[
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          d.dayName,
+                          style: AppTypography.primaryInfo(
+                            fontSize: 13,
+                            color: AppTypography.inkHeading,
+                          ),
+                        ),
+                        if (d.isToday)
+                          Text(
+                            'Hari ini',
+                            style: AppTypography.supporting(
+                              fontSize: 11,
+                              color: tealAccent,
+                            ),
+                          ),
+                      ],
+                    ),
+                    Text(
+                      d.timeRangeLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.dataValue(
+                        fontSize: 12.5,
+                        color: AppTypography.inkBody,
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          d.subjectName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.primaryInfo(
+                            fontSize: 13.5,
+                            color: AppTypography.inkHeading,
+                          ),
+                        ),
+                        if (d.categoryLabel.isNotEmpty)
+                          Text(
+                            d.categoryLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.supporting(
+                              fontSize: 11.5,
+                              color: AppTypography.inkMuted,
+                            ),
+                          ),
+                      ],
+                    ),
+                    Text(
+                      d.teacherLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.body(
+                        fontSize: 12.5,
+                        color: d.isTeacherLinked
+                            ? AppTypography.inkBody
+                            : AppTypography.inkMuted,
+                      ),
+                    ),
+                    Text(
+                      d.cleanRoomName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.body(
+                        fontSize: 12.5,
+                        color: AppTypography.inkSecondary,
+                      ),
+                    ),
+                    _buildDesktopScheduleStatusDot(d.resolvedStatusLabel),
+                    if (d.canSubmitPresenceNow)
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: navyDark,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 7,
+                          ),
+                          minimumSize: Size.zero,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        onPressed: () => _bukaHalamanPresensi(
+                          subject: d.subjectName,
+                          className: kelasSiswa != '-' ? kelasSiswa : null,
+                          sessionId: d.sessionId,
+                          scheduleId:
+                              d.scheduleId.isNotEmpty ? d.scheduleId : null,
+                          room: d.cleanRoomName,
+                          teacherName: d.teacherRawName,
+                          sessionTime: d.timeRangeLabel,
+                        ),
+                        child: Text(
+                          'Presensi',
+                          style: AppTypography.button(
+                            fontSize: 12,
+                            color: Colors.white,
+                          ),
+                        ),
+                      )
+                    else
+                      DesktopGhostAction(
+                        label: 'Detail',
+                        onPressed: () => _openScheduleDetailScreen(
+                          detail: d,
+                          uid: uid,
+                          namaLengkap: namaLengkap,
+                          nisnSiswa: nisnSiswa,
+                          kelasSiswa: kelasSiswa,
+                          availableSubjects: availableSubjects,
+                          scheduledWeekdays: scheduledWeekdays,
+                        ),
+                      ),
+                  ],
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+      );
+    }
+
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
       child: Column(
@@ -3841,9 +5804,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(
-                            color: isSelected
-                                ? navyDark
-                                : const Color(0xFFE2E8F0),
+                            color:
+                                isSelected ? navyDark : const Color(0xFFE2E8F0),
                           ),
                         ),
                         child: Column(
@@ -3977,6 +5939,95 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  Widget _buildAnnouncementsSection() {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('announcements')
+          .orderBy('createdAt', descending: true)
+          .limit(3)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+          return const SizedBox.shrink();
+        }
+
+        final docs = snapshot.data!.docs.where((doc) {
+          final data = doc.data();
+          final target = data['target_role']?.toString().toLowerCase() ?? 'semua';
+          return target == 'semua' || target == 'siswa';
+        }).toList();
+
+        if (docs.isEmpty) return const SizedBox.shrink();
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Papan Pengumuman',
+                    style: AppTypography.sectionTitle(
+                      fontSize: 16,
+                      color: AppTypography.inkHeading,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ...docs.map((doc) {
+              final data = doc.data();
+              final title = data['title'] ?? 'Pengumuman';
+              final message = data['message'] ?? '';
+              
+              return Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0F9FF),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFBAE6FD)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.campaign_rounded, color: Color(0xFF0284C7), size: 24),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF075985),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            message,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Color(0xFF0369A1),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+            const SizedBox(height: 16),
+          ],
+        );
+      },
+    );
+  }
+
   // ==================== TAB 2: RIWAYAT KEHADIRAN ====================
   Widget _buildRiwayatFilterCard({
     required String label,
@@ -3988,9 +6039,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     bool isDarkFill = false,
   }) {
     final Color activeBorderColor = isDarkFill ? brightBlue : navyDark;
-    final Color idleBorderColor = isDarkFill
-        ? navyDark
-        : textColor.withValues(alpha: 0.24);
+    final Color idleBorderColor =
+        isDarkFill ? navyDark : textColor.withValues(alpha: 0.24);
 
     return Material(
       color: bgColor,
@@ -4047,8 +6097,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildRiwayatTab({
+    required String uid,
+    required String namaLengkap,
+    required String nisnSiswa,
+    required String kelasSiswa,
     required List<Map<String, dynamic>> attendanceList,
     required List<String> availableSubjects,
+    required Set<int> scheduledWeekdays,
     required String kelasDisplay,
   }) {
     final List<String> subjectFilterOptions = <String>[
@@ -4117,6 +6172,289 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
       return true;
     }).toList();
+
+    if (ResponsiveLayout.isDesktop(context)) {
+      return SingleChildScrollView(
+        controller: _riwayatScrollController,
+        padding: const EdgeInsets.fromLTRB(0, 22, 0, 32),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 1. 4 Kartu KPI Ringkas (Anti-Kaku)
+            Row(
+              children: [
+                Expanded(
+                  child: DesktopKpiCard(
+                    label: 'Kehadiran',
+                    value: attendancePercentLabel,
+                    icon: Icons.pie_chart_outline_rounded,
+                    iconColor: scopedTotalPertemuan > 0 &&
+                            scopedPersentaseKehadiran < 75.0
+                        ? redDanger
+                        : navyDark,
+                    valueColor: scopedTotalPertemuan > 0 &&
+                            scopedPersentaseKehadiran < 75.0
+                        ? redDanger
+                        : AppTypography.inkHeading,
+                    subtitle: '$scopedTotalPertemuan pertemuan',
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: DesktopKpiCard(
+                    label: 'Hadir',
+                    value: '$hadirCount',
+                    icon: Icons.check_circle_outline_rounded,
+                    iconColor: const Color(0xFF059669),
+                    isActive: _selectedRiwayatFilter == 'Hadir',
+                    onTap: () =>
+                        setState(() => _selectedRiwayatFilter = 'Hadir'),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: DesktopKpiCard(
+                    label: 'Izin / Sakit',
+                    value: '${izinCount + sakitCount}',
+                    icon: Icons.assignment_outlined,
+                    iconColor: brightBlue,
+                    subtitle: '$izinCount izin • $sakitCount sakit',
+                    isActive: _selectedRiwayatFilter == 'Izin' ||
+                        _selectedRiwayatFilter == 'Sakit',
+                    onTap: () =>
+                        setState(() => _selectedRiwayatFilter = 'Izin'),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: DesktopKpiCard(
+                    label: 'Alpa',
+                    value: '$alpaCount',
+                    icon: Icons.cancel_outlined,
+                    iconColor: alpaCount > 0
+                        ? redDanger
+                        : const Color(0xFF64748B),
+                    valueColor: alpaCount > 0 ? redDanger : null,
+                    isActive: _selectedRiwayatFilter == 'Alpa',
+                    onTap: () =>
+                        setState(() => _selectedRiwayatFilter = 'Alpa'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+
+            // 2. Filter Toolbar Satu Baris (Status + Mapel Dropdown + Ajukan Izin)
+            DesktopFilterToolbar(
+              options: <DesktopFilterOption>[
+                DesktopFilterOption(
+                  value: 'Semua',
+                  label: 'Semua',
+                  count: subjectScopedAttendance.length,
+                ),
+                DesktopFilterOption(
+                  value: 'Hadir',
+                  label: 'Hadir',
+                  count: hadirCount,
+                ),
+                DesktopFilterOption(
+                  value: 'Izin',
+                  label: 'Izin',
+                  count: izinCount,
+                ),
+                DesktopFilterOption(
+                  value: 'Sakit',
+                  label: 'Sakit',
+                  count: sakitCount,
+                ),
+                DesktopFilterOption(
+                  value: 'Alpa',
+                  label: 'Alpa',
+                  count: alpaCount,
+                ),
+              ],
+              selectedValue: _selectedRiwayatFilter,
+              onSelected: (String value) => setState(() {
+                _selectedRiwayatFilter = value;
+                _isRiwayatFabExtended = true;
+              }),
+              trailingAction: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    height: 38,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: activeMapelFilter,
+                        isDense: true,
+                        icon: const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 18,
+                          color: AppTypography.inkMuted,
+                        ),
+                        style: AppTypography.subtitle(
+                          fontSize: 12.5,
+                          color: AppTypography.inkHeading,
+                        ),
+                        items: subjectFilterOptions.map((String m) {
+                          return DropdownMenuItem<String>(
+                            value: m,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 190),
+                              child: Text(
+                                m,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: (String? value) {
+                          if (value == null) return;
+                          setState(() {
+                            _selectedRiwayatMapel = value;
+                            _isRiwayatFabExtended = true;
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: navyDark,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                    ),
+                    onPressed: () => _showAjukanIzinSheet(
+                      uid: uid,
+                      namaLengkap: namaLengkap,
+                      nisnSiswa: nisnSiswa,
+                      kelasSiswa: kelasSiswa,
+                      availableSubjects: availableSubjects,
+                      scheduledWeekdays: scheduledWeekdays,
+                    ),
+                    icon: const Icon(Icons.edit_note_rounded, size: 17),
+                    label: Text(
+                      'Ajukan Izin',
+                      style: AppTypography.button(
+                        fontSize: 12.5,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // 3. Tabel Riwayat Kehadiran
+            DesktopDataTableCard(
+              emptyIcon: Icons.history_toggle_off_rounded,
+              emptyTitle: attendanceList.isEmpty
+                  ? 'Belum ada riwayat kehadiran tercatat'
+                  : 'Tidak ada riwayat untuk filter yang dipilih',
+              emptySubtitle: attendanceList.isEmpty
+                  ? 'Catatan presensi dan pengajuan izin atau sakit Anda akan tampil otomatis di sini.'
+                  : 'Coba ubah filter status atau mata pelajaran untuk melihat catatan lainnya.',
+              emptyAction: attendanceList.isNotEmpty
+                  ? OutlinedButton(
+                      onPressed: () => setState(() {
+                        _selectedRiwayatFilter = 'Semua';
+                        _selectedRiwayatMapel = _allMapelFilter;
+                      }),
+                      child: const Text('Tampilkan Semua Riwayat'),
+                    )
+                  : null,
+              columns: const <DesktopTableColumn>[
+                DesktopTableColumn(label: 'Tanggal', fixedWidth: 160),
+                DesktopTableColumn(label: 'Waktu', fixedWidth: 132),
+                DesktopTableColumn(label: 'Mata Pelajaran', flex: 3),
+                DesktopTableColumn(label: 'Status', fixedWidth: 118),
+                DesktopTableColumn(label: 'Keterangan', flex: 3),
+              ],
+              rows: filteredAttendance.map((Map<String, dynamic> item) {
+                final String mapel =
+                    (item['mapel'] ?? 'Mata Pelajaran').toString();
+                final String waktuText = (item['waktuText'] ?? '-').toString();
+                final List<String> parts = waktuText.split(' • ');
+                final String tanggalCol =
+                    parts.isNotEmpty ? parts.first.trim() : '-';
+                final String waktuCol = parts.length > 1
+                    ? parts.sublist(1).join(' • ').trim()
+                    : '-';
+                final String status = _normalizeAttendanceStatusDisplay(
+                  (item['status'] ?? 'Hadir').toString(),
+                );
+                final String catatan = (item['catatan'] ?? '').toString().trim();
+                final String verif =
+                    (item['verificationStatus'] ?? '').toString().trim();
+                final bool isPendingSync = item['isPendingSync'] == true;
+                final String noteText = catatan.isNotEmpty
+                    ? catatan
+                    : (isPendingSync
+                        ? 'Menunggu sinkronisasi jaringan'
+                        : (verif.isNotEmpty ? verif : '—'));
+
+                return DesktopTableRowData(
+                  cells: <Widget>[
+                    Text(
+                      tanggalCol,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.dataValue(
+                        fontSize: 12.5,
+                        color: AppTypography.inkHeading,
+                      ),
+                    ),
+                    Text(
+                      waktuCol,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.supporting(
+                        fontSize: 12,
+                        color: AppTypography.inkSecondary,
+                      ),
+                    ),
+                    Text(
+                      mapel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.primaryInfo(
+                        fontSize: 13.5,
+                        color: AppTypography.inkHeading,
+                      ),
+                    ),
+                    DesktopStatusDot.attendance(status),
+                    Text(
+                      noteText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.supporting(
+                        fontSize: 12.5,
+                        color: AppTypography.inkMuted,
+                      ),
+                    ),
+                  ],
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+      );
+    }
 
     return SingleChildScrollView(
       controller: _riwayatScrollController,
@@ -4432,8 +6770,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 final Map<String, dynamic> item = filteredAttendance[index];
                 final String mapel =
                     (item['mapel'] ?? 'Mata Pelajaran').toString();
-                final String waktuText =
-                    (item['waktuText'] ?? '-').toString();
+                final String waktuText = (item['waktuText'] ?? '-').toString();
                 final String status = _normalizeAttendanceStatusDisplay(
                   (item['status'] ?? 'Hadir').toString(),
                 );
@@ -4756,7 +7093,8 @@ class _StudentLeaveRequestPageState extends State<_StudentLeaveRequestPage> {
       final String targetDocId = isFullDay
           ? '${widget.uid}_$tanggalKey'
           : '${widget.uid}_${tanggalKey}_${_slugifySubject(_selectedMapel)}';
-      final String tanggalLabel = widget.formatFullIndonesianDate(_selectedDate);
+      final String tanggalLabel =
+          widget.formatFullIndonesianDate(_selectedDate);
 
       // Cek duplikasi pengajuan Izin/Sakit untuk tanggal & mata pelajaran yang sama
       bool alreadyExists = false;
@@ -4847,10 +7185,14 @@ class _StudentLeaveRequestPageState extends State<_StudentLeaveRequestPage> {
         'kelas': widget.resolvedKelas,
         'kelasNormalized': normalizedClass,
         'pengajuan_harian': isFullDay,
-        'status_pengajuan': 'Tercatat',
+        'status_pengajuan': 'Menunggu',
+        'statusVerifikasi': 'Menunggu',
+        'status_verifikasi': 'Menunggu',
         'ada_lampiran': _attachmentName != null && _attachmentName!.isNotEmpty,
         if (_attachmentName != null && _attachmentName!.isNotEmpty)
           'lampiran_nama': _attachmentName,
+        if (_attachmentPreviewBytes != null)
+          'lampiran_base64': base64Encode(_attachmentPreviewBytes!),
         'waktu_absen': Timestamp.fromDate(recordDateTime),
         'createdAt': FieldValue.serverTimestamp(),
         'created_at': FieldValue.serverTimestamp(),
@@ -4923,6 +7265,16 @@ class _StudentLeaveRequestPageState extends State<_StudentLeaveRequestPage> {
           // Sinkronisasi sesi aktif tetap akan ditarik otomatis oleh panel Guru
         }
       }
+
+      // 4. Beritahu Orang Tua / Wali secara real-time mengenai pengajuan Izin/Sakit
+      NotificationService.sendParentAttendanceNotification(
+        studentUid: widget.uid,
+        studentName: widget.namaLengkap,
+        kelas: widget.resolvedKelas,
+        mataPelajaran: savedMapel,
+        status: _selectedJenis,
+        metode: 'Pengajuan Ketidakhadiran',
+      );
 
       if (!mounted) return;
       Navigator.of(context).pop((
@@ -5009,27 +7361,54 @@ class _StudentLeaveRequestPageState extends State<_StudentLeaveRequestPage> {
             ? widget.formatKelasDisplay(widget.resolvedKelas)
             : '';
 
-    return Scaffold(
-      backgroundColor: _bgSoft,
-      appBar: AppBar(
-        backgroundColor: _navyDark,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Kembali',
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-          onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
+    final bool isDesktop = ResponsiveLayout.isDesktop(context);
+    final Widget submitBtn = SizedBox(
+      height: isDesktop ? 44 : 48,
+      child: ElevatedButton.icon(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: _navyDark,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(11),
+          ),
         ),
-        titleSpacing: 0,
-        title: AppTypography.buildAppBarTitle(
-          title: 'Pengajuan Izin / Sakit',
-          subtitle: 'SMA Negeri 2 Tondano',
+        onPressed: _isSubmitting ? null : _handleSubmit,
+        icon: _isSubmitting
+            ? const SizedBox(
+                width: 17,
+                height: 17,
+                child: CircularProgressIndicator(
+                  color: Colors.white,
+                  strokeWidth: 2,
+                ),
+              )
+            : const Icon(Icons.send_rounded, size: 18),
+        label: Text(
+          _isSubmitting ? 'Mengirim...' : 'Kirim Pengajuan',
+          style: AppTypography.button(fontSize: 14, color: Colors.white),
         ),
       ),
-      body: ResponsiveContainer(
-        maxWidth: 720,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+    );
+
+    return PopScope(
+      canPop: !_isSubmitting,
+      child: Scaffold(
+      backgroundColor: isDesktop ? const Color(0xFFF8FAFC) : _bgSoft,
+      appBar: VeloraAdaptivePageHeader(
+        title: 'Pengajuan Izin / Sakit',
+        subtitle: 'SMA Negeri 2 Tondano',
+        backEnabled: !_isSubmitting,
+        onBack: () => Navigator.of(context).maybePop(),
+      ),
+      body: SingleChildScrollView(
+        padding: EdgeInsets.symmetric(
+          horizontal: ResponsiveLayout.horizontalPadding(context),
+          vertical: isDesktop ? 24 : 16,
+        ),
+        child: ResponsivePageContainer(
+          type: ResponsivePageWidth.form,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -5233,7 +7612,8 @@ class _StudentLeaveRequestPageState extends State<_StudentLeaveRequestPage> {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  widget.formatFullIndonesianDate(_selectedDate),
+                                  widget
+                                      .formatFullIndonesianDate(_selectedDate),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: AppTypography.tabularNumStyle(
@@ -5535,6 +7915,15 @@ class _StudentLeaveRequestPageState extends State<_StudentLeaveRequestPage> {
                           ],
                         ),
                       ),
+                    if (isDesktop)
+                      VeloraFormActionFooter(
+                        helperNote:
+                            'Pengajuan akan diteruskan otomatis ke Guru pengampu & Administrator sekolah.',
+                        onCancel: _isSubmitting
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        primaryAction: submitBtn,
+                      ),
                   ],
                 ),
               ),
@@ -5542,52 +7931,11 @@ class _StudentLeaveRequestPageState extends State<_StudentLeaveRequestPage> {
           ),
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
-          ),
-          child: ResponsiveContainer(
-            maxWidth: 720,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-              child: SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _navyDark,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: _isSubmitting ? null : _handleSubmit,
-                  icon: _isSubmitting
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2,
-                          ),
-                        )
-                      : const Icon(Icons.send_rounded, size: 18),
-                  label: Text(
-                    _isSubmitting ? 'Mengirim...' : 'Kirim Pengajuan',
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ),
+      bottomNavigationBar: isDesktop
+          ? null
+          : VeloraFormBottomBar(
+              child: SizedBox(width: double.infinity, child: submitBtn),
             ),
-          ),
-        ),
       ),
     );
   }

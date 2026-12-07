@@ -30,6 +30,8 @@
 	<string>VELORA memerlukan akses lokasi GPS untuk memverifikasi keberadaan siswa di area SMA Negeri 2 Tondano saat melakukan presensi.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>VELORA memerlukan akses kamera untuk verifikasi wajah saat melakukan presensi kehadiran.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>VELORA memerlukan akses Face ID untuk membuka kunci aplikasi dan autentikasi instan.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

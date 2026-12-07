@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../core/utils/responsive_layout.dart';
 import '../../widgets/common/profile_shared_widgets.dart';
+import '../../widgets/common/velora_responsive_containers.dart';
 
 class AdminProfileScreen extends StatelessWidget {
   const AdminProfileScreen({super.key});
@@ -56,8 +58,10 @@ class AdminProfileScreen extends StatelessWidget {
     final String uid = currentUser?.uid ?? '';
 
     return Container(
-      color: ProfileSharedWidgets.bgSoft,
-      child: StreamBuilder<DocumentSnapshot>(
+      color: const Color(0xFFF8FAFC),
+      child: ResponsivePageContainer(
+        type: ResponsivePageWidth.form,
+        child: StreamBuilder<DocumentSnapshot>(
         stream: uid.isNotEmpty
             ? FirebaseFirestore.instance
                 .collection('users')
@@ -90,55 +94,82 @@ class AdminProfileScreen extends StatelessWidget {
           final String lastLoginDate =
               _formatDateTime(currentUser?.metadata.lastSignInTime);
 
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
-              children: [
-                // KARTU 1: IDENTITAS UTAMA
-                ProfileSharedWidgets.buildIdentityCard(
-                  namaLengkap: nama,
-                  roleLabel: 'Administrator',
-                  roleIcon: Icons.admin_panel_settings_rounded,
-                  roleBadgeBg: const Color(0xFFF3E8FF),
-                  roleBadgeTextColor: const Color(0xFF7C3AED),
-                  idLine: 'ID Admin: $idAdmin',
-                ),
-                const SizedBox(height: 14),
+          final bool isDesktop = ResponsiveLayout.isDesktop(context);
+          final Widget identityCard = ProfileSharedWidgets.buildIdentityCard(
+            namaLengkap: nama,
+            roleLabel: 'Administrator',
+            roleIcon: Icons.admin_panel_settings_rounded,
+            roleBadgeBg: const Color(0xFFF3E8FF),
+            roleBadgeTextColor: const Color(0xFF7C3AED),
+            idLine: 'ID Admin: $idAdmin',
+          );
+          final Widget infoCard = ProfileSharedWidgets.buildAccountInfoCard(
+            rows: [
+              ProfileSharedWidgets.buildInfoRow(
+                icon: Icons.badge_outlined,
+                label: 'ID Admin',
+                value: idAdmin.isNotEmpty ? idAdmin : '-',
+                isNumericOrCode: true,
+              ),
+              ProfileSharedWidgets.buildInfoRow(
+                icon: Icons.email_outlined,
+                label: 'Email',
+                value: email.isNotEmpty ? email : '-',
+              ),
+              ProfileSharedWidgets.buildInfoRow(
+                icon: Icons.calendar_today_outlined,
+                label: 'Bergabung Sejak',
+                value: joinedDate,
+                isNumericOrCode: true,
+              ),
+              ProfileSharedWidgets.buildInfoRow(
+                icon: Icons.access_time_rounded,
+                label: 'Masuk Terakhir',
+                value: lastLoginDate,
+                isNumericOrCode: true,
+              ),
+            ],
+          );
+          final Widget securityCard =
+              ProfileSharedWidgets.buildSecuritySettingsCard(context);
 
-                // KARTU 2: INFORMASI AKUN
-                ProfileSharedWidgets.buildAccountInfoCard(
-                  rows: [
-                    ProfileSharedWidgets.buildInfoRow(
-                      icon: Icons.badge_outlined,
-                      label: 'ID Admin',
-                      value: idAdmin.isNotEmpty ? idAdmin : '-',
-                      isNumericOrCode: true,
-                    ),
-                    ProfileSharedWidgets.buildInfoRow(
-                      icon: Icons.email_outlined,
-                      label: 'Email',
-                      value: email.isNotEmpty ? email : '-',
-                    ),
-                    ProfileSharedWidgets.buildInfoRow(
-                      icon: Icons.calendar_today_outlined,
-                      label: 'Bergabung Sejak',
-                      value: joinedDate,
-                      isNumericOrCode: true,
-                    ),
-                    ProfileSharedWidgets.buildInfoRow(
-                      icon: Icons.access_time_rounded,
-                      label: 'Masuk Terakhir',
-                      value: lastLoginDate,
-                      isNumericOrCode: true,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                ProfileSharedWidgets.buildCopyrightFooter(),
-              ],
+          return SingleChildScrollView(
+            padding: EdgeInsets.symmetric(
+              horizontal: ResponsiveLayout.horizontalPadding(context),
+              vertical: isDesktop ? 24 : 16,
             ),
+            child: isDesktop
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Expanded(
+                        flex: 5,
+                        child: Column(
+                          children: <Widget>[
+                            identityCard,
+                            securityCard,
+                            const SizedBox(height: 12),
+                            ProfileSharedWidgets.buildCopyrightFooter(),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 24),
+                      Expanded(flex: 7, child: infoCard),
+                    ],
+                  )
+                : Column(
+                    children: [
+                      identityCard,
+                      const SizedBox(height: 14),
+                      infoCard,
+                      securityCard,
+                      const SizedBox(height: 12),
+                      ProfileSharedWidgets.buildCopyrightFooter(),
+                    ],
+                  ),
           );
         },
+      ),
       ),
     );
   }

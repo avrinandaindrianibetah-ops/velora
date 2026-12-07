@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/responsive_layout.dart';
 import '../../widgets/common/profile_shared_widgets.dart';
-import '../../widgets/common/responsive_container.dart';
+import '../../widgets/common/velora_responsive_containers.dart';
 
 class AboutVeloraScreen extends StatelessWidget {
   const AboutVeloraScreen({super.key});
 
   static const Color _navyDark = Color(0xFF0B2454);
   static const Color _brightBlue = Color(0xFF1769D2);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
   static const Color _greenSuccess = Color(0xFF19B77A);
 
   BoxDecoration _cardDecoration() {
@@ -215,27 +215,18 @@ class AboutVeloraScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _bgSoft,
-      appBar: AppBar(
-        backgroundColor: _navyDark,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Kembali',
-          icon: const Icon(
-            Icons.arrow_back_rounded,
-            color: Colors.white,
-            size: 22,
-          ),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: Text(
-          'Tentang VELORA',
-          style: AppTypography.pageTitle(color: Colors.white),
-        ),
+      backgroundColor: const Color(0xFFF8FAFC),
+      appBar: const VeloraAdaptivePageHeader(
+        title: 'Tentang VELORA',
+        subtitle: 'Sistem Monitoring Kehadiran • SMA Negeri 2 Tondano',
       ),
-      body: ResponsiveContainer(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16.0),
+      body: SingleChildScrollView(
+        padding: EdgeInsets.symmetric(
+          horizontal: ResponsiveLayout.horizontalPadding(context),
+          vertical: ResponsiveLayout.isDesktop(context) ? 24 : 16,
+        ),
+        child: ResponsivePageContainer(
+          type: ResponsivePageWidth.form,
           child: Column(
             children: [
               // KARTU 1: IDENTITAS APLIKASI

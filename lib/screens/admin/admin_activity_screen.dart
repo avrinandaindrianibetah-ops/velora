@@ -2,7 +2,10 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/responsive_layout.dart';
 import '../../data/repositories/audit_log_service.dart';
+import '../../widgets/common/velora_desktop_components.dart';
+import '../../widgets/common/velora_responsive_containers.dart';
 
 class _ActivityStyle {
   final IconData icon;
@@ -826,6 +829,153 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
         )
         .toList();
     final List<_DateAuditGroup> dateGroups = _groupByDate(filteredEntries);
+    final double hPad = ResponsiveLayout.horizontalPadding(context);
+    final bool isDesktop = ResponsiveLayout.isDesktop(context);
+
+    if (isDesktop) {
+      return ResponsivePageContainer(
+        type: ResponsivePageWidth.wide,
+        child: RefreshIndicator(
+          color: _navyPrimary,
+          backgroundColor: Colors.white,
+          onRefresh: _handleRefresh,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 32),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DesktopFilterToolbar(
+                  options: _filters
+                      .map(
+                        (String f) => DesktopFilterOption(
+                          value: f,
+                          label: f,
+                          count: f == 'Semua'
+                              ? allEntries.length
+                              : allEntries
+                                  .where((e) => e.primaryCategory == f)
+                                  .length,
+                        ),
+                      )
+                      .toList(),
+                  selectedValue: _selectedFilter,
+                  onSelected: (String f) =>
+                      setState(() => _selectedFilter = f),
+                  searchController: _searchController,
+                  searchFocusNode: _searchFocusNode,
+                  searchHint: 'Cari aktivitas, pelaku, kelas, atau mapel...',
+                  searchWidth: 330,
+                  onSearchChanged: (String val) =>
+                      setState(() => _searchQuery = val),
+                  onClearSearch: _clearSearch,
+                ),
+                const SizedBox(height: 16),
+                if (_isLoading)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 48),
+                    child: Center(
+                      child: CircularProgressIndicator(color: _navyPrimary),
+                    ),
+                  )
+                else
+                  DesktopDataTableCard(
+                    columns: const <DesktopTableColumn>[
+                      DesktopTableColumn(label: 'Aktivitas', flex: 38),
+                      DesktopTableColumn(label: 'Pelaku', flex: 22),
+                      DesktopTableColumn(label: 'Kategori', flex: 14),
+                      DesktopTableColumn(label: 'Waktu (WITA)', flex: 18),
+                      DesktopTableColumn(
+                        label: 'Aksi',
+                        fixedWidth: 84,
+                        alignment: Alignment.centerRight,
+                      ),
+                    ],
+                    emptyIcon: Icons.history_rounded,
+                    emptyTitle: _hasActiveFilters
+                        ? 'Tidak ada catatan aktivitas yang cocok dengan filter saat ini.'
+                        : 'Belum ada catatan audit tersimpan.',
+                    emptyAction: _hasActiveFilters
+                        ? OutlinedButton.icon(
+                            onPressed: _resetFilters,
+                            icon: const Icon(
+                              Icons.restart_alt_rounded,
+                              size: 16,
+                            ),
+                            label: const Text('Reset Filter'),
+                          )
+                        : null,
+                    rows: filteredEntries.map((_AuditEntry item) {
+                      final _ActivityStyle style = _resolveStyle(
+                        action: item.action,
+                        primaryCategory: item.primaryCategory,
+                      );
+                      return DesktopTableRowData(
+                        onTap: () => _showAuditDetailSheet(item),
+                        cells: <Widget>[
+                          Text(
+                            item.action,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.dataValue(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppTypography.inkHeading,
+                            ),
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                item.actor,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.subtitle(
+                                  fontSize: 12.5,
+                                  color: AppTypography.inkBody,
+                                ),
+                              ),
+                              if (item.actorRole.isNotEmpty)
+                                Text(
+                                  item.actorRole,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.supporting(
+                                    fontSize: 11.5,
+                                    color: AppTypography.inkMuted,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          DesktopStatusDot(
+                            label: item.primaryCategory,
+                            color: style.color,
+                            textColor: AppTypography.inkBody,
+                          ),
+                          Text(
+                            item.fullTimeWita,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.supporting(
+                              fontSize: 12,
+                              color: AppTypography.inkSecondary,
+                            ),
+                          ),
+                          DesktopGhostAction(
+                            label: 'Detail',
+                            onPressed: () => _showAuditDetailSheet(item),
+                          ),
+                        ],
+                      );
+                    }).toList(),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Column(
       children: [
@@ -838,11 +988,13 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
               bottom: BorderSide(color: _dividerColor, width: 1),
             ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+          child: ResponsivePageContainer(
+            type: ResponsivePageWidth.wide,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(hPad, 10, hPad, 6),
                 child: TextField(
                   controller: _searchController,
                   focusNode: _searchFocusNode,
@@ -906,7 +1058,7 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
               ),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                padding: EdgeInsets.fromLTRB(hPad, 4, hPad, 10),
                 child: Row(
                   children: _filters.map((String filter) {
                     final bool isSelected = _selectedFilter == filter;
@@ -951,7 +1103,7 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
               ),
               if (_hasActiveFilters)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 8),
                   child: Row(
                     children: [
                       Expanded(
@@ -990,23 +1142,26 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
                   ),
                 ),
             ],
+            ),
           ),
         ),
 
         // 2. DAFTAR CLEAN LIST TERKELOMPOK TANGGAL
         Expanded(
-          child: RefreshIndicator(
-            color: _navyPrimary,
-            backgroundColor: Colors.white,
-            onRefresh: _handleRefresh,
-            child: _isLoading
-                ? const Center(
-                    child: CircularProgressIndicator(color: _navyPrimary),
-                  )
-                : dateGroups.isEmpty
-                    ? ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(16, 20, 16, 28),
+          child: ResponsivePageContainer(
+            type: ResponsivePageWidth.wide,
+            child: RefreshIndicator(
+              color: _navyPrimary,
+              backgroundColor: Colors.white,
+              onRefresh: _handleRefresh,
+              child: _isLoading
+                  ? const Center(
+                      child: CircularProgressIndicator(color: _navyPrimary),
+                    )
+                  : dateGroups.isEmpty
+                      ? ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: EdgeInsets.fromLTRB(hPad, 20, hPad, 28),
                         children: <Widget>[
                           Container(
                             width: double.infinity,
@@ -1068,7 +1223,7 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                        padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 28),
                         itemCount: dateGroups.length,
                         itemBuilder: (BuildContext context, int groupIdx) {
                           final _DateAuditGroup group = dateGroups[groupIdx];
@@ -1125,6 +1280,7 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
                           );
                         },
                       ),
+            ),
           ),
         ),
       ],

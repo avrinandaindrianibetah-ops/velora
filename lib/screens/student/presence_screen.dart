@@ -1,17 +1,26 @@
 import 'dart:async';
+import 'dart:math' show Random;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, WriteBuffer, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:camera/camera.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/platform_io_helper.dart';
+import '../../core/utils/responsive_layout.dart';
 import '../../core/utils/schedule_format_helper.dart';
 import '../../data/repositories/class_service.dart';
 import '../../data/repositories/security_settings_service.dart';
-import '../../services/device_binding_service.dart';
+import '../../services/face_profile_service.dart';
 import '../../services/local_queue_service.dart';
+import '../../services/notification_service.dart';
+import 'student_qr_presence_screen.dart';
+
+enum _LivenessChallenge { blink, smile }
 
 class PresenceScreen extends StatefulWidget {
   final bool isTeacher;
@@ -53,9 +62,9 @@ class _PresenceScreenState extends State<PresenceScreen>
   static const Color _dangerRed = Color(0xFFDC2626);
   static const Color _amberWarn = Color(0xFFD97706);
 
-  // Koordinat GPS SMA Negeri 2 Tondano
-  static const double schoolLat = 1.3094;
-  static const double schoolLng = 124.9069;
+  // Koordinat GPS dinamis (disinkronkan real-time dari SecuritySettingsService / Firestore)
+  double get _activeSchoolLat => _securitySettings.schoolLat;
+  double get _activeSchoolLng => _securitySettings.schoolLng;
 
   // Jam Live WITA (UTC+8) diperbarui setiap 1 detik
   Timer? _clockTimer;
@@ -76,6 +85,19 @@ class _PresenceScreenState extends State<PresenceScreen>
   String _capturedPhotoPath = '';
   String _capturedTimeWita = '';
   double _capturedDistanceMeters = 0.0;
+  bool _isFaceVerifiedByAi = false;
+
+  // State Active Liveness Detection (Anti-Spoofing Kedip / Senyum)
+  _LivenessChallenge _livenessChallenge = _LivenessChallenge.smile;
+  bool _isLivenessPassed = false;
+  bool _isStreamingLiveness = false;
+  bool _isProcessingLivenessFrame = false;
+  bool _hasProcessedLiveLivenessFrame = false;
+  bool _sawEyesOpen = false;
+  bool _sawEyesClosed = false;
+  DateTime _lastLivenessFrameAt = DateTime.fromMillisecondsSinceEpoch(0);
+  FaceDetector? _liveFaceDetector;
+  CameraDescription? _activeCameraDescription;
 
   // State Lokasi GPS Real-Time
   StreamSubscription<Position>? _gpsStreamSub;
@@ -122,14 +144,15 @@ class _PresenceScreenState extends State<PresenceScreen>
 
   double get _activeMaxRadius => _securitySettings.schoolRadiusMeters;
   double get _activeMaxAccuracy => _securitySettings.maxGpsAccuracyMeters;
+  bool get _isBlockedMockLocation =>
+      _securitySettings.blockMockLocation && _isMockLocation;
   bool get _isInRadius => _gpsReady && _distanceToSchool <= _activeMaxRadius;
-  bool get _isAccuracyValid =>
-      _gpsReady && _gpsAccuracy <= _activeMaxAccuracy;
+  bool get _isAccuracyValid => _gpsReady && _gpsAccuracy <= _activeMaxAccuracy;
   bool get _isLocationFullyValid =>
       _gpsReady &&
       !_gpsServiceDisabled &&
       !_gpsPermissionDenied &&
-      !_isMockLocation &&
+      !_isBlockedMockLocation &&
       _isInRadius &&
       _isAccuracyValid;
   bool get _isCameraReady =>
@@ -148,7 +171,7 @@ class _PresenceScreenState extends State<PresenceScreen>
   }
 
   bool get _isHardLocationError =>
-      _isMockLocation || (_gpsReady && !_isInRadius);
+      _isBlockedMockLocation || (_gpsReady && !_isInRadius);
 
   String get _displayClass {
     final String c = _studentClass.trim();
@@ -171,9 +194,8 @@ class _PresenceScreenState extends State<PresenceScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
 
-    _selectedLensDirection = widget.isTeacher
-        ? CameraLensDirection.back
-        : CameraLensDirection.front;
+    _selectedLensDirection =
+        widget.isTeacher ? CameraLensDirection.back : CameraLensDirection.front;
 
     _studentClass = (widget.className ?? '').trim();
     _liveSessionId = (widget.sessionId ?? '').trim();
@@ -192,8 +214,16 @@ class _PresenceScreenState extends State<PresenceScreen>
 
     _securitySub = SecuritySettingsService.watchSettings().listen((settings) {
       if (!mounted) return;
+      final bool coordsChanged = settings.schoolLat != _securitySettings.schoolLat ||
+          settings.schoolLng != _securitySettings.schoolLng;
       setState(() => _securitySettings = settings);
+      if (coordsChanged && _lastPosition != null) {
+        _applyPositionUpdate(_lastPosition!);
+      }
     });
+
+    // Default tantangan senyum agar tetap lancar pada perangkat yang tidak mendukung stream kamera YUV
+    _livenessChallenge = _LivenessChallenge.smile;
 
     _initializeCamera();
     _startGpsMonitoring();
@@ -204,7 +234,9 @@ class _PresenceScreenState extends State<PresenceScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!DeviceBindingService.isMobilePlatform) return;
+    // Pada web, app lifecycle juga bisa berjalan, sehingga pembatasan ini kita hilangkan.
+    // if (!DeviceBindingService.isMobilePlatform) return;
+
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
       _disposeCameraController();
@@ -226,6 +258,9 @@ class _PresenceScreenState extends State<PresenceScreen>
     _specificSessionSub?.cancel();
     _sessionsSub?.cancel();
     _attendanceSub?.cancel();
+    final FaceDetector? liveDetector = _liveFaceDetector;
+    _liveFaceDetector = null;
+    liveDetector?.close();
     final CameraController? controller = _cameraController;
     _cameraController = null;
     controller?.dispose();
@@ -269,7 +304,171 @@ class _PresenceScreenState extends State<PresenceScreen>
 
   // ==================== MANAJEMEN KAMERA ====================
 
+  Future<void> _stopLivenessStream() async {
+    final CameraController? ctrl = _cameraController;
+    if (ctrl != null && _isStreamingLiveness) {
+      _isStreamingLiveness = false;
+      try {
+        if (ctrl.value.isStreamingImages) {
+          await ctrl.stopImageStream();
+        }
+      } catch (_) {}
+    } else {
+      _isStreamingLiveness = false;
+    }
+  }
+
+  void _resetLivenessChallenge({bool toggleMode = false}) {
+    if (!mounted) return;
+    setState(() {
+      if (toggleMode) {
+        _livenessChallenge = _livenessChallenge == _LivenessChallenge.smile
+            ? _LivenessChallenge.blink
+            : _LivenessChallenge.smile;
+      } else {
+        _livenessChallenge = Random().nextBool()
+            ? _LivenessChallenge.smile
+            : _LivenessChallenge.blink;
+      }
+      _isLivenessPassed = false;
+      _sawEyesOpen = false;
+      _sawEyesClosed = false;
+    });
+    if (_activeCameraDescription != null &&
+        _cameraController != null &&
+        _cameraController!.value.isInitialized) {
+      _startLivenessStream(_activeCameraDescription!);
+    }
+  }
+
+  InputImage? _buildInputImageFromCameraImage(
+    CameraImage image,
+    CameraDescription camera,
+  ) {
+    final InputImageRotation? rotation =
+        InputImageRotationValue.fromRawValue(camera.sensorOrientation);
+    if (rotation == null) return null;
+
+    final InputImageFormat? format =
+        InputImageFormatValue.fromRawValue(image.format.raw as int);
+    if (format == null) return null;
+
+    final Uint8List bytes;
+    if (image.planes.length == 1) {
+      bytes = image.planes.first.bytes;
+    } else {
+      final WriteBuffer allBytes = WriteBuffer();
+      for (final Plane plane in image.planes) {
+        allBytes.putUint8List(plane.bytes);
+      }
+      bytes = allBytes.done().buffer.asUint8List();
+    }
+
+    return InputImage.fromBytes(
+      bytes: bytes,
+      metadata: InputImageMetadata(
+        size: Size(image.width.toDouble(), image.height.toDouble()),
+        rotation: rotation,
+        format: format,
+        bytesPerRow: image.planes.first.bytesPerRow,
+      ),
+    );
+  }
+
+  Future<void> _startLivenessStream(CameraDescription camera) async {
+    if (kIsWeb ||
+        widget.isTeacher ||
+        !_securitySettings.requireLivenessCheck ||
+        _isLivenessPassed ||
+        _isStreamingLiveness ||
+        _capturedPhotoBytes != null) {
+      return;
+    }
+    final CameraController? ctrl = _cameraController;
+    if (ctrl == null || !ctrl.value.isInitialized) return;
+
+    _liveFaceDetector ??= FaceDetector(
+      options: FaceDetectorOptions(
+        enableContours: false,
+        enableClassification: true,
+        minFaceSize: 0.15,
+        performanceMode: FaceDetectorMode.fast,
+      ),
+    );
+
+    try {
+      _isStreamingLiveness = true;
+      await ctrl.startImageStream((CameraImage image) async {
+        if (!mounted ||
+            !_isStreamingLiveness ||
+            _isLivenessPassed ||
+            _isProcessingLivenessFrame) {
+          return;
+        }
+        final DateTime now = DateTime.now();
+        if (now.difference(_lastLivenessFrameAt).inMilliseconds < 320) return;
+        _lastLivenessFrameAt = now;
+        _isProcessingLivenessFrame = true;
+
+        try {
+          final InputImage? inputImage =
+              _buildInputImageFromCameraImage(image, camera);
+          if (inputImage == null || _liveFaceDetector == null) return;
+
+          final List<Face> faces =
+              await _liveFaceDetector!.processImage(inputImage);
+          _hasProcessedLiveLivenessFrame = true;
+          if (!mounted || faces.length != 1) return;
+
+          final Face face = faces.first;
+          final double yaw = face.headEulerAngleY?.abs() ?? 0.0;
+          final double roll = face.headEulerAngleZ?.abs() ?? 0.0;
+          if (yaw > 42.0 || roll > 40.0) return;
+
+          bool passed = false;
+          if (_livenessChallenge == _LivenessChallenge.smile) {
+            final double smileProb = face.smilingProbability ?? 0.0;
+            if (smileProb >= 0.40) {
+              passed = true;
+            }
+          } else {
+            final double? leftEye = face.leftEyeOpenProbability;
+            final double? rightEye = face.rightEyeOpenProbability;
+            if (leftEye != null && rightEye != null) {
+              if (!_sawEyesOpen && leftEye >= 0.55 && rightEye >= 0.55) {
+                _sawEyesOpen = true;
+              } else if (_sawEyesOpen &&
+                  !_sawEyesClosed &&
+                  leftEye <= 0.30 &&
+                  rightEye <= 0.30) {
+                _sawEyesClosed = true;
+              } else if (_sawEyesClosed &&
+                  leftEye >= 0.50 &&
+                  rightEye >= 0.50) {
+                passed = true;
+              }
+            }
+          }
+
+          if (passed && mounted) {
+            HapticFeedback.lightImpact();
+            setState(() => _isLivenessPassed = true);
+            await _stopLivenessStream();
+          }
+        } catch (_) {
+          // Abaikan frame yang gagal diproses tanpa mengganggu preview
+        } finally {
+          _isProcessingLivenessFrame = false;
+        }
+      });
+    } catch (_) {
+      // Jika perangkat tidak mendukung image stream, validasi liveness tetap berjalan saat jepret
+      _isStreamingLiveness = false;
+    }
+  }
+
   Future<void> _disposeCameraController() async {
+    await _stopLivenessStream();
     final CameraController? old = _cameraController;
     _cameraController = null;
     if (old != null) {
@@ -280,18 +479,8 @@ class _PresenceScreenState extends State<PresenceScreen>
   }
 
   Future<void> _initializeCamera({CameraLensDirection? forceDirection}) async {
-    if (!DeviceBindingService.isMobilePlatform) {
-      if (mounted) {
-        setState(() {
-          _isInitializingCamera = false;
-          _cameraUnavailable = true;
-          _cameraPermissionDenied = false;
-          _cameraErrorText =
-              'Kamera verifikasi hanya tersedia pada perangkat seluler (Android/iOS).';
-        });
-      }
-      return;
-    }
+    // Pada platform web, kamera juga didukung, sehingga tidak perlu kita blokir di sini.
+    // Dulu diblokir dengan DeviceBindingService.isMobilePlatform, sekarang dibuka untuk web.
 
     if (mounted) {
       setState(() {
@@ -313,7 +502,9 @@ class _PresenceScreenState extends State<PresenceScreen>
         setState(() {
           _isInitializingCamera = false;
           _cameraUnavailable = true;
-          _cameraErrorText = 'Tidak ditemukan kamera pada perangkat ini.';
+          _cameraErrorText = kIsWeb
+              ? 'Webcam tidak terdeteksi pada peramban. Pastikan perangkat memiliki kamera dan izin kamera Chrome diaktifkan.'
+              : 'Tidak ditemukan kamera pada perangkat ini.';
         });
         return;
       }
@@ -330,6 +521,11 @@ class _PresenceScreenState extends State<PresenceScreen>
         selectedCamera,
         widget.isTeacher ? ResolutionPreset.high : ResolutionPreset.medium,
         enableAudio: false,
+        imageFormatGroup: kIsWeb
+            ? null
+            : (defaultTargetPlatform == TargetPlatform.iOS
+                ? ImageFormatGroup.bgra8888
+                : ImageFormatGroup.nv21),
       );
 
       await controller.initialize();
@@ -340,12 +536,17 @@ class _PresenceScreenState extends State<PresenceScreen>
 
       setState(() {
         _cameraController = controller;
+        _activeCameraDescription = selectedCamera;
         _selectedLensDirection = selectedCamera.lensDirection;
         _isInitializingCamera = false;
         _cameraUnavailable = false;
         _cameraPermissionDenied = false;
         _cameraErrorText = null;
       });
+
+      if (!kIsWeb && !widget.isTeacher && _securitySettings.requireLivenessCheck) {
+        _startLivenessStream(selectedCamera);
+      }
     } on CameraException catch (e) {
       if (!mounted) return;
       final String codeLower = e.code.toLowerCase();
@@ -357,16 +558,21 @@ class _PresenceScreenState extends State<PresenceScreen>
         _cameraPermissionDenied = isDenied;
         _cameraUnavailable = !isDenied;
         _cameraErrorText = isDenied
-            ? 'Izin kamera belum diberikan. Aktifkan izin kamera pada pengaturan perangkat lalu coba lagi.'
-            : 'Gagal membuka kamera depan. Pastikan tidak sedang dipakai aplikasi lain.';
+            ? (kIsWeb
+                ? 'Izin kamera Chrome ditolak. Klik ikon gembok/kamera pada bilah alamat peramban untuk mengizinkan kamera lalu coba lagi.'
+                : 'Izin kamera belum diberikan. Aktifkan izin kamera pada pengaturan perangkat lalu coba lagi.')
+            : (kIsWeb
+                ? 'Webcam gagal dibuka. Pastikan kamera tidak sedang digunakan tab atau aplikasi lain.'
+                : 'Gagal membuka kamera depan. Pastikan tidak sedang dipakai aplikasi lain.');
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _isInitializingCamera = false;
         _cameraUnavailable = true;
-        _cameraErrorText =
-            'Kamera belum dapat diakses. Periksa izin perangkat lalu coba lagi.';
+        _cameraErrorText = kIsWeb
+            ? 'Kamera peramban belum dapat diakses. Aktifkan izin kamera pada bilah alamat Chrome lalu muat ulang.'
+            : 'Kamera belum dapat diakses. Periksa izin perangkat lalu coba lagi.';
       });
     }
   }
@@ -395,16 +601,24 @@ class _PresenceScreenState extends State<PresenceScreen>
     final double distance = Geolocator.distanceBetween(
       position.latitude,
       position.longitude,
-      schoolLat,
-      schoolLng,
+      _activeSchoolLat,
+      _activeSchoolLng,
     );
+    bool mocked = false;
+    if (!kIsWeb) {
+      try {
+        mocked = position.isMocked;
+      } catch (_) {
+        mocked = false;
+      }
+    }
     if (!mounted) return;
     setState(() {
       _lastPosition = position;
       _gpsReady = true;
       _gpsServiceDisabled = false;
       _gpsPermissionDenied = false;
-      _isMockLocation = position.isMocked;
+      _isMockLocation = mocked;
       _distanceToSchool = distance;
       _gpsAccuracy = position.accuracy;
       _isRefreshingGps = false;
@@ -417,7 +631,7 @@ class _PresenceScreenState extends State<PresenceScreen>
   }
 
   Future<void> _attachGpsStreamIfAllowed() async {
-    if (!DeviceBindingService.isMobilePlatform) return;
+    // Di Web tetap izinkan GPS, sehingga pembatasan isMobilePlatform dihapus
     if (_gpsServiceDisabled || _gpsPermissionDenied) return;
 
     await _gpsStreamSub?.cancel();
@@ -447,15 +661,16 @@ class _PresenceScreenState extends State<PresenceScreen>
         if (mounted) _securitySettings = latestSettings;
       } catch (_) {}
 
-      if (!DeviceBindingService.isMobilePlatform) {
-        if (mounted) {
-          setState(() {
-            _gpsReady = false;
-            _isRefreshingGps = false;
-          });
-        }
-        return;
-      }
+      // Blokir platform dihapus karena web juga membutuhkan GPS
+      // if (!DeviceBindingService.isMobilePlatform) {
+      //   if (mounted) {
+      //     setState(() {
+      //       _gpsReady = false;
+      //       _isRefreshingGps = false;
+      //     });
+      //   }
+      //   return;
+      // }
 
       final bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
@@ -539,13 +754,11 @@ class _PresenceScreenState extends State<PresenceScreen>
   }
 
   String _formatSessionTimeRange(Map<String, dynamic> data) {
-    final String start = (data['jamMulai'] ??
-            data['jam_mulai'] ??
-            data['waktu_mulai'] ??
-            '')
-        .toString()
-        .replaceAll(RegExp(r'\s*WITA$', caseSensitive: false), '')
-        .trim();
+    final String start =
+        (data['jamMulai'] ?? data['jam_mulai'] ?? data['waktu_mulai'] ?? '')
+            .toString()
+            .replaceAll(RegExp(r'\s*WITA$', caseSensitive: false), '')
+            .trim();
     final String end = (data['jamSelesai'] ??
             data['jam_selesai'] ??
             data['waktu_tutup'] ??
@@ -593,11 +806,8 @@ class _PresenceScreenState extends State<PresenceScreen>
     final String explicitSessionId = (widget.sessionId ?? '').trim();
     if (explicitSessionId.isNotEmpty) {
       // Pantau langsung dokumen sesi spesifik secara real-time tanpa menebak sesi lain
-      _specificSessionSub = db
-          .collection('sessions')
-          .doc(explicitSessionId)
-          .snapshots()
-          .listen(
+      _specificSessionSub =
+          db.collection('sessions').doc(explicitSessionId).snapshots().listen(
         (DocumentSnapshot<Map<String, dynamic>> snap) {
           _latestSpecificSessionDoc = snap;
           _hasReceivedSessionsSnapshot = true;
@@ -674,11 +884,8 @@ class _PresenceScreenState extends State<PresenceScreen>
                   _liveTeacher)
               .toString()
               .trim();
-          final String rawRoom = (data['ruang'] ??
-                  data['ruangan'] ??
-                  _liveRoom)
-              .toString()
-              .trim();
+          final String rawRoom =
+              (data['ruang'] ?? data['ruangan'] ?? _liveRoom).toString().trim();
           nextRoom = rawRoom.isNotEmpty
               ? ScheduleFormatHelper.formatCleanRoomName(
                   rawRoom,
@@ -765,8 +972,10 @@ class _PresenceScreenState extends State<PresenceScreen>
       final String todayKey = _formatDateKey(now);
       for (final doc in _latestAttendanceDocs) {
         final Map<String, dynamic> rec = doc.data();
-        final String status =
-            (rec['status'] ?? rec['jenis'] ?? '').toString().trim().toLowerCase();
+        final String status = (rec['status'] ?? rec['jenis'] ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
         if (status != 'hadir') continue;
 
         final String recSessionId =
@@ -827,9 +1036,134 @@ class _PresenceScreenState extends State<PresenceScreen>
     setState(() => _isCapturingPhoto = true);
 
     try {
-      final XFile photo = await _cameraController!.takePicture();
+      // Hentikan live liveness stream terlebih dahulu dan beri jeda singkat agar takePicture() stabil di semua HP Android
+      final bool wasStreaming =
+          _isStreamingLiveness || _cameraController!.value.isStreamingImages;
+      await _stopLivenessStream();
+      if (wasStreaming) {
+        await Future<void>.delayed(const Duration(milliseconds: 180));
+      }
+      if (!mounted ||
+          _cameraController == null ||
+          !_cameraController!.value.isInitialized) {
+        if (mounted) setState(() => _isCapturingPhoto = false);
+        return;
+      }
+
+      XFile photo;
+      try {
+        photo = await _cameraController!.takePicture();
+      } catch (_) {
+        await _stopLivenessStream();
+        await Future<void>.delayed(const Duration(milliseconds: 220));
+        if (!mounted ||
+            _cameraController == null ||
+            !_cameraController!.value.isInitialized) {
+          if (mounted) setState(() => _isCapturingPhoto = false);
+          return;
+        }
+        photo = await _cameraController!.takePicture();
+      }
+
       final Uint8List bytes = await photo.readAsBytes();
       if (!mounted) return;
+
+      // DETEKSI WAJAH & ACTIVE LIVENESS VERIFICATION (AI ML KIT — dengan fallback aman bila model ML Kit offline/tidak tersedia)
+      final bool shouldVerifyFace = !kIsWeb && !widget.isTeacher;
+      bool faceVerifiedByAi = false;
+      bool livenessConfirmed = _isLivenessPassed;
+      if (shouldVerifyFace) {
+        List<Face>? detectedFaces;
+        try {
+          final InputImage inputImage = InputImage.fromFilePath(photo.path);
+          final FaceDetector faceDetector = FaceDetector(
+            options: FaceDetectorOptions(
+              enableContours: false,
+              enableClassification: true,
+              minFaceSize: 0.12,
+              performanceMode: FaceDetectorMode.accurate,
+            ),
+          );
+          try {
+            detectedFaces = await faceDetector.processImage(inputImage);
+          } finally {
+            await faceDetector.close();
+          }
+        } catch (_) {
+          // Jika ML Kit belum siap (mis. perangkat tanpa Play Services/model belum terunduh),
+          // tetap lanjutkan ke pratinjau agar tombol Kirim Presensi tetap dapat digunakan.
+          detectedFaces = null;
+        }
+
+        if (!mounted) return;
+        if (detectedFaces != null) {
+          if (detectedFaces.isEmpty) {
+            setState(() => _isCapturingPhoto = false);
+            _showToast(
+              'Wajah tidak terdeteksi. Pastikan pencahayaan cukup dan wajah menghadap kamera.',
+            );
+            if (_activeCameraDescription != null) {
+              _startLivenessStream(_activeCameraDescription!);
+            }
+            return;
+          }
+
+          if (detectedFaces.length > 1) {
+            setState(() => _isCapturingPhoto = false);
+            _showToast(
+              'Terdeteksi lebih dari satu wajah. Pastikan hanya wajah Anda yang terlihat.',
+            );
+            if (_activeCameraDescription != null) {
+              _startLivenessStream(_activeCameraDescription!);
+            }
+            return;
+          }
+
+          final Face primaryFace = detectedFaces.first;
+          final double yaw = primaryFace.headEulerAngleY?.abs() ?? 0.0;
+          final double roll = primaryFace.headEulerAngleZ?.abs() ?? 0.0;
+          if (yaw > 42.0 || roll > 40.0) {
+            setState(() => _isCapturingPhoto = false);
+            _showToast(
+              'Posisi wajah terlalu miring. Hadapkan wajah lurus ke arah kamera.',
+            );
+            if (_activeCameraDescription != null) {
+              _startLivenessStream(_activeCameraDescription!);
+            }
+            return;
+          }
+
+          faceVerifiedByAi = true;
+
+          // Validasi Active Liveness (Kedip / Senyum) bila diaktifkan oleh Admin
+          if (_securitySettings.requireLivenessCheck && !livenessConfirmed) {
+            final double smileProb = primaryFace.smilingProbability ?? 0.0;
+            final double leftEye = primaryFace.leftEyeOpenProbability ?? 0.6;
+            final double rightEye = primaryFace.rightEyeOpenProbability ?? 0.6;
+            if (_livenessChallenge == _LivenessChallenge.smile &&
+                smileProb >= 0.35) {
+              livenessConfirmed = true;
+            } else if (_livenessChallenge == _LivenessChallenge.blink &&
+                !_hasProcessedLiveLivenessFrame &&
+                (smileProb >= 0.35 || (leftEye >= 0.45 && rightEye >= 0.45))) {
+              // Fallback aman bila perangkat tidak mendukung image stream YUV untuk deteksi kedip live
+              livenessConfirmed = true;
+            } else {
+              setState(() => _isCapturingPhoto = false);
+              _showToast(
+                _livenessChallenge == _LivenessChallenge.smile
+                    ? 'Tantangan Liveness: Silakan tersenyum sedikit ke arah kamera lalu tekan Ambil Foto lagi.'
+                    : 'Tantangan Liveness: Kedipkan mata 1x hingga indikator hijau aktif, atau ganti ke tantangan senyum.',
+                bgColor: _amberWarn,
+              );
+              if (_activeCameraDescription != null) {
+                _startLivenessStream(_activeCameraDescription!);
+              }
+              return;
+            }
+          }
+        }
+      }
 
       final DateTime captureTimeWita =
           DateTime.now().toUtc().add(const Duration(hours: 8));
@@ -838,12 +1172,20 @@ class _PresenceScreenState extends State<PresenceScreen>
         _capturedPhotoPath = photo.path;
         _capturedTimeWita = _formatWitaClock(captureTimeWita);
         _capturedDistanceMeters = _distanceToSchool;
+        _isFaceVerifiedByAi = faceVerifiedByAi;
+        _isLivenessPassed = livenessConfirmed;
         _isCapturingPhoto = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() => _isCapturingPhoto = false);
       _showToast('Gagal mengambil foto. Silakan coba kembali.');
+      if (_activeCameraDescription != null &&
+          !kIsWeb &&
+          !widget.isTeacher &&
+          _securitySettings.requireLivenessCheck) {
+        _startLivenessStream(_activeCameraDescription!);
+      }
     }
   }
 
@@ -854,9 +1196,38 @@ class _PresenceScreenState extends State<PresenceScreen>
       _capturedPhotoBytes = null;
       _capturedPhotoPath = '';
       _capturedTimeWita = '';
+      _isFaceVerifiedByAi = false;
+      _isLivenessPassed = false;
+      _sawEyesOpen = false;
+      _sawEyesClosed = false;
     });
     if (!_isCameraReady) {
       _initializeCamera();
+    } else if (_activeCameraDescription != null &&
+        !kIsWeb &&
+        !widget.isTeacher &&
+        _securitySettings.requireLivenessCheck) {
+      _startLivenessStream(_activeCameraDescription!);
+    }
+  }
+
+  Future<void> _openEmergencyQrFallback() async {
+    if (widget.isTeacher) return;
+    final User? user = FirebaseAuth.instance.currentUser;
+    if (user == null || !mounted) return;
+
+    final bool? recorded = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => StudentQrPresenceScreen(
+          studentUid: user.uid,
+          studentName: _displayStudentName,
+          studentNisn: _studentNisn,
+          studentClass: _displayClass,
+        ),
+      ),
+    );
+    if (recorded == true && mounted) {
+      Navigator.of(context).pop(true);
     }
   }
 
@@ -919,11 +1290,21 @@ class _PresenceScreenState extends State<PresenceScreen>
       final double freshDistance = Geolocator.distanceBetween(
         freshPosition.latitude,
         freshPosition.longitude,
-        schoolLat,
-        schoolLng,
+        _activeSchoolLat,
+        _activeSchoolLng,
       );
 
-      if (freshPosition.isMocked) {
+      // Pada web, lewati pengecekan isMocked secara eksplisit agar kompatibel di Chrome Web
+      bool isMocked = false;
+      if (!kIsWeb) {
+        try {
+          isMocked = freshPosition.isMocked;
+        } catch (_) {
+          isMocked = false;
+        }
+      }
+
+      if (_securitySettings.blockMockLocation && isMocked) {
         if (mounted) setState(() => _isSubmitting = false);
         _showToast('Lokasi palsu (Fake GPS) terdeteksi. Pengiriman diblokir.');
         return;
@@ -949,6 +1330,7 @@ class _PresenceScreenState extends State<PresenceScreen>
       final String targetSessionId = _liveSessionId.trim();
 
       // 2. DEFENSE-IN-DEPTH: Pastikan sesi guru masih aktif & belum presensi ganda
+      Map<String, dynamic>? liveSessionSnapshotData;
       if (!widget.isTeacher) {
         if (!_hasActiveSession || targetSessionId.isEmpty) {
           if (mounted) setState(() => _isSubmitting = false);
@@ -968,6 +1350,7 @@ class _PresenceScreenState extends State<PresenceScreen>
                     .get()
                     .timeout(const Duration(seconds: 5));
             final Map<String, dynamic>? liveData = liveSessionDoc.data();
+            liveSessionSnapshotData = liveData;
             final bool stillOpen = liveData != null &&
                 _isSessionDocFromToday(liveData) &&
                 _isSessionDocLive(liveData);
@@ -1023,10 +1406,9 @@ class _PresenceScreenState extends State<PresenceScreen>
                   _liveSubject.isNotEmpty ? _liveSubject : 'Mata Pelajaran',
               'kelas': _studentClass.isNotEmpty ? _studentClass : '-',
               'role': 'guru',
-              'lensa_kamera':
-                  _selectedLensDirection == CameraLensDirection.back
-                      ? 'Belakang (Dokumentasi Kelas)'
-                      : 'Depan (Verifikasi Guru)',
+              'lensa_kamera': _selectedLensDirection == CameraLensDirection.back
+                  ? 'Belakang (Dokumentasi Kelas)'
+                  : 'Depan (Verifikasi Guru)',
               'status': 'Hadir Mengajar',
               'waktu_absen': FieldValue.serverTimestamp(),
               'jarak_meter': '${freshDistance.toStringAsFixed(1)} m',
@@ -1048,6 +1430,36 @@ class _PresenceScreenState extends State<PresenceScreen>
                         .toString()
                         .trim();
 
+            // Verifikasi Profil Wajah 1-ke-1 ringan (tidak memblokir KBM darurat,
+            // namun menandai `needs_teacher_review: true` bila skor kecocokan < 70%)
+            double? faceMatchScore;
+            String? faceMatchLabel;
+            bool needsTeacherReview = false;
+            try {
+              final FaceProfileData? refProfile =
+                  await FaceProfileService.fetchFaceProfile(user.uid);
+              if (refProfile != null &&
+                  refProfile.hasValidSignature &&
+                  _capturedPhotoBytes != null) {
+                final List<double> liveSig =
+                    FaceProfileService.extractLightweightSignature(
+                  _capturedPhotoBytes!,
+                );
+                final double score =
+                    FaceProfileService.computeCosineSimilarityPercent(
+                  refProfile.signature,
+                  liveSig,
+                );
+                final FaceMatchEvaluation eval =
+                    FaceProfileService.evaluateFaceMatch(score);
+                faceMatchScore = eval.scorePercent;
+                faceMatchLabel = eval.label;
+                needsTeacherReview = eval.needsTeacherReview;
+              }
+            } catch (_) {
+              // Tetap izinkan pengiriman presensi apabila pembacaan profil wajah gagal sesaat
+            }
+
             final Map<String, dynamic> attendancePayload = <String, dynamic>{
               'sessionId': targetSessionId,
               'session_id': targetSessionId,
@@ -1055,6 +1467,9 @@ class _PresenceScreenState extends State<PresenceScreen>
                 'scheduleId': resolvedScheduleId,
                 'schedule_id': resolvedScheduleId,
               },
+              if (faceMatchScore != null) 'face_match_score': faceMatchScore,
+              if (faceMatchLabel != null) 'face_match_label': faceMatchLabel,
+              'needs_teacher_review': needsTeacherReview,
               'userId': user.uid,
               'uid': user.uid,
               'siswa_id': user.uid,
@@ -1074,12 +1489,45 @@ class _PresenceScreenState extends State<PresenceScreen>
                 'mata_pelajaran': _liveSubject,
               },
               'status': 'Hadir',
+              ...() {
+                final DateTime? sessionStart =
+                    SecuritySettings.resolveSessionStartTime(
+                  sessionData: liveSessionSnapshotData,
+                  scheduleTimeRange: _liveTime,
+                );
+                final ({bool isLate, int lateMinutes}) lateEval =
+                    SecuritySettings.evaluateLateness(
+                  checkInTime: DateTime.now(),
+                  sessionStartedAt: sessionStart,
+                  toleranceMinutes: _securitySettings.lateToleranceMinutes,
+                  enabled: _securitySettings.enableLateTracking,
+                );
+                return <String, dynamic>{
+                  'is_late': lateEval.isLate,
+                  'terlambat': lateEval.isLate,
+                  'terlambat_menit': lateEval.lateMinutes,
+                  'keterangan_waktu': lateEval.isLate
+                      ? 'Terlambat ${lateEval.lateMinutes} menit'
+                      : 'Tepat Waktu',
+                };
+              }(),
               'waktuPresensi': FieldValue.serverTimestamp(),
               'waktu_absen': FieldValue.serverTimestamp(),
               'jarak_meter': '${freshDistance.toStringAsFixed(1)} m',
               'akurasi_gps': '${freshPosition.accuracy.toStringAsFixed(1)} m',
               'status_sinkronisasi': true,
               'uuid_valid': true,
+              'face_verified': _isFaceVerifiedByAi,
+              'liveness_verified': _isLivenessPassed,
+              'liveness_challenge': _livenessChallenge.name,
+              'face_verification_method': _isLivenessPassed
+                  ? 'mlkit_active_liveness'
+                  : (_isFaceVerifiedByAi
+                      ? 'mlkit_face_detection'
+                      : (kIsWeb ? 'web_camera' : 'camera_capture')),
+              'metode_presensi': _isLivenessPassed
+                  ? 'selfie_liveness_ai'
+                  : (_isFaceVerifiedByAi ? 'selfie_face_ai' : 'selfie_gps'),
               'persentase': 100,
             };
 
@@ -1094,6 +1542,21 @@ class _PresenceScreenState extends State<PresenceScreen>
                 .collection('presensi')
                 .doc(user.uid)
                 .set(attendancePayload, SetOptions(merge: true));
+
+            final String timeLabelWita = _formatWitaClock(
+              DateTime.now().toUtc().add(const Duration(hours: 8)),
+            );
+            NotificationService.sendParentAttendanceNotification(
+              studentUid: user.uid,
+              studentName: _displayStudentName,
+              kelas: resolvedClass,
+              mataPelajaran: _liveSubject.isNotEmpty
+                  ? _liveSubject
+                  : 'Sesi Pembelajaran',
+              status: 'Hadir',
+              metode: _isFaceVerifiedByAi ? 'Face AI & GPS' : 'Selfie & GPS',
+              waktuLabel: timeLabelWita,
+            );
           }
           syncedOnline = true;
         } catch (_) {
@@ -1105,12 +1568,38 @@ class _PresenceScreenState extends State<PresenceScreen>
         final String fallbackSessionId = targetSessionId.isNotEmpty
             ? targetSessionId
             : 'sesi_${ClassService.normalizeClassName(_studentClass)}_${_formatDateKey(DateTime.now())}';
+        final DateTime nowLocal = DateTime.now();
+        final DateTime? sessionStart = SecuritySettings.resolveSessionStartTime(
+          sessionData: liveSessionSnapshotData,
+          scheduleTimeRange: _liveTime,
+          referenceNow: nowLocal,
+        );
+        final ({bool isLate, int lateMinutes}) lateEval =
+            SecuritySettings.evaluateLateness(
+          checkInTime: nowLocal,
+          sessionStartedAt: sessionStart,
+          toleranceMinutes: _securitySettings.lateToleranceMinutes,
+          enabled: _securitySettings.enableLateTracking,
+        );
         await LocalQueueService.saveOfflineAttendance(<String, dynamic>{
           'session_id': fallbackSessionId,
           'latitude': freshPosition.latitude,
           'longitude': freshPosition.longitude,
-          'timestamp': DateTime.now().toIso8601String(),
+          'timestamp': nowLocal.toIso8601String(),
           'image_path': _capturedPhotoPath,
+          'student_uid': user?.uid ?? '',
+          'student_name': _displayStudentName,
+          'student_nisn': _studentNisn,
+          'kelas': _displayClass,
+          'mata_pelajaran': _liveSubject,
+          'schedule_id': (widget.scheduleId ?? '').trim(),
+          'pertemuan_ke': _livePertemuanKe,
+          'jarak_meter': '${freshDistance.toStringAsFixed(1)} m',
+          'akurasi_gps': '${freshPosition.accuracy.toStringAsFixed(1)} m',
+          'is_late': lateEval.isLate ? 1 : 0,
+          'late_minutes': lateEval.lateMinutes,
+          'face_verified': _isFaceVerifiedByAi ? 1 : 0,
+          'liveness_verified': _isLivenessPassed ? 1 : 0,
         });
       }
 
@@ -1536,6 +2025,81 @@ class _PresenceScreenState extends State<PresenceScreen>
               ),
             ),
           ),
+          // Pil Panduan Active Liveness Check (Anti-Spoofing Kedip/Senyum) — tanpa bingkai/masker kamera
+          if (!kIsWeb &&
+              !widget.isTeacher &&
+              !isPreviewMode &&
+              _isCameraReady &&
+              _securitySettings.requireLivenessCheck)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 14,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _isLivenessPassed
+                        ? _tealDark.withValues(alpha: 0.92)
+                        : Colors.black.withValues(alpha: 0.56),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: _isLivenessPassed
+                          ? const Color(0xFF5EEAD4)
+                          : Colors.white.withValues(alpha: 0.24),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _isLivenessPassed
+                            ? Icons.verified_user_rounded
+                            : (_livenessChallenge == _LivenessChallenge.smile
+                                ? Icons.sentiment_satisfied_alt_rounded
+                                : Icons.visibility_rounded),
+                        size: 16,
+                        color: Colors.white,
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          _isLivenessPassed
+                              ? 'Liveness Terverifikasi • Siap Jepret'
+                              : (_livenessChallenge == _LivenessChallenge.smile
+                                  ? 'Liveness: Tersenyum ke kamera'
+                                  : 'Liveness: Kedipkan mata 1x'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.subtitle(
+                            fontSize: 12,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      if (!_isLivenessPassed) ...[
+                        const SizedBox(width: 6),
+                        InkWell(
+                          onTap: () => _resetLivenessChallenge(toggleMode: true),
+                          borderRadius: BorderRadius.circular(999),
+                          child: const Padding(
+                            padding: EdgeInsets.all(2),
+                            child: Icon(
+                              Icons.swap_horiz_rounded,
+                              size: 16,
+                              color: Colors.white70,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -1556,13 +2120,12 @@ class _PresenceScreenState extends State<PresenceScreen>
               return const SizedBox.shrink();
             }
 
-            final DeviceOrientation orientation =
-                (cameraValue.isRecordingVideo
-                        ? cameraValue.recordingOrientation
-                        : null) ??
-                    cameraValue.previewPauseOrientation ??
-                    cameraValue.lockedCaptureOrientation ??
-                    cameraValue.deviceOrientation;
+            final DeviceOrientation orientation = (cameraValue.isRecordingVideo
+                    ? cameraValue.recordingOrientation
+                    : null) ??
+                cameraValue.previewPauseOrientation ??
+                cameraValue.lockedCaptureOrientation ??
+                cameraValue.deviceOrientation;
             final bool isLandscape =
                 orientation == DeviceOrientation.landscapeLeft ||
                     orientation == DeviceOrientation.landscapeRight;
@@ -1679,21 +2242,19 @@ class _PresenceScreenState extends State<PresenceScreen>
                 height: 1.45,
               ),
             ),
-            if (DeviceBindingService.isMobilePlatform) ...[
-              const SizedBox(height: 14),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: Colors.white38),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(999),
-                  ),
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: const BorderSide(color: Colors.white38),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
                 ),
-                onPressed: () => _initializeCamera(),
-                icon: const Icon(Icons.refresh_rounded, size: 16),
-                label: const Text('Aktifkan Kamera'),
               ),
-            ],
+              onPressed: () => _initializeCamera(),
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text('Aktifkan Kamera'),
+            ),
           ],
         ),
       ),
@@ -1893,7 +2454,7 @@ class _PresenceScreenState extends State<PresenceScreen>
     final Color accent;
     final String text;
 
-    if (_isMockLocation) {
+    if (_isBlockedMockLocation) {
       icon = Icons.gpp_bad_rounded;
       accent = _dangerRed;
       text = 'Lokasi palsu (Fake GPS) terdeteksi';
@@ -1904,7 +2465,9 @@ class _PresenceScreenState extends State<PresenceScreen>
     } else if (_gpsPermissionDenied) {
       icon = Icons.location_off_outlined;
       accent = _amberWarn;
-      text = 'Izin lokasi belum diberikan';
+      text = kIsWeb
+          ? 'Izin lokasi Chrome ditolak — aktifkan izin lokasi di bilah alamat peramban'
+          : 'Izin lokasi belum diberikan';
     } else if (!_gpsReady) {
       icon = Icons.gps_fixed_rounded;
       accent = _accentBlue;
@@ -1989,120 +2552,166 @@ class _PresenceScreenState extends State<PresenceScreen>
   }
 
   Widget _buildPrimaryActionArea() {
-    // LANGKAH 2: Konfirmasi Hasil Foto (Foto Ulang | Kirim Kehadiran)
+    // LANGKAH 2: Konfirmasi Hasil Foto (Foto Ulang | Kirim Presensi)
     if (_capturedPhotoBytes != null) {
-      return Row(
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: SizedBox(
-              height: 50,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: _navyPrimary,
-                  side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFECFDF5),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFA7F3D0)),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.check_circle_rounded,
+                  size: 16,
+                  color: _tealDark,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _isFaceVerifiedByAi
+                        ? 'Foto & wajah terverifikasi • Ketuk Kirim Presensi'
+                        : 'Foto bukti siap • Ketuk Kirim Presensi untuk mengirim',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.subtitle(
+                      fontSize: 12,
+                      color: _tealDark,
+                    ),
                   ),
                 ),
-                onPressed: _isSubmitting ? null : _retakePhoto,
-                icon: const Icon(Icons.replay_rounded, size: 18),
-                label: const Text(
-                  'Foto Ulang',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+              ],
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            flex: 2,
-            child: SizedBox(
-              height: 50,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _navyPrimary,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: SizedBox(
+                  height: 50,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _navyPrimary,
+                      side: const BorderSide(
+                        color: Color(0xFFCBD5E1),
+                        width: 1.2,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onPressed: _isSubmitting ? null : _retakePhoto,
+                    icon: const Icon(Icons.replay_rounded, size: 18),
+                    label: Text(
+                      'Foto Ulang',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.button(
+                        fontSize: 13.5,
+                        color: _navyPrimary,
+                      ),
+                    ),
                   ),
                 ),
-                onPressed: _isSubmitting ? null : _submitCapturedAttendance,
-                icon: _isSubmitting
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2.2,
-                        ),
-                      )
-                    : const Icon(Icons.check_rounded, size: 19),
-                label: Text(
-                  _isSubmitting ? 'Memverifikasi...' : 'Kirim Kehadiran',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 3,
+                child: SizedBox(
+                  height: 50,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _navyPrimary,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onPressed:
+                        _isSubmitting ? null : _submitCapturedAttendance,
+                    icon: _isSubmitting
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              color: Colors.white,
+                              strokeWidth: 2.2,
+                            ),
+                          )
+                        : const Icon(Icons.send_rounded, size: 18),
+                    label: Text(
+                      _isSubmitting ? 'Mengirim...' : 'Kirim Presensi',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.button(
+                        fontSize: 14,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
+            ],
           ),
         ],
       );
     }
 
-    // LANGKAH 1A: Semua Syarat Valid -> Shutter Kamera Profesional
+    // LANGKAH 1A: Semua Syarat Valid -> Tombol Ambil Foto Presensi yang Jelas & Tegas
     if (_isAllRequirementsMet) {
       return Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          GestureDetector(
-            onTap: _isCapturingPhoto ? null : _capturePhotoForReview,
-            child: Container(
-              width: 72,
-              height: 72,
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: _navyPrimary,
-                  width: 3,
+          SizedBox(
+            height: 52,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _navyPrimary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
                 ),
               ),
-              child: DecoratedBox(
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: <Color>[_accentBlue, _navyPrimary],
-                  ),
-                ),
-                child: Center(
-                  child: _isCapturingPhoto
-                      ? const SizedBox(
-                          width: 24,
-                          height: 24,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2.4,
-                          ),
-                        )
-                      : const Icon(
-                          Icons.camera_alt_rounded,
-                          color: Colors.white,
-                          size: 28,
-                        ),
+              onPressed: _isCapturingPhoto ? null : _capturePhotoForReview,
+              icon: _isCapturingPhoto
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2.2,
+                      ),
+                    )
+                  : const Icon(Icons.camera_alt_rounded, size: 21),
+              label: Text(
+                _isCapturingPhoto
+                    ? 'Memproses Foto...'
+                    : 'Ambil Foto Presensi',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.button(
+                  fontSize: 14.5,
+                  color: Colors.white,
                 ),
               ),
             ),
           ),
           const SizedBox(height: 8),
           Text(
-            'Ketuk untuk catat kehadiran',
-            style: AppTypography.bodyStyle(
+            'Langkah 1 dari 2 • Ambil foto selfie, lalu ketuk Kirim Presensi',
+            textAlign: TextAlign.center,
+            style: AppTypography.supporting(
               fontSize: 12,
-              fontWeight: FontWeight.w500,
               color: AppTypography.inkSecondary,
               height: 1.3,
             ),
@@ -2111,26 +2720,29 @@ class _PresenceScreenState extends State<PresenceScreen>
       );
     }
 
-    // LANGKAH 1B: Syarat Belum Terpenuhi -> Aksi Fungsional / Catatan Tenang (Tanpa Tombol Abu-Abu Kaku)
-    final bool isClosedExplicit = !widget.isTeacher && _wasExplicitSessionClosed;
-    final bool needsLocationAction = !isClosedExplicit && !_isLocationFullyValid;
+    // LANGKAH 1B: Syarat Lokasi Belum Terpenuhi -> Tombol Kirim Terkunci + Perbarui GPS + QR Darurat
+    final bool isClosedExplicit =
+        !widget.isTeacher && _wasExplicitSessionClosed;
+    final bool needsLocationAction =
+        !isClosedExplicit && !_isLocationFullyValid;
     if (needsLocationAction) {
       final String helperNote;
-      if (_isMockLocation) {
+      if (_isBlockedMockLocation) {
         helperNote =
             'Nonaktifkan fitur lokasi palsu pada pengaturan perangkat lalu perbarui lokasi.';
       } else if (_gpsServiceDisabled) {
         helperNote =
             'Aktifkan layanan lokasi (GPS) pada perangkat Anda untuk melanjutkan.';
       } else if (_gpsPermissionDenied) {
-        helperNote =
-            'Berikan izin akses lokasi untuk memverifikasi keberadaan di area sekolah.';
+        helperNote = kIsWeb
+            ? 'Klik ikon gembok di bilah alamat Chrome, izinkan akses Lokasi (Location), lalu tekan Perbarui Lokasi.'
+            : 'Berikan izin akses lokasi untuk memverifikasi keberadaan di area sekolah.';
       } else if (!_gpsReady) {
         helperNote =
             'Sedang memverifikasi koordinat GPS terhadap area SMA Negeri 2 Tondano.';
       } else if (!_isInRadius) {
         helperNote =
-            'Masuk ke area sekolah (maks ${_formatDistance(_activeMaxRadius)}) untuk mengaktifkan tombol presensi.';
+            'Masuk ke area sekolah (maks ${_formatDistance(_activeMaxRadius)}) untuk mengaktifkan tombol Kirim Presensi.';
       } else {
         helperNote =
             'Pindah ke area terbuka hingga akurasi GPS ≤ ${_activeMaxAccuracy.round()} m lalu perbarui lokasi.';
@@ -2138,41 +2750,87 @@ class _PresenceScreenState extends State<PresenceScreen>
 
       return Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: _navyPrimary,
-                backgroundColor: const Color(0xFFF4F7FB),
-                side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              onPressed: _isRefreshingGps
-                  ? null
-                  : () {
-                      HapticFeedback.selectionClick();
-                      _refreshGpsLocation();
-                    },
-              icon: _isRefreshingGps
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
+          Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: SizedBox(
+                  height: 48,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _navyPrimary,
+                      backgroundColor: const Color(0xFFF4F7FB),
+                      side: const BorderSide(
+                        color: Color(0xFFCBD5E1),
+                        width: 1.2,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onPressed: _isRefreshingGps
+                        ? null
+                        : () {
+                            HapticFeedback.selectionClick();
+                            _refreshGpsLocation();
+                          },
+                    icon: _isRefreshingGps
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: _navyPrimary,
+                            ),
+                          )
+                        : const Icon(Icons.my_location_rounded, size: 17),
+                    label: Text(
+                      _isRefreshingGps ? 'Cek GPS...' : 'Perbarui GPS',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.button(
+                        fontSize: 13,
                         color: _navyPrimary,
                       ),
-                    )
-                  : const Icon(Icons.my_location_rounded, size: 18),
-              label: Text(
-                _isRefreshingGps
-                    ? 'Memperbarui Lokasi GPS...'
-                    : 'Perbarui Lokasi GPS',
+                    ),
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 3,
+                child: SizedBox(
+                  height: 48,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFE2E8F0),
+                      foregroundColor: const Color(0xFF475569),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onPressed: () => _showToast(
+                      helperNote,
+                      bgColor:
+                          _isHardLocationError ? _dangerRed : _amberWarn,
+                    ),
+                    icon: const Icon(Icons.lock_outline_rounded, size: 17),
+                    label: Text(
+                      'Kirim Presensi',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.button(
+                        fontSize: 13.5,
+                        color: const Color(0xFF475569),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           Text(
@@ -2180,7 +2838,7 @@ class _PresenceScreenState extends State<PresenceScreen>
             textAlign: TextAlign.center,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: AppTypography.tabularNumStyle(
+            style: AppTypography.supporting(
               fontSize: 11.5,
               fontWeight: FontWeight.w500,
               color: _isHardLocationError
@@ -2189,51 +2847,78 @@ class _PresenceScreenState extends State<PresenceScreen>
               height: 1.35,
             ),
           ),
+          if (!widget.isTeacher) ...[
+            const SizedBox(height: 4),
+            TextButton.icon(
+              onPressed: _openEmergencyQrFallback,
+              icon: const Icon(
+                Icons.qr_code_scanner_rounded,
+                size: 17,
+                color: _navyPrimary,
+              ),
+              label: Text(
+                'Gunakan QR Darurat (Offline / GPS Lemah)',
+                style: AppTypography.button(
+                  fontSize: 12.5,
+                  color: _navyPrimary,
+                ),
+              ),
+            ),
+          ],
         ],
       );
     }
 
     // Lokasi valid, tetapi menunggu sesi guru / sesi ditutup / sudah presensi / kamera belum siap
+    final String buttonLabel;
+    final IconData buttonIcon;
     final String calmNote;
     if (!widget.isTeacher && _alreadyCheckedInActiveSession) {
+      buttonLabel = 'Presensi Sudah Terkirim';
+      buttonIcon = Icons.check_circle_outline_rounded;
       calmNote = 'Anda tidak perlu melakukan verifikasi ulang untuk sesi ini.';
     } else if (!widget.isTeacher && _wasExplicitSessionClosed) {
-      calmNote = 'Sesi presensi telah ditutup oleh Guru';
+      buttonLabel = 'Sesi Presensi Ditutup';
+      buttonIcon = Icons.lock_clock_rounded;
+      calmNote = 'Sesi presensi telah ditutup oleh Guru.';
     } else if (!widget.isTeacher && !_hasActiveSession) {
-      calmNote = 'Presensi dapat dilakukan setelah guru membuka sesi.';
+      buttonLabel = 'Menunggu Sesi Dibuka';
+      buttonIcon = Icons.schedule_rounded;
+      calmNote = 'Tombol presensi aktif otomatis setelah guru membuka sesi.';
     } else if (_cameraPermissionDenied || _cameraUnavailable) {
+      buttonLabel = 'Kamera Belum Aktif';
+      buttonIcon = Icons.videocam_off_outlined;
       calmNote = 'Aktifkan akses kamera perangkat untuk mengambil bukti hadir.';
     } else {
-      calmNote = 'Menyiapkan kamera verifikasi...';
+      buttonLabel = 'Menyiapkan Kamera...';
+      buttonIcon = Icons.camera_alt_outlined;
+      calmNote = 'Mohon tunggu sebentar hingga pratinjau kamera siap.';
     }
 
     return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Opacity(
-          opacity: 0.35,
-          child: Container(
-            width: 68,
-            height: 68,
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: _navyPrimary,
-                width: 2.5,
+        SizedBox(
+          height: 48,
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFE2E8F0),
+              foregroundColor: const Color(0xFF475569),
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
               ),
             ),
-            child: const DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: _navyPrimary,
-              ),
-              child: Center(
-                child: Icon(
-                  Icons.camera_alt_rounded,
-                  color: Colors.white,
-                  size: 26,
-                ),
+            onPressed: () => _showToast(calmNote, bgColor: _navyPrimary),
+            icon: Icon(buttonIcon, size: 18),
+            label: Text(
+              buttonLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.button(
+                fontSize: 14,
+                color: const Color(0xFF475569),
               ),
             ),
           ),
@@ -2244,7 +2929,7 @@ class _PresenceScreenState extends State<PresenceScreen>
           textAlign: TextAlign.center,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: AppTypography.bodyStyle(
+          style: AppTypography.supporting(
             fontSize: 12,
             fontWeight: FontWeight.w500,
             color: AppTypography.inkMuted,
@@ -2256,6 +2941,7 @@ class _PresenceScreenState extends State<PresenceScreen>
   }
 
   Widget _buildVerificationDock() {
+    final double maxDockHeight = MediaQuery.sizeOf(context).height * 0.50;
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -2273,8 +2959,11 @@ class _PresenceScreenState extends State<PresenceScreen>
         top: false,
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: Padding(
+            constraints: BoxConstraints(
+              maxWidth: 640,
+              maxHeight: maxDockHeight > 220 ? maxDockHeight : 280,
+            ),
+            child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -2302,8 +2991,361 @@ class _PresenceScreenState extends State<PresenceScreen>
     );
   }
 
+  Widget _buildDesktopSplitPresenceLayout(BuildContext context) {
+    final bool isPreviewMode = _capturedPhotoBytes != null;
+    final String screenTitle =
+        widget.isTeacher ? 'Verifikasi Mengajar' : 'Verifikasi Kehadiran';
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF8FAFC),
+        body: Column(
+          children: [
+            // Top Bar Desktop Bersih (64 px)
+            Container(
+              height: 64,
+              padding: const EdgeInsets.symmetric(horizontal: 28),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(
+                  bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                ),
+              ),
+              child: Row(
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _isSubmitting
+                        ? null
+                        : () => Navigator.maybePop(context),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _navyPrimary,
+                      side: const BorderSide(color: Color(0xFFE2E8F0)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.arrow_back_rounded, size: 17),
+                    label: Text(
+                      'Kembali',
+                      style: AppTypography.subtitle(
+                        fontSize: 12.5,
+                        color: _navyPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Text(
+                      '$screenTitle • $_displayClass',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.pageTitle(
+                        fontSize: 18,
+                        color: AppTypography.inkHeading,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: const BoxDecoration(
+                            color: _tealValid,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Text(
+                          _formatWitaClock(_nowWita),
+                          style: AppTypography.clockStatus(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppTypography.inkHeading,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Area Kerja Split 2-Kolom Terpusat (maxWidth: 1120 px)
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1120),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 32,
+                      vertical: 28,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Kiri (flex: 6): Pratinjau Kamera Full-Bleed Tanpa Bingkai Oval
+                        Expanded(
+                          flex: 6,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: Container(
+                              color: _viewfinderBg,
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  Positioned.fill(
+                                    child: _buildBackgroundMediaLayer(),
+                                  ),
+                                  if (!isPreviewMode && !_isCameraReady)
+                                    _buildCameraStatePlaceholder(),
+                                  // Top Scrim Halus untuk Judul & Jam Live
+                                  Positioned(
+                                    top: 0,
+                                    left: 0,
+                                    right: 0,
+                                    child: IgnorePointer(
+                                      child: Container(
+                                        height: 92,
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topCenter,
+                                            end: Alignment.bottomCenter,
+                                            colors: <Color>[
+                                              Colors.black.withValues(
+                                                alpha: 0.52,
+                                              ),
+                                              Colors.transparent,
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Positioned(
+                                    top: 16,
+                                    left: 18,
+                                    right: 18,
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                screenTitle,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style:
+                                                    AppTypography.headingStyle(
+                                                  fontSize: 15.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                              Text(
+                                                isPreviewMode
+                                                    ? 'Pratinjau bukti foto presensi'
+                                                    : 'Kamera aktif — pastikan wajah terlihat jelas',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AppTypography.subtitle(
+                                                  fontSize: 12,
+                                                  color: Colors.white
+                                                      .withValues(alpha: 0.85),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        if (widget.isTeacher &&
+                                            !isPreviewMode &&
+                                            _isCameraReady &&
+                                            _cameras.length > 1)
+                                          Material(
+                                            color: Colors.black.withValues(
+                                              alpha: 0.34,
+                                            ),
+                                            shape: const CircleBorder(),
+                                            child: InkWell(
+                                              customBorder:
+                                                  const CircleBorder(),
+                                              onTap: _switchTeacherCamera,
+                                              child: const SizedBox(
+                                                width: 36,
+                                                height: 36,
+                                                child: Icon(
+                                                  Icons.cameraswitch_outlined,
+                                                  color: Colors.white,
+                                                  size: 18,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (isPreviewMode)
+                                    Positioned(
+                                      left: 0,
+                                      right: 0,
+                                      bottom: 0,
+                                      child: Container(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          18,
+                                          24,
+                                          18,
+                                          16,
+                                        ),
+                                        decoration: const BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topCenter,
+                                            end: Alignment.bottomCenter,
+                                            colors: <Color>[
+                                              Colors.transparent,
+                                              Color(0xD9090E1A),
+                                            ],
+                                          ),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              _displayStudentName,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTypography.headingStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w700,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '$_displayClass • $_capturedTimeWita • ${_formatDistance(_capturedDistanceMeters)}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTypography.subtitle(
+                                                fontSize: 12,
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.86,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 24),
+                        // Kanan (flex: 4): Kartu Informasi Sesi, Lokasi GPS, & Tombol Presensi
+                        Expanded(
+                          flex: 4,
+                          child: Align(
+                            alignment: Alignment.topCenter,
+                            child: SingleChildScrollView(
+                              child: Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(22),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      'Informasi Sesi & Lokasi',
+                                      style: AppTypography.sectionTitle(
+                                        fontSize: 15.5,
+                                        color: AppTypography.inkHeading,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Pastikan sesi aktif dan koordinat lokasi berada di area sekolah sebelum mengambil foto.',
+                                      style: AppTypography.supporting(
+                                        fontSize: 12.5,
+                                        color: AppTypography.inkMuted,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _buildSessionSummaryStrip(),
+                                    const SizedBox(height: 14),
+                                    Container(
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFF8FAFC),
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: const Color(0xFFE2E8F0),
+                                        ),
+                                      ),
+                                      child: _buildLocationTelemetryRow(),
+                                    ),
+                                    const Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        vertical: 16,
+                                      ),
+                                      child: Divider(
+                                        height: 1,
+                                        color: Color(0xFFE2E8F0),
+                                      ),
+                                    ),
+                                    _buildPrimaryActionArea(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (ResponsiveLayout.isDesktop(context)) {
+      return _buildDesktopSplitPresenceLayout(context);
+    }
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(

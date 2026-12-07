@@ -1,9 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/responsive_layout.dart';
 import '../../data/models/student_attendance_models.dart';
 import '../../data/repositories/class_service.dart';
-import 'responsive_container.dart';
+import 'velora_responsive_containers.dart';
 
 export '../../data/models/student_attendance_models.dart';
 
@@ -262,6 +263,11 @@ class StudentAttendanceHistoryHelper {
           .toString()
           .trim();
 
+      final bool isLate = raw['is_late'] == true || raw['terlambat'] == true;
+      final int lateMinutes = raw['terlambat_menit'] is num
+          ? (raw['terlambat_menit'] as num).round()
+          : int.tryParse((raw['terlambat_menit'] ?? '0').toString()) ?? 0;
+
       collected.add(
         StudentAttendanceEntry(
           docId: doc.id,
@@ -276,6 +282,8 @@ class StudentAttendanceHistoryHelper {
           timeDisplay: _formatTimeWita(raw, isDailyLeave),
           note: note,
           isDailyLeave: isDailyLeave,
+          isLate: isLate,
+          lateMinutes: lateMinutes,
           sortTime: sortTime,
         ),
       );
@@ -348,6 +356,7 @@ class StudentAttendanceHistoryHelper {
           ..sort((a, b) => b.sortTime.compareTo(a.sortTime));
 
     int hadir = 0;
+    int terlambat = 0;
     int izin = 0;
     int sakit = 0;
     int alpa = 0;
@@ -355,6 +364,7 @@ class StudentAttendanceHistoryHelper {
       switch (entry.status) {
         case 'Hadir':
           hadir++;
+          if (entry.isLate) terlambat++;
           break;
         case 'Izin':
           izin++;
@@ -371,6 +381,7 @@ class StudentAttendanceHistoryHelper {
     return StudentAttendanceSummaryData(
       entries: sorted,
       hadir: hadir,
+      terlambat: terlambat,
       izin: izin,
       sakit: sakit,
       alpa: alpa,
@@ -428,44 +439,39 @@ class StudentAttendanceHistorySheet extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: StudentAttendanceHistoryHelper.bgSoft,
-      appBar: AppBar(
-        backgroundColor: StudentAttendanceHistoryHelper.navyDark,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Kembali',
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        titleSpacing: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Riwayat Kehadiran Siswa',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            Text(
-              '$studentClass • $teacherMapel',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white70,
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
+      appBar: VeloraAdaptivePageHeader(
+        title: 'Riwayat Kehadiran Siswa',
+        subtitle: '$studentClass • $teacherMapel',
+        desktopActions: onEditStatus == null
+            ? const <Widget>[]
+            : <Widget>[
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: StudentAttendanceHistoryHelper.navyDark,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: onEditStatus,
+                  icon: const Icon(Icons.edit_note_rounded, size: 18),
+                  label: Text(
+                    'Ubah Status Kehadiran',
+                    style: AppTypography.button(
+                      fontSize: 13.5,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
       ),
-      body: ResponsiveContainer(
-        maxWidth: 820,
+      body: ResponsivePageContainer(
+        type: ResponsivePageWidth.form,
         child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: FirebaseFirestore.instance
               .collection('attendance_records')
@@ -678,42 +684,31 @@ class StudentAttendanceHistorySheet extends StatelessWidget {
           },
         ),
       ),
-      bottomNavigationBar: onEditStatus == null
+      bottomNavigationBar: (onEditStatus == null ||
+              ResponsiveLayout.isDesktop(context))
           ? null
-          : SafeArea(
-              top: false,
-              child: Container(
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
-                ),
-                child: ResponsiveContainer(
-                  maxWidth: 820,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor:
-                              StudentAttendanceHistoryHelper.navyDark,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        onPressed: onEditStatus,
-                        icon: const Icon(Icons.edit_note_rounded, size: 19),
-                        label: const Text(
-                          'Ubah Status Kehadiran',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
+          : VeloraFormBottomBar(
+              maxWidth: 820,
+              alignRightOnDesktop: true,
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: StudentAttendanceHistoryHelper.navyDark,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: onEditStatus,
+                  icon: const Icon(Icons.edit_note_rounded, size: 19),
+                  label: Text(
+                    'Ubah Status Kehadiran',
+                    style: AppTypography.button(
+                      fontSize: 14.5,
+                      color: Colors.white,
                     ),
                   ),
                 ),

@@ -1,11 +1,13 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/responsive_layout.dart';
 import '../../core/utils/schedule_format_helper.dart';
 import '../../data/repositories/class_service.dart';
 import '../../data/repositories/data_migration_service.dart';
 import '../../widgets/common/class_level_filter.dart';
-import '../../widgets/common/responsive_container.dart';
+import '../../widgets/common/velora_desktop_components.dart';
+import '../../widgets/common/velora_responsive_containers.dart';
 
 class TeacherSchedulesScreen extends StatefulWidget {
   final String teacherUid;
@@ -150,24 +152,11 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
 
     return Scaffold(
       backgroundColor: _bgSoft,
-      appBar: AppBar(
-        backgroundColor: _navyDark,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Kembali',
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        titleSpacing: 0,
-        title: AppTypography.buildAppBarTitle(
-          title: 'Semua Jadwal Mengajar',
-          subtitle: 'SMA Negeri 2 Tondano • Senin–Jumat',
-        ),
+      appBar: const VeloraAdaptivePageHeader(
+        title: 'Semua Jadwal Mengajar',
+        subtitle: 'SMA Negeri 2 Tondano • Senin–Jumat',
       ),
-      body: ResponsiveContainer(
-        maxWidth: 960,
-        child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: _schedulesStream,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting &&
@@ -283,6 +272,9 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                         return h == _selectedDay.toLowerCase();
                       }).toList();
 
+            final double hPad = ResponsiveLayout.horizontalPadding(context);
+            final bool isWide = !ResponsiveLayout.isMobile(context);
+
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -290,10 +282,13 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                 Container(
                   width: double.infinity,
                   color: Colors.white,
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+                  child: ResponsivePageContainer(
+                    type: ResponsivePageWidth.wide,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                       Row(
                         children: [
                           Container(
@@ -390,108 +385,297 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                           }).toList(),
                         ),
                       ),
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
                 const Divider(height: 1, color: Color(0xFFE2E8F0)),
 
                 // 2. DAFTAR JADWAL MENGAJAR
                 Expanded(
-                  child: allTeacherSchedules.isEmpty
-                      ? _buildEmptyState(
-                          icon: Icons.event_busy_rounded,
-                          title: 'Belum Ada Jadwal Mengajar',
-                          subtitle:
-                              'Jadwal mengajar Anda belum terdaftar pada sistem. Hubungi Administrator SMA Negeri 2 Tondano.',
-                          showResetButton: false,
-                        )
-                      : filteredSchedules.isEmpty
-                          ? _buildEmptyState(
-                              icon: Icons.event_available_rounded,
-                              title: _selectedDay == 'Semua'
-                                  ? 'Tidak Ada Jadwal ${ClassLevelFilterHelper.labelFor(effectiveLevel)}'
-                                  : 'Tidak Ada Jadwal Hari $_selectedDay',
-                              subtitle: effectiveLevel == ClassLevelFilter.all
-                                  ? 'Anda tidak memiliki sesi mengajar terjadwal pada hari $_selectedDay.'
-                                  : 'Tidak ada jadwal untuk ${ClassLevelFilterHelper.labelFor(effectiveLevel)} pada filter yang dipilih.',
-                              showResetButton: true,
-                            )
-                          : ListView.separated(
-                              padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-                              itemCount: filteredSchedules.length,
-                              separatorBuilder: (_, __) =>
-                                  const SizedBox(height: 10),
-                              itemBuilder: (context, index) {
-                                final Map<String, dynamic> item =
-                                    filteredSchedules[index];
-                                final String hari =
-                                    (item['hari'] ?? '-').toString().trim();
-                                final String rawKelas =
-                                    (item['kelas'] ?? '-').toString().trim();
-                                final String formattedKelas =
-                                    _formatClassDisplay(rawKelas);
-                                final String mapel = (item['mataPelajaran'] ??
-                                        item['mapel'] ??
-                                        item['mata_pelajaran'] ??
-                                        'Mata Pelajaran')
-                                    .toString()
-                                    .trim();
-                                final String ruang = (item['ruangan'] ??
-                                        item['ruang'] ??
-                                        formattedKelas)
-                                    .toString()
-                                    .trim();
-                                final String waktu = _formatTimeRangeWita(item);
+                  child: ResponsivePageContainer(
+                    type: ResponsivePageWidth.wide,
+                    child: allTeacherSchedules.isEmpty
+                        ? _buildEmptyState(
+                            icon: Icons.event_busy_rounded,
+                            title: 'Belum Ada Jadwal Mengajar',
+                            subtitle:
+                                'Jadwal mengajar Anda belum terdaftar pada sistem. Hubungi Administrator SMA Negeri 2 Tondano.',
+                            showResetButton: false,
+                          )
+                        : filteredSchedules.isEmpty
+                            ? _buildEmptyState(
+                                icon: Icons.event_available_rounded,
+                                title: _selectedDay == 'Semua'
+                                    ? 'Tidak Ada Jadwal ${ClassLevelFilterHelper.labelFor(effectiveLevel)}'
+                                    : 'Tidak Ada Jadwal Hari $_selectedDay',
+                                subtitle: effectiveLevel == ClassLevelFilter.all
+                                    ? 'Anda tidak memiliki sesi mengajar terjadwal pada hari $_selectedDay.'
+                                    : 'Tidak ada jadwal untuk ${ClassLevelFilterHelper.labelFor(effectiveLevel)} pada filter yang dipilih.',
+                                showResetButton: true,
+                              )
+                            : ResponsiveLayout.isDesktop(context)
+                                ? SingleChildScrollView(
+                                    padding: EdgeInsets.fromLTRB(
+                                      hPad,
+                                      18,
+                                      hPad,
+                                      32,
+                                    ),
+                                    child: DesktopDataTableCard(
+                                      columns: const <DesktopTableColumn>[
+                                        DesktopTableColumn(
+                                          label: 'Hari',
+                                          flex: 12,
+                                        ),
+                                        DesktopTableColumn(
+                                          label: 'Waktu (WITA)',
+                                          flex: 18,
+                                        ),
+                                        DesktopTableColumn(
+                                          label: 'Mata Pelajaran',
+                                          flex: 24,
+                                        ),
+                                        DesktopTableColumn(
+                                          label: 'Kelas',
+                                          flex: 14,
+                                        ),
+                                        DesktopTableColumn(
+                                          label: 'Ruangan & Kategori',
+                                          flex: 18,
+                                        ),
+                                        DesktopTableColumn(
+                                          label: 'Status',
+                                          flex: 12,
+                                        ),
+                                        DesktopTableColumn(
+                                          label: 'Aksi',
+                                          fixedWidth: 90,
+                                          alignment: Alignment.centerRight,
+                                        ),
+                                      ],
+                                      rows: filteredSchedules.map((item) {
+                                        final String hari =
+                                            (item['hari'] ?? '-')
+                                                .toString()
+                                                .trim();
+                                        final String rawKelas =
+                                            (item['kelas'] ?? '-')
+                                                .toString()
+                                                .trim();
+                                        final String formattedKelas =
+                                            _formatClassDisplay(rawKelas);
+                                        final String mapel =
+                                            (item['mataPelajaran'] ??
+                                                    item['mapel'] ??
+                                                    item['mata_pelajaran'] ??
+                                                    'Mata Pelajaran')
+                                                .toString()
+                                                .trim();
+                                        final String ruang = (item['ruangan'] ??
+                                                item['ruang'] ??
+                                                formattedKelas)
+                                            .toString()
+                                            .trim();
+                                        final String kategoriJadwal =
+                                            (item['kategori_jadwal'] ??
+                                                    item['kategoriJadwal'] ??
+                                                    '')
+                                                .toString()
+                                                .trim();
+                                        final String badgeLabel =
+                                            ScheduleFormatHelper
+                                                .formatCategoryRoomBadge(
+                                          kategoriJadwal: kategoriJadwal,
+                                          ruangan: ruang,
+                                          fallbackKelas: formattedKelas,
+                                        );
+                                        final String waktu =
+                                            _formatTimeRangeWita(item);
+                                        final bool isToday =
+                                            hari.toLowerCase() ==
+                                                todayName.toLowerCase();
+                                        final bool isSelectedClass =
+                                            normActiveClass.isNotEmpty &&
+                                                ClassService.normalizeClassName(
+                                                      rawKelas,
+                                                    ) ==
+                                                    normActiveClass;
 
-                                final bool isToday = hari.toLowerCase() ==
-                                    todayName.toLowerCase();
-                                final bool isSelectedClass =
-                                    normActiveClass.isNotEmpty &&
-                                        ClassService.normalizeClassName(
-                                              rawKelas,
-                                            ) ==
-                                            normActiveClass;
-
-                                final String guruNama = (item['guru_nama'] ??
-                                        item['guruName'] ??
-                                        item['nama_guru'] ??
-                                        item['guru'] ??
-                                        widget.teacherName)
-                                    .toString()
-                                    .trim();
-                                final String kategoriJadwal =
-                                    (item['kategori_jadwal'] ??
-                                            item['kategoriJadwal'] ??
-                                            '')
-                                        .toString()
-                                        .trim();
-                                final ScheduleTeacherDisplay teacherInfo =
-                                    ScheduleFormatHelper.formatTeacherInfo(
-                                  guruNama,
-                                );
-
-                                return _buildScheduleCard(
-                                  hari: hari,
-                                  mapel: mapel,
-                                  teacherInfo: teacherInfo,
-                                  kelasDisplay: formattedKelas,
-                                  kategoriJadwal: kategoriJadwal,
-                                  waktuWita: waktu,
-                                  ruangan: ruang,
-                                  isToday: isToday,
-                                  isSelectedClass: isSelectedClass,
-                                  onTap: () {
-                                    Navigator.of(context).pop(formattedKelas);
-                                  },
-                                );
-                              },
-                            ),
+                                        return DesktopTableRowData(
+                                          onTap: () => Navigator.of(context)
+                                              .pop(formattedKelas),
+                                          cells: <Widget>[
+                                            Text(
+                                              hari,
+                                              style: AppTypography.dataValue(
+                                                fontSize: 13,
+                                                color: isToday
+                                                    ? _navyDark
+                                                    : AppTypography.inkBody,
+                                              ),
+                                            ),
+                                            Text(
+                                              waktu,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTypography.dataValue(
+                                                fontSize: 12.5,
+                                                color: AppTypography.inkBody,
+                                              ),
+                                            ),
+                                            Text(
+                                              mapel,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTypography.dataValue(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: AppTypography.inkHeading,
+                                              ),
+                                            ),
+                                            Text(
+                                              formattedKelas,
+                                              style: AppTypography.subtitle(
+                                                fontSize: 12.5,
+                                                color: _brightBlue,
+                                              ),
+                                            ),
+                                            Text(
+                                              badgeLabel,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTypography.supporting(
+                                                fontSize: 12.5,
+                                                color:
+                                                    AppTypography.inkSecondary,
+                                              ),
+                                            ),
+                                            isSelectedClass
+                                                ? const DesktopStatusDot(
+                                                    label: 'Kelas Aktif',
+                                                    color: Color(0xFF1E5AA8),
+                                                    textColor:
+                                                        Color(0xFF1E40AF),
+                                                  )
+                                                : isToday
+                                                    ? DesktopStatusDot.active(
+                                                        label: 'Hari Ini',
+                                                      )
+                                                    : DesktopStatusDot.inactive(
+                                                        label: 'Terjadwal',
+                                                      ),
+                                            DesktopGhostAction(
+                                              label: 'Pilih',
+                                              onPressed: () =>
+                                                  Navigator.of(context)
+                                                      .pop(formattedKelas),
+                                            ),
+                                          ],
+                                        );
+                                      }).toList(),
+                                    ),
+                                  )
+                                : isWide
+                                ? SingleChildScrollView(
+                                    padding: EdgeInsets.fromLTRB(
+                                      hPad,
+                                      14,
+                                      hPad,
+                                      24,
+                                    ),
+                                    child: ResponsiveCardGrid(
+                                      mobileColumns: 1,
+                                      tabletColumns: 2,
+                                      desktopColumns: 2,
+                                      spacing: 14,
+                                      runSpacing: 12,
+                                      children: filteredSchedules.map((item) {
+                                        return _buildScheduleItemFromMap(
+                                          item: item,
+                                          todayName: todayName,
+                                          normActiveClass: normActiveClass,
+                                        );
+                                      }).toList(),
+                                    ),
+                                  )
+                                : ListView.separated(
+                                    padding: EdgeInsets.fromLTRB(
+                                      hPad,
+                                      14,
+                                      hPad,
+                                      24,
+                                    ),
+                                    itemCount: filteredSchedules.length,
+                                    separatorBuilder: (_, __) =>
+                                        const SizedBox(height: 10),
+                                    itemBuilder: (context, index) {
+                                      return _buildScheduleItemFromMap(
+                                        item: filteredSchedules[index],
+                                        todayName: todayName,
+                                        normActiveClass: normActiveClass,
+                                      );
+                                    },
+                                  ),
+                  ),
                 ),
               ],
             );
           },
         ),
-      ),
+    );
+  }
+
+  Widget _buildScheduleItemFromMap({
+    required Map<String, dynamic> item,
+    required String todayName,
+    required String normActiveClass,
+  }) {
+    final String hari = (item['hari'] ?? '-').toString().trim();
+    final String rawKelas = (item['kelas'] ?? '-').toString().trim();
+    final String formattedKelas = _formatClassDisplay(rawKelas);
+    final String mapel = (item['mataPelajaran'] ??
+            item['mapel'] ??
+            item['mata_pelajaran'] ??
+            'Mata Pelajaran')
+        .toString()
+        .trim();
+    final String ruang =
+        (item['ruangan'] ?? item['ruang'] ?? formattedKelas).toString().trim();
+    final String waktu = _formatTimeRangeWita(item);
+
+    final bool isToday = hari.toLowerCase() == todayName.toLowerCase();
+    final bool isSelectedClass = normActiveClass.isNotEmpty &&
+        ClassService.normalizeClassName(rawKelas) == normActiveClass;
+
+    final String guruNama = (item['guru_nama'] ??
+            item['guruName'] ??
+            item['nama_guru'] ??
+            item['guru'] ??
+            widget.teacherName)
+        .toString()
+        .trim();
+    final String kategoriJadwal =
+        (item['kategori_jadwal'] ?? item['kategoriJadwal'] ?? '')
+            .toString()
+            .trim();
+    final ScheduleTeacherDisplay teacherInfo =
+        ScheduleFormatHelper.formatTeacherInfo(guruNama);
+
+    return _buildScheduleCard(
+      hari: hari,
+      mapel: mapel,
+      teacherInfo: teacherInfo,
+      kelasDisplay: formattedKelas,
+      kategoriJadwal: kategoriJadwal,
+      waktuWita: waktu,
+      ruangan: ruang,
+      isToday: isToday,
+      isSelectedClass: isSelectedClass,
+      onTap: () {
+        Navigator.of(context).pop(formattedKelas);
+      },
     );
   }
 

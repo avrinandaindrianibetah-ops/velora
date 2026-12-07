@@ -2,13 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/responsive_layout.dart';
 import '../../core/utils/schedule_format_helper.dart';
 import '../../data/repositories/class_service.dart';
 import '../../data/repositories/schedule_import_service.dart';
 import '../../data/repositories/subject_service.dart';
 import '../../services/teacher_schedule_sync_service.dart';
 import '../../widgets/pickers/grouped_class_picker.dart';
-import '../../widgets/common/responsive_container.dart';
+import '../../widgets/common/velora_desktop_components.dart';
+import '../../widgets/common/velora_responsive_containers.dart';
 import 'admin_classes_screen.dart';
 import 'widgets/auto_link_preview_sheet.dart';
 import 'widgets/teacher_sync_preview_sheet.dart';
@@ -919,26 +921,67 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
 
             return Scaffold(
               backgroundColor: _bgSoft,
-              appBar: AppBar(
-                backgroundColor: _navyDark,
-                elevation: 0,
-                titleSpacing: 0,
-                leading: IconButton(
-                  tooltip: 'Kembali',
-                  icon: const Icon(
-                    Icons.arrow_back_rounded,
-                    color: Colors.white,
-                    size: 22,
-                  ),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-                title: AppTypography.buildAppBarTitle(
-                  title: 'Kelola Jadwal Pelajaran',
-                  subtitle: 'SMA Negeri 2 Tondano • Jadwal Kelas',
-                  titleFontSize: 17.5,
-                  subtitleFontSize: 11.5,
-                ),
-                actions: [
+              appBar: VeloraAdaptivePageHeader(
+                title: 'Kelola Jadwal Pelajaran',
+                subtitle: 'SMA Negeri 2 Tondano • Jadwal Kelas Senin–Jumat',
+                desktopActions: [
+                  if (hasClasses) ...[
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _navyDark,
+                        side: const BorderSide(color: Color(0xFFCBD5E1)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: () => _openAutoLinkPreviewSheet(
+                        activeKelas: activeKelas,
+                        allScheduleDocs: scheduleDocs,
+                        allUserDocs: userDocs,
+                      ),
+                      icon: const Icon(Icons.link_rounded, size: 17),
+                      label: const Text('Tautkan Guru'),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _navyDark,
+                        side: const BorderSide(color: Color(0xFFCBD5E1)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: () => _openTeacherSyncPreviewSheet(
+                        allScheduleDocs: scheduleDocs,
+                        allUserDocs: userDocs,
+                      ),
+                      icon: const Icon(Icons.sync_rounded, size: 17),
+                      label: const Text('Sinkron Jadwal'),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _navyDark,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: () => _openAddScheduleDialog(
+                        initialKelas: activeKelas,
+                        availableClasses: availableClasses,
+                        availableSubjects: availableSubjects,
+                        teachers: teachers,
+                      ),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('Tambah Jadwal'),
+                    ),
+                  ],
+                ],
+                mobileActions: [
                   if (hasClasses)
                     PopupMenuButton<String>(
                       tooltip: 'Opsi Jadwal',
@@ -1019,7 +1062,7 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
                     ),
                 ],
               ),
-              floatingActionButton: hasClasses
+              floatingActionButton: (hasClasses && ResponsiveLayout.isMobile(context))
                   ? FloatingActionButton.extended(
                       backgroundColor: const Color(0xFF1D6CE0),
                       foregroundColor: Colors.white,
@@ -1044,7 +1087,8 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
                       ),
                     )
                   : null,
-              body: ResponsiveContainer(
+              body: ResponsivePageContainer(
+                type: ResponsivePageWidth.wide,
                 child: classesSnapshot.connectionState ==
                             ConnectionState.waiting &&
                         !hasClasses
@@ -1363,25 +1407,246 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
                                     ),
                                   ),
                                 )
-                              : ListView.builder(
-                                  physics:
-                                      const AlwaysScrollableScrollPhysics(),
-                                  padding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    0,
-                                    16,
-                                    96,
-                                  ),
-                                  itemCount: daySchedules.length,
-                                  itemBuilder: (context, index) =>
-                                      _buildAdminScheduleCard(
-                                    doc: daySchedules[index],
-                                    activeKelas: activeKelas,
-                                    availableClasses: availableClasses,
-                                    availableSubjects: availableSubjects,
-                                    teachers: teachers,
-                                  ),
-                                ),
+                              : ResponsiveLayout.isDesktop(context)
+                                  ? SingleChildScrollView(
+                                      physics:
+                                          const AlwaysScrollableScrollPhysics(),
+                                      padding: EdgeInsets.fromLTRB(
+                                        ResponsiveLayout.horizontalPadding(
+                                          context,
+                                        ),
+                                        0,
+                                        ResponsiveLayout.horizontalPadding(
+                                          context,
+                                        ),
+                                        96,
+                                      ),
+                                      child: DesktopDataTableCard(
+                                        columns: const <DesktopTableColumn>[
+                                          DesktopTableColumn(
+                                            label: 'Waktu (WITA)',
+                                            flex: 16,
+                                          ),
+                                          DesktopTableColumn(
+                                            label: 'Mata Pelajaran',
+                                            flex: 26,
+                                          ),
+                                          DesktopTableColumn(
+                                            label: 'Guru Pengampu',
+                                            flex: 24,
+                                          ),
+                                          DesktopTableColumn(
+                                            label: 'Kategori & Ruangan',
+                                            flex: 20,
+                                          ),
+                                          DesktopTableColumn(
+                                            label: 'Aksi',
+                                            fixedWidth: 120,
+                                            alignment: Alignment.centerRight,
+                                          ),
+                                        ],
+                                        rows: daySchedules.map((doc) {
+                                          final Map<String, dynamic> data =
+                                              doc.data();
+                                          final String mapel = (data[
+                                                      'mataPelajaran'] ??
+                                                  data['mapel'] ??
+                                                  data['mata_pelajaran'] ??
+                                                  'Mata Pelajaran')
+                                              .toString()
+                                              .trim();
+                                          final String rawGuruNama = (data[
+                                                      'guru_nama'] ??
+                                                  data['guruName'] ??
+                                                  data['nama_guru'] ??
+                                                  data['guru'] ??
+                                                  '')
+                                              .toString()
+                                              .trim();
+                                          final ScheduleTeacherDisplay
+                                              teacherInfo =
+                                              ScheduleFormatHelper
+                                                  .formatTeacherInfo(
+                                            rawGuruNama,
+                                          );
+                                          final String rawRuang =
+                                              (data['ruangan'] ??
+                                                      data['ruang'] ??
+                                                      activeKelas)
+                                                  .toString()
+                                                  .trim();
+                                          final String kategoriJadwal =
+                                              (data['kategori_jadwal'] ??
+                                                      data['kategoriJadwal'] ??
+                                                      '')
+                                                  .toString()
+                                                  .trim();
+                                          final String badgeLabel =
+                                              ScheduleFormatHelper
+                                                  .formatCategoryRoomBadge(
+                                            kategoriJadwal: kategoriJadwal,
+                                            ruangan: rawRuang,
+                                            fallbackKelas: activeKelas,
+                                          );
+                                          final String waktu =
+                                              _formatTimeRange(data);
+
+                                          return DesktopTableRowData(
+                                            onTap: () =>
+                                                _openEditScheduleDialog(
+                                              docId: doc.id,
+                                              initialData: data,
+                                              initialKelas: activeKelas,
+                                              availableClasses:
+                                                  availableClasses,
+                                              availableSubjects:
+                                                  availableSubjects,
+                                              teachers: teachers,
+                                            ),
+                                            cells: <Widget>[
+                                              Text(
+                                                waktu,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AppTypography.dataValue(
+                                                  fontSize: 12.5,
+                                                  color: _navyDark,
+                                                ),
+                                              ),
+                                              Text(
+                                                mapel,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AppTypography.dataValue(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  color:
+                                                      AppTypography.inkHeading,
+                                                ),
+                                              ),
+                                              Text(
+                                                teacherInfo.label,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AppTypography.supporting(
+                                                  fontSize: 12.5,
+                                                  color: teacherInfo.isLinked
+                                                      ? AppTypography
+                                                          .inkSecondary
+                                                      : AppTypography.inkMuted,
+                                                ),
+                                              ),
+                                              Text(
+                                                badgeLabel,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AppTypography.supporting(
+                                                  fontSize: 12.5,
+                                                  color: AppTypography
+                                                      .inkSecondary,
+                                                ),
+                                              ),
+                                              Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.end,
+                                                children: [
+                                                  DesktopGhostAction(
+                                                    label: 'Edit',
+                                                    color: _brightBlue,
+                                                    onPressed: () =>
+                                                        _openEditScheduleDialog(
+                                                      docId: doc.id,
+                                                      initialData: data,
+                                                      initialKelas: activeKelas,
+                                                      availableClasses:
+                                                          availableClasses,
+                                                      availableSubjects:
+                                                          availableSubjects,
+                                                      teachers: teachers,
+                                                    ),
+                                                  ),
+                                                  DesktopGhostAction(
+                                                    label: 'Hapus',
+                                                    color: _dangerRed,
+                                                    onPressed: () =>
+                                                        _confirmDeleteSchedule(
+                                                      docId: doc.id,
+                                                      mapel: mapel,
+                                                      kelas: activeKelas,
+                                                      hari: _selectedHari,
+                                                      waktu: waktu,
+                                                      guruId: (data['guruId'] ??
+                                                              data['guru_id'] ??
+                                                              data[
+                                                                  'guru_uid'] ??
+                                                              '')
+                                                          .toString()
+                                                          .trim(),
+                                                      guruName: rawGuruNama,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          );
+                                        }).toList(),
+                                      ),
+                                    )
+                                  : (!ResponsiveLayout.isMobile(context))
+                                  ? SingleChildScrollView(
+                                      physics:
+                                          const AlwaysScrollableScrollPhysics(),
+                                      padding: EdgeInsets.fromLTRB(
+                                        ResponsiveLayout.horizontalPadding(
+                                          context,
+                                        ),
+                                        0,
+                                        ResponsiveLayout.horizontalPadding(
+                                          context,
+                                        ),
+                                        96,
+                                      ),
+                                      child: ResponsiveCardGrid(
+                                        mobileColumns: 1,
+                                        tabletColumns: 2,
+                                        desktopColumns: 2,
+                                        spacing: 12,
+                                        runSpacing: 10,
+                                        children: daySchedules
+                                            .map(
+                                              (doc) => _buildAdminScheduleCard(
+                                                doc: doc,
+                                                activeKelas: activeKelas,
+                                                availableClasses:
+                                                    availableClasses,
+                                                availableSubjects:
+                                                    availableSubjects,
+                                                teachers: teachers,
+                                              ),
+                                            )
+                                            .toList(),
+                                      ),
+                                    )
+                                  : ListView.builder(
+                                      physics:
+                                          const AlwaysScrollableScrollPhysics(),
+                                      padding: const EdgeInsets.fromLTRB(
+                                        16,
+                                        0,
+                                        16,
+                                        96,
+                                      ),
+                                      itemCount: daySchedules.length,
+                                      itemBuilder: (context, index) =>
+                                          _buildAdminScheduleCard(
+                                        doc: daySchedules[index],
+                                        activeKelas: activeKelas,
+                                        availableClasses: availableClasses,
+                                        availableSubjects: availableSubjects,
+                                        teachers: teachers,
+                                      ),
+                                    ),
                     ),
                   ),
                 ],
@@ -1943,31 +2208,454 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final bool hasTeachers = widget.teachers.isNotEmpty;
-
-    return Scaffold(
-      backgroundColor: _bgSoft,
-      appBar: AppBar(
-        backgroundColor: _navyDark,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Kembali',
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-          onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
+  Widget _buildSaveButton({bool compact = false}) {
+    return SizedBox(
+      height: compact ? 40 : 48,
+      child: ElevatedButton.icon(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: _navyDark,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          padding: EdgeInsets.symmetric(horizontal: compact ? 16 : 20),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(compact ? 10 : 12),
+          ),
         ),
-        titleSpacing: 0,
-        title: AppTypography.buildAppBarTitle(
-          title: _isEdit ? 'Edit Jadwal Pelajaran' : 'Tambah Jadwal Pelajaran',
-          subtitle: 'SMA Negeri 2 Tondano • Senin–Jumat',
+        onPressed: _isSaving ? null : _handleSave,
+        icon: _isSaving
+            ? const SizedBox(
+                width: 17,
+                height: 17,
+                child: CircularProgressIndicator(
+                  color: Colors.white,
+                  strokeWidth: 2,
+                ),
+              )
+            : const Icon(Icons.save_outlined, size: 18),
+        label: Text(
+          _isEdit ? 'Simpan Perubahan' : 'Simpan Jadwal',
+          style: AppTypography.button(
+            fontSize: compact ? 13.5 : 14.5,
+            color: Colors.white,
+          ),
         ),
       ),
-      body: ResponsiveContainer(
-        maxWidth: 760,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isDesktop = ResponsiveLayout.isDesktop(context);
+    final bool hasTeachers = widget.teachers.isNotEmpty;
+    final String previewKelas =
+        widget.availableClasses.contains(_selectedKelas)
+            ? _selectedKelas
+            : widget.availableClasses.first;
+    final String previewTime =
+        '${_formatHHmm(_jamMulai)} – ${_formatHHmm(_jamSelesai)} WITA';
+
+    final Widget classSelector = GroupedClassSelectorField(
+      classes: widget.availableClasses,
+      selectedClass: previewKelas,
+      labelText: 'Kelas',
+      hintText: 'Pilih kelas',
+      enabled: !_isSaving,
+      fillColor: const Color(0xFFF8FAFC),
+      borderRadius: 12,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      validator: (value) => (value == null || value.trim().isEmpty)
+          ? 'Pilih kelas terlebih dahulu'
+          : null,
+      onChanged: (value) {
+        setState(() {
+          _selectedKelas = value;
+          final String nextAutoRoom = _defaultRoomFromClass(value);
+          if (_ruangCtrl.text.trim().isEmpty ||
+              _ruangCtrl.text.trim() == _lastAutoRoom) {
+            _ruangCtrl.text = nextAutoRoom;
+          }
+          _lastAutoRoom = nextAutoRoom;
+          _bannerError = null;
+        });
+      },
+    );
+
+    final Widget daySelector = DropdownButtonFormField<String>(
+      initialValue: _selectedHari,
+      isExpanded: true,
+      decoration: _inputDecoration(
+        label: 'Hari',
+        icon: Icons.today_outlined,
+      ),
+      items: _daftarHari
+          .map(
+            (hari) => DropdownMenuItem<String>(value: hari, child: Text(hari)),
+          )
+          .toList(),
+      validator: (value) => (value == null || value.trim().isEmpty)
+          ? 'Pilih hari terlebih dahulu'
+          : null,
+      onChanged: _isSaving
+          ? null
+          : (value) {
+              if (value != null) {
+                setState(() {
+                  _selectedHari = value;
+                  _bannerError = null;
+                });
+              }
+            },
+    );
+
+    final Widget subjectSelector = Builder(
+      builder: (context) {
+        final List<String> allSubjects =
+            List<String>.from(widget.availableSubjects);
+        if (_selectedMapel != null &&
+            _selectedMapel!.isNotEmpty &&
+            !allSubjects.contains(_selectedMapel)) {
+          allSubjects.insert(0, _selectedMapel!);
+        }
+        return DropdownButtonFormField<String>(
+          key: ValueKey<String>('mapel_${_selectedMapel ?? ''}'),
+          initialValue:
+              allSubjects.contains(_selectedMapel) ? _selectedMapel : null,
+          isExpanded: true,
+          hint: const Text(
+            'Pilih mata pelajaran',
+            style: TextStyle(fontSize: 14, color: Color(0xFF94A3B8)),
+          ),
+          decoration: _inputDecoration(
+            label: 'Mata Pelajaran',
+            icon: Icons.menu_book_outlined,
+          ),
+          items: allSubjects
+              .map(
+                (mapel) => DropdownMenuItem<String>(
+                  value: mapel,
+                  child: Text(mapel, overflow: TextOverflow.ellipsis),
+                ),
+              )
+              .toList(),
+          validator: (value) => (value == null || value.trim().isEmpty)
+              ? 'Pilih mata pelajaran terlebih dahulu'
+              : null,
+          onChanged: _isSaving
+              ? null
+              : (value) {
+                  setState(() {
+                    _selectedMapel = value;
+                    if ((value ?? '').toLowerCase().contains('informatika') &&
+                        (_ruangCtrl.text.trim().isEmpty ||
+                            _ruangCtrl.text.trim() == _lastAutoRoom)) {
+                      _ruangCtrl.text = 'Lab Komputer';
+                    }
+                    _bannerError = null;
+                  });
+                },
+        );
+      },
+    );
+
+    final Widget teacherSelector = hasTeachers
+        ? Builder(
+            builder: (context) {
+              final _TeacherOption? currentTeacher = _selectedTeacher;
+              final bool currentMatches = currentTeacher != null &&
+                  _teacherMatchesSubject(currentTeacher, _selectedMapel);
+
+              return Material(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: _isSaving
+                      ? null
+                      : () => _openTeacherPickerSheet(
+                            _sortedTeachersForSubject(_selectedMapel),
+                          ),
+                  child: InputDecorator(
+                    decoration: _inputDecoration(
+                      label: 'Guru Pengampu (Opsional)',
+                      icon: Icons.co_present_outlined,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: currentTeacher == null
+                              ? Text(
+                                  'Belum ditetapkan',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.body(
+                                    fontSize: 13.5,
+                                    color: AppTypography.inkMuted,
+                                  ),
+                                )
+                              : Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        currentTeacher.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTypography.body(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: _navyDark,
+                                        ),
+                                      ),
+                                    ),
+                                    if (currentMatches) ...[
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        'Sesuai bidang',
+                                        style: AppTypography.subtitle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: const Color(0xFF0F766E),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                        ),
+                        const SizedBox(width: 6),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 20,
+                          color: AppTypography.inkMuted,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          )
+        : Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFCBD5E1)),
+            ),
+            child: const Text(
+              'Belum ada akun Guru aktif di sistem. Jadwal dapat disimpan terlebih dahulu dengan status Guru belum ditetapkan.',
+              style: TextStyle(
+                fontSize: 12,
+                color: Color(0xFF475569),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          );
+
+    final Widget formCard = Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(isDesktop ? 26 : 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(isDesktop ? 14 : 16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.calendar_month_rounded,
+                size: 19,
+                color: _navyDark,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Rincian Jadwal Pelajaran',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.sectionTitle(
+                    fontSize: isDesktop ? 16 : 14.5,
+                    color: AppTypography.inkHeading,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          VeloraFormFieldRow(left: classSelector, right: daySelector),
+          const SizedBox(height: 16),
+          VeloraFormFieldRow(left: subjectSelector, right: teacherSelector),
+          const SizedBox(height: 18),
+          Text(
+            'Jam Pelajaran (WITA)',
+            style: AppTypography.subtitle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppTypography.inkHeading,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _buildTimePickerBox(
+                  label: 'Jam Mulai',
+                  timeText: _formatHHmm(_jamMulai),
+                  hasError: _timeError != null,
+                  onTap: _isSaving ? null : () => _pickTime(isStart: true),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: _buildTimePickerBox(
+                  label: 'Jam Selesai',
+                  timeText: _formatHHmm(_jamSelesai),
+                  hasError: _timeError != null,
+                  onTap: _isSaving ? null : () => _pickTime(isStart: false),
+                ),
+              ),
+            ],
+          ),
+          if (_timeError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, left: 6),
+              child: Text(
+                _timeError!,
+                style: const TextStyle(
+                  color: _dangerRed,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          const SizedBox(height: 16),
+          TextFormField(
+            controller: _ruangCtrl,
+            enabled: !_isSaving,
+            decoration: _inputDecoration(
+              label: 'Ruangan',
+              hint: 'Masukkan nama ruangan',
+              icon: Icons.meeting_room_outlined,
+            ),
+            validator: (value) {
+              if ((value ?? '').trim().isEmpty) {
+                return 'Ruang kelas wajib diisi';
+              }
+              return null;
+            },
+            onChanged: (_) {
+              setState(() {
+                if (_bannerError != null) _bannerError = null;
+              });
+            },
+          ),
+          if (isDesktop)
+            VeloraFormActionFooter(
+              helperNote:
+                  'Sistem otomatis memeriksa bentrok jam kelas dan guru pengampu.',
+              onCancel: _isSaving ? null : () => Navigator.of(context).pop(),
+              primaryAction: _buildSaveButton(),
+            ),
+        ],
+      ),
+    );
+
+    Widget previewRow(String k, String v) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          children: <Widget>[
+            SizedBox(
+              width: 96,
+              child: Text(
+                k,
+                style: AppTypography.supporting(
+                  fontSize: 12.5,
+                  color: AppTypography.inkMuted,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                v,
+                textAlign: TextAlign.right,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.dataValue(
+                  fontSize: 13,
+                  color: AppTypography.inkHeading,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final Widget previewPanel = Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text('RINGKASAN SESI JADWAL', style: AppTypography.groupLabel()),
+          const SizedBox(height: 14),
+          Text(
+            _selectedMapel?.isNotEmpty == true
+                ? _selectedMapel!
+                : 'Mata Pelajaran Belum Dipilih',
+            style: AppTypography.sectionTitle(
+              fontSize: 17,
+              color: AppTypography.inkHeading,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '$previewKelas • $_selectedHari',
+            style: AppTypography.subtitle(
+              fontSize: 13,
+              color: AppTypography.inkSecondary,
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+          const SizedBox(height: 8),
+          previewRow('Waktu', previewTime),
+          previewRow(
+            'Guru',
+            _selectedTeacher?.name ?? 'Belum ditetapkan',
+          ),
+          previewRow(
+            'Ruangan',
+            _ruangCtrl.text.trim().isNotEmpty ? _ruangCtrl.text.trim() : '-',
+          ),
+        ],
+      ),
+    );
+
+    return PopScope(
+      canPop: !_isSaving,
+      child: Scaffold(
+      backgroundColor: isDesktop ? const Color(0xFFF8FAFC) : _bgSoft,
+      appBar: VeloraAdaptivePageHeader(
+        title: _isEdit ? 'Edit Jadwal Pelajaran' : 'Tambah Jadwal Pelajaran',
+        subtitle: 'SMA Negeri 2 Tondano • Senin–Jumat',
+        backEnabled: !_isSaving,
+        onBack: () => Navigator.of(context).maybePop(),
+      ),
+      body: SingleChildScrollView(
+        padding: EdgeInsets.symmetric(
+          horizontal: ResponsiveLayout.horizontalPadding(context),
+          vertical: isDesktop ? 24 : 16,
+        ),
+        child: ResponsivePageContainer(
+          type: ResponsivePageWidth.form,
           child: Form(
             key: _formKey,
             autovalidateMode: AutovalidateMode.onUserInteraction,
@@ -1983,7 +2671,7 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
                     ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFEF2F2),
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: const Color(0xFFFCA5A5)),
                     ),
                     child: Row(
@@ -2008,410 +2696,32 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                 ],
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Column(
+                if (isDesktop)
+                  Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(
-                            Icons.calendar_month_rounded,
-                            size: 18,
-                            color: _navyDark,
-                          ),
-                          SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Rincian Jadwal Pelajaran',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.bold,
-                                color: _navyDark,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-
-                      // 1. KELAS (Modal Bottom Sheet Tergrup per Tingkat)
-                      GroupedClassSelectorField(
-                        classes: widget.availableClasses,
-                        selectedClass: widget.availableClasses
-                                .contains(_selectedKelas)
-                            ? _selectedKelas
-                            : widget.availableClasses.first,
-                        labelText: 'Kelas',
-                        hintText: 'Pilih kelas',
-                        enabled: !_isSaving,
-                        fillColor: _bgSoft,
-                        borderRadius: 14,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 13,
-                        ),
-                        validator: (value) =>
-                            (value == null || value.trim().isEmpty)
-                                ? 'Pilih kelas terlebih dahulu'
-                                : null,
-                        onChanged: (value) {
-                          setState(() {
-                            _selectedKelas = value;
-                            final String nextAutoRoom =
-                                _defaultRoomFromClass(value);
-                            if (_ruangCtrl.text.trim().isEmpty ||
-                                _ruangCtrl.text.trim() == _lastAutoRoom) {
-                              _ruangCtrl.text = nextAutoRoom;
-                            }
-                            _lastAutoRoom = nextAutoRoom;
-                            _bannerError = null;
-                          });
-                        },
-                      ),
-                      const SizedBox(height: 14),
-
-                      // 2. HARI
-                      DropdownButtonFormField<String>(
-                        initialValue: _selectedHari,
-                        isExpanded: true,
-                        decoration: _inputDecoration(
-                          label: 'Hari',
-                          icon: Icons.today_outlined,
-                        ),
-                        items: _daftarHari
-                            .map(
-                              (hari) => DropdownMenuItem<String>(
-                                value: hari,
-                                child: Text(hari),
-                              ),
-                            )
-                            .toList(),
-                        validator: (value) =>
-                            (value == null || value.trim().isEmpty)
-                                ? 'Pilih hari terlebih dahulu'
-                                : null,
-                        onChanged: _isSaving
-                            ? null
-                            : (value) {
-                                if (value != null) {
-                                  setState(() {
-                                    _selectedHari = value;
-                                    _bannerError = null;
-                                  });
-                                }
-                              },
-                      ),
-                      const SizedBox(height: 14),
-
-                      // 3. MATA PELAJARAN (Bebas seluruh mapel, tidak pernah terkunci oleh guru)
-                      Builder(
-                        builder: (context) {
-                          final List<String> allSubjects =
-                              List<String>.from(widget.availableSubjects);
-                          if (_selectedMapel != null &&
-                              _selectedMapel!.isNotEmpty &&
-                              !allSubjects.contains(_selectedMapel)) {
-                            allSubjects.insert(0, _selectedMapel!);
-                          }
-                          return DropdownButtonFormField<String>(
-                            key: ValueKey<String>(
-                              'mapel_${_selectedMapel ?? ''}',
-                            ),
-                            initialValue: allSubjects.contains(_selectedMapel)
-                                ? _selectedMapel
-                                : null,
-                            isExpanded: true,
-                            hint: const Text(
-                              'Pilih mata pelajaran',
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: Color(0xFF94A3B8),
-                              ),
-                            ),
-                            decoration: _inputDecoration(
-                              label: 'Mata Pelajaran',
-                              icon: Icons.menu_book_outlined,
-                            ),
-                            items: allSubjects
-                                .map(
-                                  (mapel) => DropdownMenuItem<String>(
-                                    value: mapel,
-                                    child: Text(
-                                      mapel,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                            validator: (value) =>
-                                (value == null || value.trim().isEmpty)
-                                    ? 'Pilih mata pelajaran terlebih dahulu'
-                                    : null,
-                            onChanged: _isSaving
-                                ? null
-                                : (value) {
-                                    setState(() {
-                                      _selectedMapel = value;
-                                      if ((value ?? '')
-                                              .toLowerCase()
-                                              .contains('informatika') &&
-                                          (_ruangCtrl.text.trim().isEmpty ||
-                                              _ruangCtrl.text.trim() ==
-                                                  _lastAutoRoom)) {
-                                        _ruangCtrl.text = 'Lab Komputer';
-                                      }
-                                      _bannerError = null;
-                                    });
-                                  },
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 14),
-
-                      // 4. GURU PENGAMPU (Semua guru aktif, sheet dengan pencarian + smart sorting)
-                      if (hasTeachers)
-                        Builder(
-                          builder: (context) {
-                            final _TeacherOption? currentTeacher =
-                                _selectedTeacher;
-                            final bool currentMatches = currentTeacher != null &&
-                                _teacherMatchesSubject(
-                                  currentTeacher,
-                                  _selectedMapel,
-                                );
-
-                            return Material(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(12),
-                                onTap: _isSaving
-                                    ? null
-                                    : () => _openTeacherPickerSheet(
-                                          _sortedTeachersForSubject(
-                                            _selectedMapel,
-                                          ),
-                                        ),
-                                child: InputDecorator(
-                                  decoration: _inputDecoration(
-                                    label: 'Guru Pengampu (Opsional)',
-                                    icon: Icons.co_present_outlined,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: currentTeacher == null
-                                            ? Text(
-                                                'Belum ditetapkan',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: AppTypography.body(
-                                                  fontSize: 13.5,
-                                                  color: AppTypography.inkMuted,
-                                                ),
-                                              )
-                                            : Row(
-                                                children: [
-                                                  Expanded(
-                                                    child: Text(
-                                                      currentTeacher.name,
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: AppTypography.body(
-                                                        fontSize: 13.5,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        color: _navyDark,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  if (currentMatches) ...[
-                                                    const SizedBox(width: 6),
-                                                    Text(
-                                                      'Sesuai bidang',
-                                                      style: AppTypography
-                                                          .subtitle(
-                                                        fontSize: 11,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        color: const Color(
-                                                          0xFF0F766E,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ],
-                                              ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      const Icon(
-                                        Icons.keyboard_arrow_down_rounded,
-                                        size: 20,
-                                        color: AppTypography.inkMuted,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        )
-                      else
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFFCBD5E1)),
-                          ),
-                          child: const Text(
-                            'Belum ada akun Guru aktif di sistem. Jadwal dapat disimpan terlebih dahulu dengan status Guru belum ditetapkan.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF475569),
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: 16),
-
-                      // 5. JAM MULAI & JAM SELESAI (Time Picker HH:mm)
-                      const Text(
-                        'Jam Pelajaran (WITA)',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.bold,
-                          color: _navyDark,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _buildTimePickerBox(
-                              label: 'Jam Mulai',
-                              timeText: _formatHHmm(_jamMulai),
-                              hasError: _timeError != null,
-                              onTap: _isSaving
-                                  ? null
-                                  : () => _pickTime(isStart: true),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: _buildTimePickerBox(
-                              label: 'Jam Selesai',
-                              timeText: _formatHHmm(_jamSelesai),
-                              hasError: _timeError != null,
-                              onTap: _isSaving
-                                  ? null
-                                  : () => _pickTime(isStart: false),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (_timeError != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6, left: 6),
-                          child: Text(
-                            _timeError!,
-                            style: const TextStyle(
-                              color: _dangerRed,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: 16),
-
-                      // 6. RUANG KELAS (Otomatis mengikuti kelas, bisa diubah jika di Lab)
-                      TextFormField(
-                        controller: _ruangCtrl,
-                        enabled: !_isSaving,
-                        decoration: _inputDecoration(
-                          label: 'Ruangan',
-                          hint: 'Masukkan nama ruangan',
-                          icon: Icons.meeting_room_outlined,
-                        ),
-                        validator: (value) {
-                          if ((value ?? '').trim().isEmpty) {
-                            return 'Ruang kelas wajib diisi';
-                          }
-                          return null;
-                        },
-                        onChanged: (_) {
-                          if (_bannerError != null) {
-                            setState(() => _bannerError = null);
-                          }
-                        },
-                      ),
+                    children: <Widget>[
+                      Expanded(flex: 8, child: formCard),
+                      const SizedBox(width: 24),
+                      Expanded(flex: 4, child: previewPanel),
                     ],
-                  ),
-                ),
+                  )
+                else
+                  formCard,
               ],
             ),
           ),
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
-          ),
-          child: ResponsiveContainer(
-            maxWidth: 760,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      bottomNavigationBar: isDesktop
+          ? null
+          : VeloraFormBottomBar(
               child: SizedBox(
                 width: double.infinity,
-                height: 48,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _navyDark,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: _isSaving ? null : _handleSave,
-                  icon: _isSaving
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2,
-                          ),
-                        )
-                      : const Icon(Icons.save_outlined, size: 19),
-                  label: Text(
-                    _isEdit ? 'Simpan Perubahan' : 'Simpan Jadwal',
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
+                child: _buildSaveButton(),
               ),
             ),
-          ),
-        ),
       ),
     );
   }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_typography.dart';
+import '../../services/biometric_service.dart';
 
 class ProfileSharedWidgets {
   ProfileSharedWidgets._();
@@ -514,6 +515,167 @@ class ProfileSharedWidgets {
             color: AppTypography.inkMuted,
           ),
         ),
+      ),
+    );
+  }
+
+  static Widget buildSecuritySettingsCard(BuildContext context) {
+    return const _BiometricSecurityCard();
+  }
+}
+
+class _BiometricSecurityCard extends StatefulWidget {
+  const _BiometricSecurityCard();
+
+  @override
+  State<_BiometricSecurityCard> createState() => _BiometricSecurityCardState();
+}
+
+class _BiometricSecurityCardState extends State<_BiometricSecurityCard> {
+  bool _isLoading = true;
+  bool _isAvailable = false;
+  bool _isEnabled = false;
+  bool _isUpdating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadState();
+  }
+
+  Future<void> _loadState() async {
+    final bool available = await BiometricService.isBiometricAvailable();
+    final bool enabled = available
+        ? await BiometricService.isBiometricEnabled()
+        : false;
+    if (!mounted) return;
+    setState(() {
+      _isAvailable = available;
+      _isEnabled = enabled;
+      _isLoading = false;
+    });
+  }
+
+  Future<void> _onToggle(bool nextValue) async {
+    if (_isUpdating) return;
+    setState(() => _isUpdating = true);
+    try {
+      if (nextValue) {
+        final bool verified = await BiometricService.authenticate(
+          reason:
+              'Verifikasi identitas Anda untuk mengaktifkan kunci biometrik VELORA',
+        );
+        if (!verified) {
+          if (mounted) {
+            setState(() => _isUpdating = false);
+          }
+          return;
+        }
+      }
+      await BiometricService.setBiometricEnabled(nextValue);
+      if (!mounted) return;
+      setState(() {
+        _isEnabled = nextValue;
+        _isUpdating = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor:
+              nextValue ? ProfileSharedWidgets.greenSuccess : ProfileSharedWidgets.navyDark,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          content: Text(
+            nextValue
+                ? 'Kunci aplikasi biometrik diaktifkan.'
+                : 'Kunci aplikasi biometrik dinonaktifkan.',
+            style: AppTypography.subtitle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isUpdating = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isLoading || !_isAvailable) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x05000000),
+            blurRadius: 10,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            child: Text(
+              'KEAMANAN',
+              style: AppTypography.groupLabel(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: AppTypography.inkMuted,
+              ),
+            ),
+          ),
+          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+          SwitchListTile(
+            value: _isEnabled,
+            activeThumbColor: ProfileSharedWidgets.greenSuccess,
+            activeTrackColor:
+                ProfileSharedWidgets.greenSuccess.withValues(alpha: 0.35),
+            title: Text(
+              'Kunci Aplikasi Biometrik',
+              style: AppTypography.dataValue(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppTypography.inkHeading,
+              ),
+            ),
+            subtitle: Text(
+              'Gunakan Sidik Jari atau Face ID saat membuka aplikasi',
+              style: AppTypography.supporting(
+                fontSize: 12,
+                color: AppTypography.inkMuted,
+              ),
+            ),
+            secondary: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEEF2FF),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.fingerprint_rounded,
+                color: ProfileSharedWidgets.brightBlue,
+                size: 22,
+              ),
+            ),
+            onChanged: _isUpdating ? null : _onToggle,
+          ),
+        ],
       ),
     );
   }

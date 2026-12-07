@@ -2,8 +2,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/responsive_layout.dart';
 import '../../data/repositories/class_service.dart';
 import '../../widgets/common/class_level_filter.dart';
+import '../../widgets/common/velora_desktop_components.dart';
+import '../../widgets/common/velora_responsive_containers.dart';
+import 'admin_bulk_import_screen.dart';
 import 'admin_user_form_sheet.dart';
 
 class AdminUsersScreen extends StatefulWidget {
@@ -81,7 +85,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     final String rawRole =
         (data['role'] ?? '').toString().toLowerCase().trim();
     if (rawRole == 'operator') return 'admin';
-    if (rawRole == 'siswa' || rawRole == 'guru' || rawRole == 'admin') {
+    if (rawRole == 'siswa' || rawRole == 'guru' || rawRole == 'admin' || rawRole == 'ortu') {
       return rawRole;
     }
     return rawRole;
@@ -284,20 +288,24 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     final String currentAdminUid =
         FirebaseAuth.instance.currentUser?.uid ?? '';
 
+    final bool isDesktopViewport = ResponsiveLayout.isDesktop(context);
+
     return Scaffold(
       backgroundColor: _bgSoft,
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => AdminUserFormSheet.showAddOptions(context),
-        backgroundColor: const Color(0xFF1D6CE0),
-        foregroundColor: Colors.white,
-        elevation: 3,
-        shape: const StadiumBorder(),
-        icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
-        label: Text(
-          'Tambah',
-          style: AppTypography.button(fontSize: 14, color: Colors.white),
-        ),
-      ),
+      floatingActionButton: isDesktopViewport
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => AdminUserFormSheet.showAddOptions(context),
+              backgroundColor: const Color(0xFF1D6CE0),
+              foregroundColor: Colors.white,
+              elevation: 3,
+              shape: const StadiumBorder(),
+              icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
+              label: Text(
+                'Tambah',
+                style: AppTypography.button(fontSize: 14, color: Colors.white),
+              ),
+            ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: _usersStream,
         builder: (context, snapshot) {
@@ -447,9 +455,294 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                       .length >
                   1;
 
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-            child: Column(
+          final bool isDesktop = ResponsiveLayout.isDesktop(context);
+          final double hPad = ResponsiveLayout.horizontalPadding(context);
+
+          if (isDesktop) {
+            return ResponsivePageContainer(
+              type: ResponsivePageWidth.wide,
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 32),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 1. 4 Kartu KPI Desktop Rata Kiri
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DesktopKpiCard(
+                            label: 'Total Pengguna',
+                            value: '$countTotal',
+                            icon: Icons.groups_outlined,
+                            iconColor: _navyPrimary,
+                            isActive: _selectedRole == 'Semua',
+                            onTap: () => _selectRole('Semua'),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: DesktopKpiCard(
+                            label: 'Siswa',
+                            value: '$countSiswa',
+                            icon: Icons.school_outlined,
+                            iconColor: _brightBlue,
+                            isActive: _selectedRole == 'Siswa',
+                            onTap: () => _selectRole('Siswa'),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: DesktopKpiCard(
+                            label: 'Guru',
+                            value: '$countGuru',
+                            icon: Icons.co_present_outlined,
+                            iconColor: _greenSuccess,
+                            isActive: _selectedRole == 'Guru',
+                            onTap: () => _selectRole('Guru'),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: DesktopKpiCard(
+                            label: 'Admin',
+                            value: '$countAdmin',
+                            icon: Icons.shield_outlined,
+                            iconColor: const Color(0xFF64748B),
+                            isActive: _selectedRole == 'Admin',
+                            onTap: () => _selectRole('Admin'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+
+                    // 2. Filter Toolbar Satu Baris + Tombol Tambah
+                    DesktopFilterToolbar(
+                      options: <DesktopFilterOption>[
+                        DesktopFilterOption(
+                          value: 'Semua',
+                          label: 'Semua',
+                          count: countTotal,
+                        ),
+                        DesktopFilterOption(
+                          value: 'Siswa',
+                          label: 'Siswa',
+                          count: countSiswa,
+                        ),
+                        DesktopFilterOption(
+                          value: 'Guru',
+                          label: 'Guru',
+                          count: countGuru,
+                        ),
+                        DesktopFilterOption(
+                          value: 'Admin',
+                          label: 'Admin',
+                          count: countAdmin,
+                        ),
+                      ],
+                      selectedValue: _selectedRole,
+                      onSelected: _selectRole,
+                      searchController: _searchController,
+                      searchFocusNode: _searchFocusNode,
+                      searchHint: 'Cari nama, NISN, NIP, kelas, atau mapel...',
+                      searchWidth: 320,
+                      onSearchChanged: (String val) =>
+                          setState(() => _searchQuery = val),
+                      onClearSearch: _clearSearch,
+                      trailingAction: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          DropdownButtonHideUnderline(
+                            child: Container(
+                              height: 38,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(9),
+                                border: Border.all(
+                                  color: const Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              child: DropdownButton<String>(
+                                value: _selectedAccountStatus,
+                                isDense: true,
+                                style: AppTypography.subtitle(
+                                  fontSize: 12.5,
+                                  color: AppTypography.inkBody,
+                                ),
+                                items: <DropdownMenuItem<String>>[
+                                  const DropdownMenuItem<String>(
+                                    value: 'Semua',
+                                    child: Text('Semua Status'),
+                                  ),
+                                  const DropdownMenuItem<String>(
+                                    value: 'Aktif',
+                                    child: Text('Aktif'),
+                                  ),
+                                  DropdownMenuItem<String>(
+                                    value: 'Nonaktif',
+                                    child: Text(
+                                      countNonaktif > 0
+                                          ? 'Nonaktif ($countNonaktif)'
+                                          : 'Nonaktif',
+                                    ),
+                                  ),
+                                ],
+                                onChanged: (String? v) {
+                                  if (v != null) {
+                                    setState(() => _selectedAccountStatus = v);
+                                  }
+                                },
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            height: 38,
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: _navyPrimary,
+                                side: const BorderSide(
+                                  color: Color(0xFFCBD5E1),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                              ),
+                              onPressed: () {
+                                Navigator.of(context, rootNavigator: true).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        const AdminBulkImportScreen(),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(
+                                Icons.upload_file_rounded,
+                                size: 17,
+                              ),
+                              label: Text(
+                                'Impor PPDB',
+                                style: AppTypography.subtitle(
+                                  fontSize: 12.5,
+                                  color: _navyPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            height: 38,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: _navyPrimary,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                              ),
+                              onPressed: () =>
+                                  AdminUserFormSheet.showAddOptions(context),
+                              icon: const Icon(Icons.add_rounded, size: 17),
+                              label: Text(
+                                'Tambah Pengguna',
+                                style: AppTypography.button(
+                                  fontSize: 12.5,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    if (showStudentLevelFilter) ...[
+                      const SizedBox(height: 12),
+                      ClassLevelSegmentedFilter(
+                        classes: studentClassSamples,
+                        customCounts: studentLevelCounts,
+                        selectedLevel: effectiveStudentLevel,
+                        onChanged: (ClassLevelFilter next) {
+                          setState(() => _selectedStudentLevel = next);
+                        },
+                      ),
+                    ],
+
+                    if (countNonaktif > 0 &&
+                        (_selectedAccountStatus == 'Nonaktif' ||
+                            _selectedAccountStatus == 'Semua')) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF2F2),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFFECACA)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.person_off_outlined,
+                              size: 17,
+                              color: _dangerRed,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '$countNonaktif akun Nonaktif',
+                                style: AppTypography.subtitle(
+                                  fontSize: 12.5,
+                                  color: const Color(0xFF991B1B),
+                                ),
+                              ),
+                            ),
+                            DesktopGhostAction(
+                              label: _isBulkDeleting
+                                  ? 'Menghapus...'
+                                  : 'Hapus Semua Nonaktif',
+                              icon: Icons.delete_sweep_outlined,
+                              color: _dangerRed,
+                              onPressed: _isBulkDeleting
+                                  ? null
+                                  : () =>
+                                      _confirmDeleteAllNonaktif(nonaktifDocs),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+
+                    // 3. Tabel Data Pengguna Desktop
+                    _buildDesktopUsersTable(
+                      context,
+                      filteredDocs,
+                      currentAdminUid: currentAdminUid,
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          return ResponsivePageContainer(
+            type: ResponsivePageWidth.wide,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(hPad, isDesktop ? 20 : 14, hPad, 0),
+              child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // 1. KOLOM PENCARIAN REAL-TIME MULTI-FIELD
@@ -519,7 +812,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      ...<String>['Semua', 'Siswa', 'Guru', 'Admin'].map(
+                      ...<String>['Semua', 'Siswa', 'Guru', 'Admin', 'Ortu'].map(
                         (String roleLabel) {
                           final bool isSelected = _selectedRole == roleLabel;
                           return Padding(
@@ -883,27 +1176,213 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                             ),
                           ),
                         )
-                      : ListView.builder(
-                          keyboardDismissBehavior:
-                              ScrollViewKeyboardDismissBehavior.onDrag,
-                          padding: const EdgeInsets.only(bottom: 88),
-                          itemCount: filteredDocs.length,
-                          itemBuilder: (context, index) {
-                            final doc = filteredDocs[index];
-                            return _buildUserCard(
+                      : isDesktop
+                          ? _buildDesktopUsersTable(
                               context,
-                              doc.id,
-                              doc.data(),
+                              filteredDocs,
                               currentAdminUid: currentAdminUid,
-                            );
-                          },
-                        ),
+                            )
+                          : ListView.builder(
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              padding: const EdgeInsets.only(bottom: 88),
+                              itemCount: filteredDocs.length,
+                              itemBuilder: (context, index) {
+                                final doc = filteredDocs[index];
+                                return _buildUserCard(
+                                  context,
+                                  doc.id,
+                                  doc.data(),
+                                  currentAdminUid: currentAdminUid,
+                                );
+                              },
+                            ),
                 ),
               ],
+            ),
             ),
           );
         },
       ),
+    );
+  }
+
+  Widget _buildDesktopUsersTable(
+    BuildContext context,
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs, {
+    required String currentAdminUid,
+  }) {
+    return DesktopDataTableCard(
+      columns: const <DesktopTableColumn>[
+        DesktopTableColumn(label: 'Nama & Email', flex: 30),
+        DesktopTableColumn(label: 'Peran', flex: 12),
+        DesktopTableColumn(label: 'NIP / NISN', flex: 18),
+        DesktopTableColumn(label: 'Kelas / Wali Kelas', flex: 22),
+        DesktopTableColumn(label: 'Status', flex: 12),
+        DesktopTableColumn(
+          label: 'Aksi',
+          fixedWidth: 120,
+          alignment: Alignment.centerRight,
+        ),
+      ],
+      emptyIcon: _hasActiveFilters
+          ? Icons.search_off_rounded
+          : Icons.people_outline_rounded,
+      emptyTitle: _hasActiveFilters
+          ? 'Tidak ada pengguna yang cocok dengan filter saat ini'
+          : 'Belum ada pengguna terdaftar',
+      emptySubtitle: _hasActiveFilters
+          ? 'Ubah kata kunci pencarian atau atur ulang filter peran dan status.'
+          : null,
+      emptyAction: _hasActiveFilters
+          ? OutlinedButton.icon(
+              onPressed: _resetAllFilters,
+              icon: const Icon(Icons.restart_alt_rounded, size: 16),
+              label: const Text('Reset Filter'),
+            )
+          : null,
+      rows: docs.map((QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+        final Map<String, dynamic> data = doc.data();
+        final String nama = (data['nama_lengkap'] ??
+                data['nama'] ??
+                data['name'] ??
+                'Tanpa Nama')
+            .toString()
+            .trim();
+        final String email = (data['email'] ?? '-').toString().trim();
+        final String role = _normalizeRole(data);
+        final String idNumber = (data['nisn_anak'] ??
+                data['nisn_nip'] ??
+                data['nis_nip'] ??
+                data['nisn'] ??
+                data['nis'] ??
+                data['nip'] ??
+                '-')
+            .toString()
+            .trim();
+        final String waliKelas = ClassService.normalizeWaliKelasValue(
+          data['wali_kelas'] ?? data['waliKelas'],
+        );
+        final String mapel =
+            (data['mapel'] ?? data['mata_pelajaran'] ?? '').toString().trim();
+        final String studentClass =
+            (data['kelas'] ?? data['className'] ?? data['class'] ?? '-')
+                .toString()
+                .trim();
+
+        final String roleDisplay = role == 'guru'
+            ? 'Guru'
+            : role == 'siswa'
+                ? 'Siswa'
+                : role == 'ortu'
+                    ? 'Wali'
+                    : 'Admin';
+        final String classOrRoleDetail = role == 'guru'
+            ? (waliKelas.isNotEmpty
+                ? 'Wali $waliKelas${mapel.isNotEmpty ? ' • $mapel' : ''}'
+                : (mapel.isNotEmpty ? mapel : 'Guru Pengampu'))
+            : role == 'siswa'
+                ? (studentClass.isNotEmpty ? studentClass : '—')
+                : (role == 'ortu' ? 'Wali Siswa' : 'Administrator');
+
+        final String lowerStatus = _extractAccountStatusLower(data);
+        final DesktopStatusDot statusDot = lowerStatus == 'lulus'
+            ? const DesktopStatusDot(
+                label: 'Lulus',
+                color: Color(0xFF2563EB),
+                textColor: Color(0xFF1E40AF),
+              )
+            : lowerStatus == 'nonaktif'
+                ? const DesktopStatusDot(
+                    label: 'Nonaktif',
+                    color: Color(0xFFEF4444),
+                    textColor: Color(0xFF991B1B),
+                  )
+                : DesktopStatusDot.active();
+        final bool showQuickDelete =
+            (lowerStatus == 'nonaktif' || lowerStatus == 'lulus') &&
+                doc.id != currentAdminUid;
+
+        return DesktopTableRowData(
+          onTap: () => AdminUserFormSheet.showEditUser(context, doc.id, data),
+          cells: <Widget>[
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  nama,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.dataValue(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppTypography.inkHeading,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  email,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.supporting(
+                    fontSize: 11.5,
+                    color: AppTypography.inkMuted,
+                  ),
+                ),
+              ],
+            ),
+            Text(
+              roleDisplay,
+              style: AppTypography.subtitle(
+                fontSize: 12.5,
+                color: _navyPrimary,
+              ),
+            ),
+            Text(
+              idNumber.isEmpty ? '—' : idNumber,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.dataValue(
+                fontSize: 12.5,
+                color: AppTypography.inkSecondary,
+              ),
+            ),
+            Text(
+              classOrRoleDetail,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.supporting(
+                fontSize: 12.5,
+                color: AppTypography.inkSecondary,
+              ),
+            ),
+            statusDot,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                DesktopGhostAction(
+                  label: 'Edit',
+                  color: _brightBlue,
+                  onPressed: () =>
+                      AdminUserFormSheet.showEditUser(context, doc.id, data),
+                ),
+                if (showQuickDelete)
+                  DesktopGhostAction(
+                    label: 'Hapus',
+                    color: _dangerRed,
+                    onPressed: () => AdminUserFormSheet.confirmAndDeleteUser(
+                      context,
+                      docId: doc.id,
+                      nama: nama.isNotEmpty ? nama : 'Pengguna',
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        );
+      }).toList(),
     );
   }
 
@@ -983,7 +1462,8 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
             .toString()
             .trim();
     final String role = _normalizeRole(data);
-    final String idNumber = (data['nisn_nip'] ??
+    final String idNumber = (data['nisn_anak'] ??
+            data['nisn_nip'] ??
             data['nis_nip'] ??
             data['nisn'] ??
             data['nis'] ??
@@ -1015,13 +1495,17 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
             : guruBaseInfo)
         : role == 'siswa'
             ? (hasValidStudentClass ? rawStudentClass : 'Kelas belum diatur')
-            : 'Administrator Sistem';
+            : role == 'ortu'
+                ? 'Orang Tua / Wali'
+                : 'Administrator Sistem';
 
     final String idPrefix = role == 'guru'
         ? 'NIP: '
         : role == 'siswa'
             ? 'NISN: '
-            : 'ID: ';
+            : role == 'ortu'
+                ? 'NISN Anak: '
+                : 'ID: ';
     final bool hasValidId = idNumber.isNotEmpty &&
         idNumber != '-' &&
         idNumber.toLowerCase() != 'null';

@@ -6,11 +6,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/responsive_layout.dart';
 import '../../data/repositories/data_migration_service.dart';
 import '../../data/repositories/security_settings_service.dart';
 import '../../services/device_binding_service.dart';
 import '../../services/notification_service.dart';
 import '../../widgets/common/responsive_container.dart';
+import '../../widgets/common/velora_motion.dart';
 
 class _LoginAccessResult {
   final bool allowed;
@@ -30,10 +32,10 @@ class _LoginAccessResult {
     required String title,
     required String message,
     this.blockedIcon = Icons.phonelink_lock,
-    this.showAsSnackBar = false,
   })  : allowed = false,
         blockedTitle = title,
-        blockedMessage = message;
+        blockedMessage = message,
+        showAsSnackBar = false;
 }
 
 class LoginScreen extends StatefulWidget {
@@ -49,28 +51,70 @@ class _LoginScreenState extends State<LoginScreen> {
 
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final FocusNode _emailFocusNode = FocusNode();
   final FocusNode _passwordFocusNode = FocusNode();
 
   bool _isLoading = false;
   bool _obscurePassword = true;
   bool _rememberMe = false;
+  bool _emailFocused = false;
+  bool _passwordFocused = false;
+  bool _emailHasText = false;
+  bool _passwordHasText = false;
 
-  static const Color navyBlue = Color(0xFF0B2454);
-  static const Color brightBlue = Color(0xFF1769D2);
+  static const Color navyBlue = Color(0xFF0B1F4B);
+  static const Color brightBlue = Color(0xFF1D4ED8);
   static const Color greenSuccess = Color(0xFF19B77A);
   static const Color dangerRed = Color(0xFFDC2626);
 
   @override
   void initState() {
     super.initState();
+    _emailFocusNode.addListener(_onFocusChanged);
+    _passwordFocusNode.addListener(_onFocusChanged);
+    _emailController.addListener(_onTextPresenceChanged);
+    _passwordController.addListener(_onTextPresenceChanged);
     _loadRememberedEmail();
+  }
+
+  void _onFocusChanged() {
+    if (!mounted) return;
+    final bool ef = _emailFocusNode.hasFocus;
+    final bool pf = _passwordFocusNode.hasFocus;
+    if (ef != _emailFocused || pf != _passwordFocused) {
+      setState(() {
+        _emailFocused = ef;
+        _passwordFocused = pf;
+      });
+    }
+  }
+
+  void _onTextPresenceChanged() {
+    if (!mounted) return;
+    final bool eh = _emailController.text.isNotEmpty;
+    final bool ph = _passwordController.text.isNotEmpty;
+    if (eh != _emailHasText || ph != _passwordHasText) {
+      setState(() {
+        _emailHasText = eh;
+        _passwordHasText = ph;
+      });
+    }
   }
 
   @override
   void dispose() {
-    _emailController.dispose();
-    _passwordController.dispose();
-    _passwordFocusNode.dispose();
+    _emailFocusNode
+      ..removeListener(_onFocusChanged)
+      ..dispose();
+    _passwordFocusNode
+      ..removeListener(_onFocusChanged)
+      ..dispose();
+    _emailController
+      ..removeListener(_onTextPresenceChanged)
+      ..dispose();
+    _passwordController
+      ..removeListener(_onTextPresenceChanged)
+      ..dispose();
     super.dispose();
   }
 
@@ -164,32 +208,28 @@ class _LoginScreenState extends State<LoginScreen> {
               .toString()
               .toLowerCase()
               .trim();
-      if (accountStatus == 'nonaktif') {
+      final String academicStatus =
+          (rawData['status_akademik'] ?? '').toString().toLowerCase().trim();
+      if (accountStatus == 'nonaktif' ||
+          accountStatus == 'lulus' ||
+          academicStatus == 'lulus') {
         return const _LoginAccessResult.block(
           title: 'Akses Akun Ditolak',
           message:
-              'Akun ini telah dihapus atau dinonaktifkan oleh Administrator.',
+              'Akun ini berstatus Nonaktif atau Lulus dan tidak dapat mengakses aplikasi. Hubungi Administrator sekolah jika diperlukan.',
           blockedIcon: Icons.block_rounded,
         );
       }
 
-      // Blokir akses role `siswa` di browser (Web)
-      if (kIsWeb && role == 'siswa') {
-        return const _LoginAccessResult.block(
-          title: 'Akses Browser Ditolak',
-          message: _studentWebBlockedMessage,
-          blockedIcon: Icons.smartphone_rounded,
-          showAsSnackBar: true,
-        );
-      }
-
-      // Role Admin, Guru & Operator: lewati sepenuhnya DeviceBindingService (bebas multi-perangkat Mobile & Web)
+      // Role Admin, Guru & Operator: lewati sepenuhnya DeviceBindingService (bebas multi-perangkat Mobile & Web).
+      // Role Siswa tetap melewati validasi maksimal 2 perangkat di Android APK maupun Chrome Web.
       if (!DeviceBindingService.shouldEnforceForRole(role)) {
         return const _LoginAccessResult.allow();
       }
 
-      // Role Siswa (non-Web): hanya diizinkan melalui aplikasi mobile (Android atau iOS)
-      if (!DeviceBindingService.isMobilePlatform) {
+      // Role Siswa: Diizinkan via Web (setelah peringatan Android sebelumnya).
+      // Untuk platform yang tidak mendukung plugin device (Windows/Mac non-web), biarkan akses.
+      if (!DeviceBindingService.isMobilePlatform && !kIsWeb) {
         return const _LoginAccessResult.block(
           title: 'Perangkat Tidak Didukung',
           message:
@@ -226,8 +266,7 @@ class _LoginScreenState extends State<LoginScreen> {
             .timeout(const Duration(seconds: 5));
       } catch (_) {
         currentDevice = CurrentDeviceInfo(
-          deviceId:
-              'VELORA-FALLBACK-${DateTime.now().millisecondsSinceEpoch}',
+          deviceId: 'VELORA-FALLBACK-${DateTime.now().millisecondsSinceEpoch}',
           deviceName: 'Perangkat Terdaftar',
         );
       }
@@ -243,14 +282,12 @@ class _LoginScreenState extends State<LoginScreen> {
       if (existingIndex != -1) {
         // Perangkat sudah terdaftar: tetap izinkan masuk (aman meski batas diturunkan)
         final RegisteredDevice matched = existingDevices[existingIndex];
-        final bool shouldUpgradeName =
-            matched.deviceName == 'Ponsel Android' ||
-                matched.deviceName == 'Perangkat iOS Siswa' ||
-                matched.deviceName == 'Perangkat Terdaftar';
+        final bool shouldUpgradeName = matched.deviceName == 'Ponsel Android' ||
+            matched.deviceName == 'Perangkat iOS Siswa' ||
+            matched.deviceName == 'Perangkat Terdaftar';
         existingDevices[existingIndex] = matched.copyWith(
-          deviceName: shouldUpgradeName
-              ? currentDevice.deviceName
-              : matched.deviceName,
+          deviceName:
+              shouldUpgradeName ? currentDevice.deviceName : matched.deviceName,
           lastActive: Timestamp.now(),
         );
         await userRef.set(
@@ -282,18 +319,23 @@ class _LoginScreenState extends State<LoginScreen> {
         return const _LoginAccessResult.allow();
       }
 
-      // Kuota perangkat sudah >= maxAllowedDevices: tolak masuk dan catat ke audit_trail
-      await FirebaseFirestore.instance.collection('audit_trail').add({
-        'uid': user.uid,
-        'identifier': identifier,
-        'jenis_pelanggaran':
-            'Percobaan Masuk Melebihi Batas $maxAllowedDevices Perangkat (Titip Presensi)',
-        'uuid_terdaftar': existingDevices.map((d) => d.deviceId).join(', '),
-        'perangkat_terdaftar': existingDevices.map((d) => d.deviceId).toList(),
-        'uuid_percobaan': currentDevice.deviceId,
-        'nama_perangkat_percobaan': currentDevice.deviceName,
-        'waktu': FieldValue.serverTimestamp(),
-      });
+      // Kuota perangkat sudah >= maxAllowedDevices: catat ke audit_trail secara non-blocking lalu WAJIB blokir akses
+      try {
+        await FirebaseFirestore.instance.collection('audit_trail').add({
+          'uid': user.uid,
+          'identifier': identifier,
+          'jenis_pelanggaran':
+              'Percobaan Masuk Melebihi Batas $maxAllowedDevices Perangkat (Titip Presensi)',
+          'uuid_terdaftar': existingDevices.map((d) => d.deviceId).join(', '),
+          'perangkat_terdaftar':
+              existingDevices.map((d) => d.deviceId).toList(),
+          'uuid_percobaan': currentDevice.deviceId,
+          'nama_perangkat_percobaan': currentDevice.deviceName,
+          'waktu': FieldValue.serverTimestamp(),
+        }).timeout(const Duration(seconds: 3));
+      } catch (logErr) {
+        debugPrint('AUDIT TRAIL LOG WARNING: $logErr');
+      }
       return _LoginAccessResult.block(
         title: 'Akses Perangkat Ditolak',
         message:
@@ -302,14 +344,14 @@ class _LoginScreenState extends State<LoginScreen> {
       );
     } catch (e, st) {
       debugPrint('LOGIN VERIFY ERROR: $e\n$st');
-      if (kIsWeb && _detectFallbackRole(identifier) == 'siswa') {
-        return const _LoginAccessResult.block(
-          title: 'Akses Browser Ditolak',
-          message: _studentWebBlockedMessage,
-          blockedIcon: Icons.smartphone_rounded,
-          showAsSnackBar: true,
-        );
-      }
+      // if (kIsWeb && _detectFallbackRole(identifier) == 'siswa') {
+      //   return const _LoginAccessResult.block(
+      //     title: 'Akses Browser Ditolak',
+      //     message: _studentWebBlockedMessage,
+      //     blockedIcon: Icons.smartphone_rounded,
+      //     showAsSnackBar: true,
+      //   );
+      // }
       return const _LoginAccessResult.allow();
     }
   }
@@ -535,8 +577,7 @@ class _LoginScreenState extends State<LoginScreen> {
       } else if (e.code == 'invalid-email') {
         errorMessage = 'Format alamat email tidak valid.';
       } else if (e.code == 'user-disabled') {
-        errorMessage =
-            'Akun ini sedang dinonaktifkan. Hubungi Admin sekolah.';
+        errorMessage = 'Akun ini sedang dinonaktifkan. Hubungi Admin sekolah.';
       } else if (e.code == 'too-many-requests') {
         errorMessage =
             'Terlalu banyak percobaan masuk. Silakan coba beberapa saat lagi.';
@@ -606,75 +647,714 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _buildInputPrefix(IconData icon) {
+  Widget _buildInputPrefix(IconData icon, {bool focused = false}) {
     return Padding(
       padding: const EdgeInsets.only(left: 14, right: 10),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: const Color(0xFF0B1F4B), size: 20),
+          Icon(
+            icon,
+            color: focused ? brightBlue : const Color(0xFF0B1F4B),
+            size: 20,
+          ),
           const SizedBox(width: 10),
           Container(
             width: 1,
             height: 20,
-            color: const Color(0xFFCBD5E1),
+            color: focused
+                ? brightBlue.withValues(alpha: 0.35)
+                : const Color(0xFFDCE4F0),
           ),
         ],
       ),
     );
   }
 
-  InputDecoration _buildGlassInputDecoration({
+  Widget _buildTactileInputShell({
+    required bool focused,
+    required Widget child,
+  }) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        color: focused ? Colors.white : Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: focused
+            ? <BoxShadow>[
+                BoxShadow(
+                  color: brightBlue.withValues(alpha: 0.14),
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
+                ),
+              ]
+            : const <BoxShadow>[],
+      ),
+      child: child,
+    );
+  }
+
+  InputDecoration _buildTactileInputDecoration({
     required String labelText,
     required IconData prefixIcon,
+    required bool focused,
+    required bool hasText,
     Widget? suffixIcon,
   }) {
+    const BorderRadius borderRadius = BorderRadius.all(Radius.circular(14));
+    const OutlineInputBorder enabledOutline = OutlineInputBorder(
+      borderRadius: borderRadius,
+      gapPadding: 6,
+      borderSide: BorderSide(
+        color: Color(0xFFDCE4F0),
+        width: 1.15,
+      ),
+    );
+    const OutlineInputBorder focusedOutline = OutlineInputBorder(
+      borderRadius: borderRadius,
+      gapPadding: 6,
+      borderSide: BorderSide(
+        color: brightBlue,
+        width: 1.6,
+      ),
+    );
+    const OutlineInputBorder errorOutline = OutlineInputBorder(
+      borderRadius: borderRadius,
+      gapPadding: 6,
+      borderSide: BorderSide(
+        color: dangerRed,
+        width: 1.4,
+      ),
+    );
+
     return InputDecoration(
       labelText: labelText,
       floatingLabelBehavior: FloatingLabelBehavior.auto,
       labelStyle: AppTypography.supporting(
         color: AppTypography.inkMuted,
-        fontSize: 13.5,
+        fontSize: 14,
         fontWeight: FontWeight.w400,
       ),
       floatingLabelStyle: AppTypography.subtitle(
-        color: brightBlue,
-        fontSize: 13,
-        fontWeight: FontWeight.w500,
+        color: focused ? brightBlue : AppTypography.inkSecondary,
+        fontSize: 15.5,
+        fontWeight: FontWeight.w600,
       ),
-      prefixIcon: _buildInputPrefix(prefixIcon),
+      prefixIcon: _buildInputPrefix(prefixIcon, focused: focused),
       prefixIconConstraints: const BoxConstraints(
         minWidth: 54,
         minHeight: 48,
       ),
       suffixIcon: suffixIcon,
       filled: true,
-      fillColor: const Color(0xFFF8FAFC),
+      fillColor: (focused || hasText) ? Colors.white : const Color(0xFFF4F7FB),
       contentPadding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 15,
+        horizontal: 14,
+        vertical: 16,
       ),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+      border: enabledOutline,
+      enabledBorder: enabledOutline,
+      focusedBorder: focusedOutline,
+      disabledBorder: enabledOutline,
+      errorBorder: errorOutline,
+      focusedErrorBorder: errorOutline,
+    );
+  }
+
+  Widget _buildLoginFormFields({bool isDesktop = false}) {
+    return AutofillGroup(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // 1. KOLOM EMAIL (Outline Floating Label + 3D Tactile Focus Glow)
+          _buildTactileInputShell(
+            focused: _emailFocused,
+            child: TextFormField(
+              controller: _emailController,
+              focusNode: _emailFocusNode,
+              enabled: !_isLoading,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autocorrect: false,
+              enableSuggestions: false,
+              autofillHints: const <String>[AutofillHints.email],
+              onFieldSubmitted: (_) => _passwordFocusNode.requestFocus(),
+              style: AppTypography.dataValue(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: AppTypography.inkHeading,
+              ),
+              decoration: _buildTactileInputDecoration(
+                labelText: 'Email',
+                prefixIcon: Icons.mail_outline_rounded,
+                focused: _emailFocused,
+                hasText: _emailHasText,
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+
+          // 2. KOLOM KATA SANDI (Outline Floating Label + 3D Tactile Focus Glow)
+          _buildTactileInputShell(
+            focused: _passwordFocused,
+            child: TextFormField(
+              controller: _passwordController,
+              focusNode: _passwordFocusNode,
+              enabled: !_isLoading,
+              obscureText: _obscurePassword,
+              autocorrect: false,
+              enableSuggestions: false,
+              textInputAction: TextInputAction.done,
+              autofillHints: const <String>[AutofillHints.password],
+              onFieldSubmitted: (_) {
+                if (!_isLoading) _handleLogin();
+              },
+              style: AppTypography.dataValue(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: AppTypography.inkHeading,
+              ),
+              decoration: _buildTactileInputDecoration(
+                labelText: 'Kata Sandi',
+                prefixIcon: Icons.lock_outline_rounded,
+                focused: _passwordFocused,
+                hasText: _passwordHasText,
+                suffixIcon: IconButton(
+                  tooltip: _obscurePassword
+                      ? 'Tampilkan kata sandi'
+                      : 'Sembunyikan kata sandi',
+                  icon: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    color: AppTypography.inkMuted,
+                    size: 20,
+                  ),
+                  onPressed: _isLoading
+                      ? null
+                      : () {
+                          setState(() {
+                            _obscurePassword = !_obscurePassword;
+                          });
+                        },
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // 3. BARIS OPSI: INGAT SAYA & LUPA KATA SANDI?
+          Row(
+            children: [
+              Expanded(
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: _isLoading
+                        ? null
+                        : () {
+                            setState(() {
+                              _rememberMe = !_rememberMe;
+                            });
+                          },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: Checkbox(
+                              value: _rememberMe,
+                              activeColor: brightBlue,
+                              checkColor: Colors.white,
+                              side: const BorderSide(
+                                color: Color(0xFF94A3B8),
+                                width: 1.5,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              visualDensity: VisualDensity.compact,
+                              onChanged: _isLoading
+                                  ? null
+                                  : (val) {
+                                      setState(() {
+                                        _rememberMe = val ?? false;
+                                      });
+                                    },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'Ingat Saya',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.subtitle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: AppTypography.inkHeading,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: brightBlue,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 4,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: _isLoading ? null : _openForgotPasswordDialog,
+                    child: Text(
+                      'Lupa Kata Sandi?',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.subtitle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: brightBlue,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 22),
+
+          // 4. TOMBOL UTAMA MASUK 3D TAKTIL (TANPA PANAH)
+          _TactileLoginButton(
+            isLoading: _isLoading,
+            onPressed: _handleLogin,
+          ),
+        ],
       ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+    );
+  }
+
+  Widget _buildElevatedTactileCard({
+    required EdgeInsetsGeometry padding,
+    required double borderRadius,
+    required Widget child,
+  }) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(borderRadius),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            Color(0xFFFFFFFF),
+            Color(0xFFFCFDFE),
+          ],
+        ),
+        border: Border.all(
+          color: const Color(0xFFDCE4F0),
+          width: 1,
+        ),
+        boxShadow: <BoxShadow>[
+          // Layer 1: bayangan kontak rapat
+          BoxShadow(
+            color: const Color(0xFF0B1F4B).withValues(alpha: 0.04),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+          // Layer 2: bayangan elevasi 3D realistis
+          BoxShadow(
+            color: const Color(0xFF0B1F4B).withValues(alpha: 0.09),
+            blurRadius: 32,
+            offset: const Offset(0, 20),
+          ),
+          // Layer 3: pantulan tepi atas putih halus
+          BoxShadow(
+            color: Colors.white.withValues(alpha: 0.90),
+            blurRadius: 1,
+            offset: const Offset(0, -1),
+          ),
+        ],
       ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: brightBlue, width: 1.7),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(borderRadius - 1),
+        child: Stack(
+          children: <Widget>[
+            // Specular top-edge highlight putih halus
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 2,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: <Color>[
+                        Colors.white.withValues(alpha: 0.4),
+                        Colors.white,
+                        Colors.white.withValues(alpha: 0.4),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: padding,
+              child: child,
+            ),
+          ],
+        ),
       ),
-      disabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+    );
+  }
+
+  Widget _buildDesktopSplitLayout() {
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        statusBarBrightness: Brightness.light,
+      ),
+      child: Scaffold(
+        backgroundColor: const Color(0xFFEEF3F9),
+        body: Row(
+          children: [
+            // PANEL KIRI (52%): Editorial Foto Sekolah Full-Bleed + Gradasi Navy Terarah
+            Expanded(
+              flex: 52,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // 1. Foto Sekolah Asli Proyek (tajam, tanpa blur berlebihan)
+                  Image.asset(
+                    'assets/login_bg_school.png',
+                    fit: BoxFit.cover,
+                    alignment: Alignment.center,
+                    errorBuilder: (context, error, stackTrace) {
+                      return const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: <Color>[
+                              Color(0xFF061329),
+                              Color(0xFF0B1F4B),
+                              Color(0xFF050E1F),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+
+                  // 2. Gradasi Navy Terarah (atas terbaca, tengah lega, bawah kontras tinggi)
+                  IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: const <double>[0.0, 0.42, 0.78, 1.0],
+                          colors: <Color>[
+                            const Color(0xFF0B1F4B).withValues(alpha: 0.45),
+                            const Color(0xFF0B1F4B).withValues(alpha: 0.18),
+                            const Color(0xFF0B1F4B).withValues(alpha: 0.82),
+                            const Color(0xFF0B1F4B).withValues(alpha: 0.94),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // 3. Bayangan pemisah vertikal halus di tepi kanan panel foto
+                  Positioned(
+                    top: 0,
+                    bottom: 0,
+                    right: 0,
+                    width: 24,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                            colors: <Color>[
+                              Colors.transparent,
+                              const Color(0xFF050E1F).withValues(alpha: 0.28),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // 4. Konten Editorial Minimalis (Kiri Atas + Kiri Bawah anti-terpotong 1366x768)
+                  SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(36, 28, 36, 28),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          // Pojok Kiri Atas: Logo VELORA + Wordmark bersih tanpa kotak
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Image.asset(
+                                'assets/app_logo.png',
+                                width: 34,
+                                height: 34,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, __, ___) => Text(
+                                  'V',
+                                  style: AppTypography.pageTitle(
+                                    fontSize: 24,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Text(
+                                'VELORA',
+                                style: AppTypography.pageTitle(
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                  letterSpacing: 0.4,
+                                  height: 1.1,
+                                ),
+                              ),
+                            ],
+                          ),
+
+                          // Pojok Kiri Bawah: Identitas Sekolah & Footer Utuh
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 460),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'TAHUN AJARAN 2026/2027',
+                                  style: AppTypography.groupLabel(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white.withValues(alpha: 0.80),
+                                    letterSpacing: 0.7,
+                                    height: 1.2,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'SMA Negeri 2 Tondano',
+                                  style: AppTypography.pageTitle(
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                    letterSpacing: -0.3,
+                                    height: 1.18,
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  'Sistem Monitoring Kehadiran Siswa',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.body(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w400,
+                                    color: Colors.white.withValues(alpha: 0.86),
+                                    height: 1.38,
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                Container(
+                                  width: 40,
+                                  height: 2,
+                                  color: Colors.white.withValues(alpha: 0.42),
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  '© 2026 VELORA',
+                                  style: AppTypography.supporting(
+                                    fontSize: 12,
+                                    color: Colors.white.withValues(alpha: 0.68),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // PANEL KANAN (48%): Ruang Berdimensi + Dot Grid + Kartu Login 3D Melayang
+            Expanded(
+              flex: 48,
+              child: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  // Lapisan 1: Gradasi ruang lembut
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        stops: <double>[0.0, 0.52, 1.0],
+                        colors: <Color>[
+                          Color(0xFFEEF3F9),
+                          Color(0xFFF8FAFD),
+                          Color(0xFFE9EFF7),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  // Lapisan 2: Pendar ambient kanan atas (biru langit lembut)
+                  Positioned(
+                    top: -90,
+                    right: -80,
+                    width: 360,
+                    height: 360,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: <Color>[
+                              const Color(0xFF38BDF8).withValues(alpha: 0.08),
+                              const Color(0xFF38BDF8).withValues(alpha: 0.0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Lapisan 3: Pendar ambient kiri bawah (navy lembut)
+                  Positioned(
+                    bottom: -100,
+                    left: -80,
+                    width: 340,
+                    height: 340,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: <Color>[
+                              const Color(0xFF0B1F4B).withValues(alpha: 0.06),
+                              const Color(0xFF0B1F4B).withValues(alpha: 0.0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Lapisan 4: Pola titik mikro (subtle dot grid 24 px)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: CustomPaint(
+                        painter: _LoginSubtleDotGridPainter(),
+                      ),
+                    ),
+                  ),
+
+                  // Lapisan 5: Kartu Login 3D Melayang Terpusat
+                  Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 32,
+                        vertical: 28,
+                      ),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 420),
+                        child: VeloraFadeSlideIn(
+                          offsetY: 12,
+                          duration: const Duration(milliseconds: 280),
+                          child: _buildElevatedTactileCard(
+                            padding: const EdgeInsets.all(36),
+                            borderRadius: 24,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Text(
+                                  'PORTAL AKUN VELORA',
+                                  style: AppTypography.groupLabel(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: brightBlue,
+                                    letterSpacing: 0.8,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Masuk ke Akun',
+                                  style: AppTypography.pageTitle(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTypography.inkHeading,
+                                    letterSpacing: -0.25,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Masuk menggunakan akun email yang terdaftar.',
+                                  style: AppTypography.supporting(
+                                    fontSize: 13.5,
+                                    color: AppTypography.inkMuted,
+                                    height: 1.45,
+                                  ),
+                                ),
+                                const SizedBox(height: 26),
+                                _buildLoginFormFields(isDesktop: true),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (ResponsiveLayout.isDesktop(context)) {
+      return _buildDesktopSplitLayout();
+    }
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
@@ -797,321 +1477,48 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         const SizedBox(height: 24),
 
-                        // KARTU FORM LOGIN (PERMUKAAN PUTIH BERSIH MENGAMBANG)
-                        Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(24),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.28),
-                                blurRadius: 32,
-                                offset: const Offset(0, 14),
-                              ),
-                              BoxShadow(
-                                color: const Color(0xFF061329)
-                                    .withValues(alpha: 0.22),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(24),
-                            child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                              child: Container(
-                                width: double.infinity,
-                                padding:
-                                    const EdgeInsets.fromLTRB(22, 26, 22, 24),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.96),
-                                  borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(
-                                    color: Colors.white.withValues(alpha: 0.80),
-                                    width: 1.0,
+                        // KARTU FORM LOGIN 3D TAKTIL (MOBILE / TABLET)
+                        VeloraFadeSlideIn(
+                          offsetY: 12,
+                          duration: const Duration(milliseconds: 280),
+                          child: _buildElevatedTactileCard(
+                            padding: const EdgeInsets.fromLTRB(22, 24, 22, 24),
+                            borderRadius: 22,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Text(
+                                  'PORTAL AKUN VELORA',
+                                  style: AppTypography.groupLabel(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: brightBlue,
+                                    letterSpacing: 0.8,
                                   ),
                                 ),
-                                child: AutofillGroup(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      // 1. KOLOM EMAIL
-                                      TextFormField(
-                                        controller: _emailController,
-                                        enabled: !_isLoading,
-                                        keyboardType:
-                                            TextInputType.emailAddress,
-                                        textInputAction: TextInputAction.next,
-                                        autocorrect: false,
-                                        enableSuggestions: false,
-                                        autofillHints: const <String>[
-                                          AutofillHints.email,
-                                        ],
-                                        onFieldSubmitted: (_) =>
-                                            _passwordFocusNode.requestFocus(),
-                                        style: AppTypography.body(
-                                          fontSize: 14.5,
-                                          fontWeight: FontWeight.w500,
-                                          color: const Color(0xFF0B1F4B),
-                                        ),
-                                        decoration: _buildGlassInputDecoration(
-                                          labelText: 'Email',
-                                          prefixIcon:
-                                              Icons.mail_outline_rounded,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 16),
-
-                                      // 2. KOLOM KATA SANDI
-                                      TextFormField(
-                                        controller: _passwordController,
-                                        focusNode: _passwordFocusNode,
-                                        enabled: !_isLoading,
-                                        obscureText: _obscurePassword,
-                                        autocorrect: false,
-                                        enableSuggestions: false,
-                                        textInputAction: TextInputAction.done,
-                                        autofillHints: const <String>[
-                                          AutofillHints.password,
-                                        ],
-                                        onFieldSubmitted: (_) {
-                                          if (!_isLoading) _handleLogin();
-                                        },
-                                        style: AppTypography.body(
-                                          fontSize: 14.5,
-                                          fontWeight: FontWeight.w500,
-                                          color: const Color(0xFF0B1F4B),
-                                        ),
-                                        decoration: _buildGlassInputDecoration(
-                                          labelText: 'Kata Sandi',
-                                          prefixIcon:
-                                              Icons.lock_outline_rounded,
-                                          suffixIcon: IconButton(
-                                            tooltip: _obscurePassword
-                                                ? 'Tampilkan kata sandi'
-                                                : 'Sembunyikan kata sandi',
-                                            icon: Icon(
-                                              _obscurePassword
-                                                  ? Icons
-                                                      .visibility_off_outlined
-                                                  : Icons.visibility_outlined,
-                                              color: AppTypography.inkMuted,
-                                              size: 20,
-                                            ),
-                                            onPressed: _isLoading
-                                                ? null
-                                                : () {
-                                                    setState(() {
-                                                      _obscurePassword =
-                                                          !_obscurePassword;
-                                                    });
-                                                  },
-                                          ),
-                                        ),
-                                      ),
-                                    const SizedBox(height: 14),
-
-                                    // 3. BARIS OPSI: INGAT SAYA & LUPA KATA SANDI?
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: InkWell(
-                                            borderRadius:
-                                                BorderRadius.circular(8),
-                                            onTap: _isLoading
-                                                ? null
-                                                : () {
-                                                    setState(() {
-                                                      _rememberMe = !_rememberMe;
-                                                    });
-                                                  },
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                vertical: 4,
-                                              ),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  SizedBox(
-                                                    width: 22,
-                                                    height: 22,
-                                                    child: Checkbox(
-                                                      value: _rememberMe,
-                                                      activeColor: brightBlue,
-                                                      checkColor: Colors.white,
-                                                      side: const BorderSide(
-                                                        color:
-                                                            Color(0xFF94A3B8),
-                                                        width: 1.5,
-                                                      ),
-                                                      shape:
-                                                          RoundedRectangleBorder(
-                                                        borderRadius:
-                                                            BorderRadius
-                                                                .circular(5),
-                                                      ),
-                                                      materialTapTargetSize:
-                                                          MaterialTapTargetSize
-                                                              .shrinkWrap,
-                                                      visualDensity:
-                                                          VisualDensity.compact,
-                                                      onChanged: _isLoading
-                                                          ? null
-                                                          : (val) {
-                                                              setState(() {
-                                                                _rememberMe =
-                                                                    val ??
-                                                                        false;
-                                                              });
-                                                            },
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 8),
-                                                  Flexible(
-                                                    child: Text(
-                                                      'Ingat Saya',
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: AppTypography
-                                                          .subtitle(
-                                                        fontSize: 13,
-                                                        fontWeight:
-                                                            FontWeight.w500,
-                                                        color: const Color(
-                                                          0xFF0B1F4B,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Flexible(
-                                          child: Align(
-                                            alignment: Alignment.centerRight,
-                                            child: TextButton(
-                                              style: TextButton.styleFrom(
-                                                foregroundColor: brightBlue,
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 4,
-                                                  vertical: 4,
-                                                ),
-                                                minimumSize: Size.zero,
-                                                tapTargetSize:
-                                                    MaterialTapTargetSize
-                                                        .shrinkWrap,
-                                              ),
-                                              onPressed: _isLoading
-                                                  ? null
-                                                  : _openForgotPasswordDialog,
-                                              child: Text(
-                                                'Lupa Kata Sandi?',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: AppTypography.subtitle(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: brightBlue,
-                                                ).copyWith(
-                                                  decoration:
-                                                      TextDecoration.underline,
-                                                  decorationColor: brightBlue,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 22),
-
-                                    // 4. TOMBOL UTAMA MASUK (GRADASI DARK NAVY -> BIRU AKSEN)
-                                    Container(
-                                      width: double.infinity,
-                                      height: 52,
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(26),
-                                        gradient: LinearGradient(
-                                          colors: _isLoading
-                                              ? [
-                                                  navyBlue.withValues(
-                                                    alpha: 0.7,
-                                                  ),
-                                                  brightBlue.withValues(
-                                                    alpha: 0.7,
-                                                  ),
-                                                ]
-                                              : const [navyBlue, brightBlue],
-                                          begin: Alignment.centerLeft,
-                                          end: Alignment.centerRight,
-                                        ),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: navyBlue.withValues(
-                                              alpha: 0.30,
-                                            ),
-                                            blurRadius: 14,
-                                            offset: const Offset(0, 6),
-                                          ),
-                                        ],
-                                      ),
-                                      child: Material(
-                                        color: Colors.transparent,
-                                        child: InkWell(
-                                          borderRadius:
-                                              BorderRadius.circular(26),
-                                          onTap: _isLoading
-                                              ? null
-                                              : _handleLogin,
-                                          child: Center(
-                                            child: _isLoading
-                                                ? const SizedBox(
-                                                    width: 22,
-                                                    height: 22,
-                                                    child:
-                                                        CircularProgressIndicator(
-                                                      color: Colors.white,
-                                                      strokeWidth: 2.5,
-                                                    ),
-                                                  )
-                                                : Row(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      Text(
-                                                        'MASUK',
-                                                        style: AppTypography
-                                                            .button(
-                                                          fontSize: 15,
-                                                          fontWeight:
-                                                              FontWeight.w700,
-                                                          color: Colors.white,
-                                                          letterSpacing: 0.5,
-                                                        ),
-                                                      ),
-                                                      const SizedBox(width: 8),
-                                                      const Icon(
-                                                        Icons
-                                                            .arrow_forward_rounded,
-                                                        color: Colors.white,
-                                                        size: 20,
-                                                      ),
-                                                    ],
-                                                  ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Masuk ke Akun',
+                                  style: AppTypography.pageTitle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTypography.inkHeading,
+                                    letterSpacing: -0.2,
+                                  ),
                                 ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Masuk menggunakan akun email yang terdaftar.',
+                                  style: AppTypography.supporting(
+                                    fontSize: 13,
+                                    color: AppTypography.inkMuted,
+                                    height: 1.4,
+                                  ),
                                 ),
-                              ),
+                                const SizedBox(height: 20),
+                                _buildLoginFormFields(),
+                              ],
                             ),
                           ),
                         ),
@@ -1133,6 +1540,154 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LoginSubtleDotGridPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Paint paint = Paint()
+      ..color = const Color(0xFF0B1F4B).withValues(alpha: 0.055)
+      ..style = PaintingStyle.fill;
+    const double spacing = 24.0;
+    const double radius = 1.0;
+
+    for (double y = spacing / 2; y < size.height; y += spacing) {
+      for (double x = spacing / 2; x < size.width; x += spacing) {
+        canvas.drawCircle(Offset(x, y), radius, paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _TactileLoginButton extends StatefulWidget {
+  final bool isLoading;
+  final VoidCallback onPressed;
+
+  const _TactileLoginButton({
+    required this.isLoading,
+    required this.onPressed,
+  });
+
+  @override
+  State<_TactileLoginButton> createState() => _TactileLoginButtonState();
+}
+
+class _TactileLoginButtonState extends State<_TactileLoginButton> {
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool enabled = !widget.isLoading;
+    final double translateY = !enabled
+        ? 0.0
+        : (_pressed ? 1.5 : (_hovered ? -1.5 : 0.0));
+
+    return MouseRegion(
+      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: (_) {
+        if (enabled && !_hovered) setState(() => _hovered = true);
+      },
+      onExit: (_) {
+        if (_hovered || _pressed) {
+          setState(() {
+            _hovered = false;
+            _pressed = false;
+          });
+        }
+      },
+      child: GestureDetector(
+        onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
+        onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+        onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOutCubic,
+          width: double.infinity,
+          height: 50,
+          transform: Matrix4.translationValues(0, translateY, 0),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: enabled
+                  ? (_hovered
+                      ? const <Color>[Color(0xFF1D4390), Color(0xFF0E275E)]
+                      : const <Color>[Color(0xFF17377A), Color(0xFF0B1F4B)])
+                  : <Color>[
+                      const Color(0xFF17377A).withValues(alpha: 0.72),
+                      const Color(0xFF0B1F4B).withValues(alpha: 0.72),
+                    ],
+            ),
+            border: Border(
+              top: BorderSide(
+                color: Colors.white.withValues(alpha: 0.22),
+                width: 1,
+              ),
+            ),
+            boxShadow: enabled
+                ? <BoxShadow>[
+                    BoxShadow(
+                      color: const Color(0xFF0B1F4B).withValues(
+                        alpha: _pressed ? 0.22 : (_hovered ? 0.36 : 0.32),
+                      ),
+                      blurRadius: _pressed ? 10 : (_hovered ? 22 : 18),
+                      offset: Offset(0, _pressed ? 5 : (_hovered ? 12 : 10)),
+                    ),
+                  ]
+                : const <BoxShadow>[],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: enabled ? widget.onPressed : null,
+              hoverColor: Colors.transparent,
+              splashColor: Colors.white.withValues(alpha: 0.14),
+              highlightColor: Colors.white.withValues(alpha: 0.06),
+              child: Center(
+                child: widget.isLoading
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              color: Colors.white,
+                              strokeWidth: 2.2,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            'Memverifikasi...',
+                            style: AppTypography.button(
+                              fontSize: 14.5,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      )
+                    : Text(
+                        'Masuk',
+                        style: AppTypography.button(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+              ),
+            ),
+          ),
         ),
       ),
     );

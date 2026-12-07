@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/responsive_layout.dart';
 import '../../data/repositories/class_service.dart';
 import '../../data/repositories/schedule_import_service.dart';
-import '../../widgets/common/responsive_container.dart';
+import '../../widgets/common/velora_desktop_components.dart';
+import '../../widgets/common/velora_responsive_containers.dart';
 
 class _WaliKelasOption {
   final String uid;
@@ -325,51 +327,66 @@ class _AdminClassesScreenState extends State<AdminClassesScreen> {
 
             final List<SchoolClass> filteredClasses =
                 allClasses.where(_matchesTingkatFilter).toList();
+            final double hPad = ResponsiveLayout.horizontalPadding(context);
+            final bool isWide = !ResponsiveLayout.isMobile(context);
 
             return Scaffold(
               backgroundColor: _bgSoft,
-              appBar: AppBar(
-                backgroundColor: _navyDark,
-                elevation: 0,
-                leading: IconButton(
-                  tooltip: 'Kembali',
-                  icon: const Icon(
-                    Icons.arrow_back_rounded,
-                    color: Colors.white,
-                    size: 22,
+              appBar: VeloraAdaptivePageHeader(
+                title: 'Kelola Kelas',
+                subtitle: 'SMA Negeri 2 Tondano • Daftar Rombongan Belajar',
+                desktopActions: [
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _navyDark,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onPressed: () => _openClassFormDialog(
+                      existingClasses: allClasses,
+                      activeTeachers: activeTeachers,
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Tambah Kelas'),
                   ),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-                title: AppTypography.buildAppBarTitle(
-                  title: 'Kelola Kelas',
-                  subtitle: 'SMA Negeri 2 Tondano • Daftar Kelas',
-                ),
+                ],
               ),
-              floatingActionButton: FloatingActionButton.extended(
-                backgroundColor: const Color(0xFF1D6CE0),
-                foregroundColor: Colors.white,
-                elevation: 3,
-                shape: const StadiumBorder(),
-                onPressed: () => _openClassFormDialog(
-                  existingClasses: allClasses,
-                  activeTeachers: activeTeachers,
-                ),
-                icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
-                label: const Text(
-                  'Tambah Kelas',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14,
-                  ),
-                ),
-              ),
-              body: ResponsiveContainer(
+              floatingActionButton: isWide
+                  ? null
+                  : FloatingActionButton.extended(
+                      backgroundColor: const Color(0xFF1D6CE0),
+                      foregroundColor: Colors.white,
+                      elevation: 3,
+                      shape: const StadiumBorder(),
+                      onPressed: () => _openClassFormDialog(
+                        existingClasses: allClasses,
+                        activeTeachers: activeTeachers,
+                      ),
+                      icon: const Icon(
+                        Icons.add_circle_outline_rounded,
+                        size: 20,
+                      ),
+                      label: const Text(
+                        'Tambah Kelas',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+              body: ResponsivePageContainer(
+                type: ResponsivePageWidth.wide,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // 1. FILTER CHIP TINGKAT (Semua, Kelas X, Kelas XI, Kelas XII)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+                      padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 10),
                       child: SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
@@ -409,7 +426,7 @@ class _AdminClassesScreenState extends State<AdminClassesScreen> {
 
                     // 2. RINGKASAN JUMLAH KELAS
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                      padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 10),
                       child: Row(
                         children: [
                           Expanded(
@@ -510,207 +527,180 @@ class _AdminClassesScreenState extends State<AdminClassesScreen> {
                                     ),
                                   ),
                                 )
-                              : ListView.builder(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    0,
-                                    16,
-                                    96,
-                                  ),
-                                  itemCount: filteredClasses.length,
-                                  itemBuilder: (context, index) {
-                                    final SchoolClass item =
-                                        filteredClasses[index];
-                                    final String normK =
-                                        ClassService.normalizeClassName(
-                                      item.nama,
-                                    );
-                                    final int studentCount =
-                                        activeStudentsByClass[normK] ?? 0;
-
-                                    return Container(
-                                      margin: const EdgeInsets.only(bottom: 10),
-                                      padding: const EdgeInsets.all(14),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(16),
-                                        border: Border.all(
-                                          color: const Color(0xFFE2E8F0),
-                                        ),
+                              : ResponsiveLayout.isDesktop(context)
+                                  ? SingleChildScrollView(
+                                      padding: EdgeInsets.fromLTRB(
+                                        hPad,
+                                        4,
+                                        hPad,
+                                        96,
                                       ),
-                                      child: Row(
-                                        children: [
-                                          Container(
-                                            width: 46,
-                                            height: 46,
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFFEAF2FF),
-                                              borderRadius:
-                                                  BorderRadius.circular(12),
-                                            ),
-                                            child: Center(
-                                              child: Text(
-                                                item.tingkat,
-                                                style: const TextStyle(
-                                                  fontSize: 16,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: _navyDark,
-                                                ),
-                                              ),
-                                            ),
+                                      child: DesktopDataTableCard(
+                                        columns: const <DesktopTableColumn>[
+                                          DesktopTableColumn(
+                                            label: 'Nama Kelas',
+                                            flex: 22,
                                           ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Row(
-                                                  children: [
-                                                    Flexible(
-                                                      child: Text(
-                                                        item.nama,
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: const TextStyle(
-                                                          fontSize: 14.5,
-                                                          fontWeight:
-                                                              FontWeight.bold,
-                                                          color: _navyDark,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    const SizedBox(width: 8),
-                                                    Container(
-                                                      padding: const EdgeInsets
-                                                          .symmetric(
-                                                        horizontal: 8,
-                                                        vertical: 2.5,
-                                                      ),
-                                                      decoration: BoxDecoration(
-                                                        color: const Color(
-                                                          0xFFE1F7EE,
-                                                        ),
-                                                        borderRadius:
-                                                            BorderRadius
-                                                                .circular(20),
-                                                      ),
-                                                      child: Text(
-                                                        'Tingkat ${item.tingkat}',
-                                                        style: const TextStyle(
-                                                          fontSize: 10,
-                                                          fontWeight:
-                                                              FontWeight.bold,
-                                                          color: _greenSuccess,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                                const SizedBox(height: 4),
-                                                Row(
-                                                  children: [
-                                                    const Icon(
-                                                      Icons.groups_outlined,
-                                                      size: 14,
-                                                      color: _brightBlue,
-                                                    ),
-                                                    const SizedBox(width: 5),
-                                                    Text(
-                                                      '$studentCount Siswa Aktif',
-                                                      style: const TextStyle(
-                                                        fontSize: 12,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        color:
-                                                            Color(0xFF475569),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                                if (item
-                                                    .waliKelasNama.isNotEmpty)
-                                                  Padding(
-                                                    padding:
-                                                        const EdgeInsets.only(
-                                                      top: 2,
-                                                    ),
-                                                    child: Text(
-                                                      'Wali Kelas: ${item.waliKelasNama}',
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: const TextStyle(
-                                                        fontSize: 11.5,
-                                                        color:
-                                                            Color(0xFF64748B),
-                                                      ),
-                                                    ),
-                                                  ),
-                                              ],
-                                            ),
+                                          DesktopTableColumn(
+                                            label: 'Tingkat',
+                                            flex: 14,
                                           ),
-                                          const SizedBox(width: 6),
-                                          IconButton(
-                                            tooltip: 'Edit Kelas',
-                                            constraints: const BoxConstraints(
-                                              minWidth: 36,
-                                              minHeight: 36,
-                                            ),
-                                            padding: const EdgeInsets.all(6),
-                                            onPressed: () =>
-                                                _openClassFormDialog(
+                                          DesktopTableColumn(
+                                            label: 'Siswa Aktif',
+                                            flex: 16,
+                                          ),
+                                          DesktopTableColumn(
+                                            label: 'Wali Kelas',
+                                            flex: 32,
+                                          ),
+                                          DesktopTableColumn(
+                                            label: 'Aksi',
+                                            fixedWidth: 120,
+                                            alignment: Alignment.centerRight,
+                                          ),
+                                        ],
+                                        rows: filteredClasses.map((item) {
+                                          final String normK =
+                                              ClassService.normalizeClassName(
+                                            item.nama,
+                                          );
+                                          final int studentCount =
+                                              activeStudentsByClass[normK] ?? 0;
+                                          return DesktopTableRowData(
+                                            onTap: () => _openClassFormDialog(
                                               editingClass: item,
                                               existingClasses: allClasses,
                                               activeTeachers: activeTeachers,
                                             ),
-                                            style: IconButton.styleFrom(
-                                              backgroundColor:
-                                                  const Color(0xFFEAF2FF),
-                                              foregroundColor: _brightBlue,
-                                              shape: RoundedRectangleBorder(
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
-                                              ),
-                                            ),
-                                            icon: const Icon(
-                                              Icons.edit_outlined,
-                                              size: 18,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 6),
-                                          IconButton(
-                                            tooltip: 'Hapus Kelas',
-                                            constraints: const BoxConstraints(
-                                              minWidth: 36,
-                                              minHeight: 36,
-                                            ),
-                                            padding: const EdgeInsets.all(6),
-                                            onPressed: () =>
-                                                _handleDeleteClass(item),
-                                            style: IconButton.styleFrom(
-                                              backgroundColor:
-                                                  const Color(0xFFFFF5F5),
-                                              foregroundColor: _dangerRed,
-                                              shape: RoundedRectangleBorder(
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
-                                                side: const BorderSide(
-                                                  color: Color(0xFFFCA5A5),
+                                            cells: <Widget>[
+                                              Text(
+                                                item.nama,
+                                                style: AppTypography.dataValue(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  color:
+                                                      AppTypography.inkHeading,
                                                 ),
                                               ),
-                                            ),
-                                            icon: const Icon(
-                                              Icons.delete_outline_rounded,
-                                              size: 18,
-                                            ),
-                                          ),
-                                        ],
+                                              Text(
+                                                'Tingkat ${item.tingkat}',
+                                                style: AppTypography.supporting(
+                                                  fontSize: 12.5,
+                                                  color: AppTypography
+                                                      .inkSecondary,
+                                                ),
+                                              ),
+                                              Text(
+                                                '$studentCount siswa',
+                                                style: AppTypography.dataValue(
+                                                  fontSize: 12.5,
+                                                  color: _navyDark,
+                                                ),
+                                              ),
+                                              Text(
+                                                item.waliKelasNama.isNotEmpty
+                                                    ? item.waliKelasNama
+                                                    : '— Belum diatur',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AppTypography.supporting(
+                                                  fontSize: 12.5,
+                                                  color: item.waliKelasNama
+                                                          .isNotEmpty
+                                                      ? AppTypography
+                                                          .inkSecondary
+                                                      : AppTypography.inkMuted,
+                                                ),
+                                              ),
+                                              Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.end,
+                                                children: [
+                                                  DesktopGhostAction(
+                                                    label: 'Edit',
+                                                    color: _brightBlue,
+                                                    onPressed: () =>
+                                                        _openClassFormDialog(
+                                                      editingClass: item,
+                                                      existingClasses:
+                                                          allClasses,
+                                                      activeTeachers:
+                                                          activeTeachers,
+                                                    ),
+                                                  ),
+                                                  DesktopGhostAction(
+                                                    label: 'Hapus',
+                                                    color: _dangerRed,
+                                                    onPressed: () =>
+                                                        _handleDeleteClass(
+                                                      item,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          );
+                                        }).toList(),
                                       ),
-                                    );
-                                  },
-                                ),
+                                    )
+                                  : isWide
+                                  ? SingleChildScrollView(
+                                      padding: EdgeInsets.fromLTRB(
+                                        hPad,
+                                        0,
+                                        hPad,
+                                        96,
+                                      ),
+                                      child: ResponsiveCardGrid(
+                                        mobileColumns: 1,
+                                        tabletColumns: 2,
+                                        desktopColumns: 2,
+                                        spacing: 14,
+                                        runSpacing: 12,
+                                        children: filteredClasses.map((item) {
+                                          final String normK =
+                                              ClassService.normalizeClassName(
+                                            item.nama,
+                                          );
+                                          final int studentCount =
+                                              activeStudentsByClass[normK] ?? 0;
+                                          return _buildClassCard(
+                                            item: item,
+                                            studentCount: studentCount,
+                                            allClasses: allClasses,
+                                            activeTeachers: activeTeachers,
+                                            bottomMargin: 0,
+                                          );
+                                        }).toList(),
+                                      ),
+                                    )
+                                  : ListView.builder(
+                                      padding: EdgeInsets.fromLTRB(
+                                        hPad,
+                                        0,
+                                        hPad,
+                                        96,
+                                      ),
+                                      itemCount: filteredClasses.length,
+                                      itemBuilder: (context, index) {
+                                        final SchoolClass item =
+                                            filteredClasses[index];
+                                        final String normK =
+                                            ClassService.normalizeClassName(
+                                          item.nama,
+                                        );
+                                        final int studentCount =
+                                            activeStudentsByClass[normK] ?? 0;
+                                        return _buildClassCard(
+                                          item: item,
+                                          studentCount: studentCount,
+                                          allClasses: allClasses,
+                                          activeTeachers: activeTeachers,
+                                          bottomMargin: 10,
+                                        );
+                                      },
+                                    ),
                     ),
                   ],
                 ),
@@ -719,6 +709,172 @@ class _AdminClassesScreenState extends State<AdminClassesScreen> {
           },
         );
       },
+    );
+  }
+
+  Widget _buildClassCard({
+    required SchoolClass item,
+    required int studentCount,
+    required List<SchoolClass> allClasses,
+    required List<_WaliKelasOption> activeTeachers,
+    double bottomMargin = 10,
+  }) {
+    return Container(
+      margin: EdgeInsets.only(bottom: bottomMargin),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(
+              color: const Color(0xFFEAF2FF),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Center(
+              child: Text(
+                item.tingkat,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: _navyDark,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        item.nama,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.bold,
+                          color: _navyDark,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE1F7EE),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        'Tingkat ${item.tingkat}',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: _greenSuccess,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.groups_outlined,
+                      size: 14,
+                      color: _brightBlue,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      '$studentCount Siswa Aktif',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF475569),
+                      ),
+                    ),
+                  ],
+                ),
+                if (item.waliKelasNama.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      'Wali Kelas: ${item.waliKelasNama}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          IconButton(
+            tooltip: 'Edit Kelas',
+            constraints: const BoxConstraints(
+              minWidth: 36,
+              minHeight: 36,
+            ),
+            padding: const EdgeInsets.all(6),
+            onPressed: () => _openClassFormDialog(
+              editingClass: item,
+              existingClasses: allClasses,
+              activeTeachers: activeTeachers,
+            ),
+            style: IconButton.styleFrom(
+              backgroundColor: const Color(0xFFEAF2FF),
+              foregroundColor: _brightBlue,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            icon: const Icon(
+              Icons.edit_outlined,
+              size: 18,
+            ),
+          ),
+          const SizedBox(width: 6),
+          IconButton(
+            tooltip: 'Hapus Kelas',
+            constraints: const BoxConstraints(
+              minWidth: 36,
+              minHeight: 36,
+            ),
+            padding: const EdgeInsets.all(6),
+            onPressed: () => _handleDeleteClass(item),
+            style: IconButton.styleFrom(
+              backgroundColor: const Color(0xFFFFF5F5),
+              foregroundColor: _dangerRed,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: const BorderSide(
+                  color: Color(0xFFFCA5A5),
+                ),
+              ),
+            ),
+            icon: const Icon(
+              Icons.delete_outline_rounded,
+              size: 18,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -983,32 +1139,351 @@ class _ClassFormPageState extends State<_ClassFormPage> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final String previewName =
-        ClassService.formatClassName(_selectedTingkat, _rombelCtrl.text);
-
-    return Scaffold(
-      backgroundColor: _bgSoft,
-      appBar: AppBar(
-        backgroundColor: _navyDark,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: 'Kembali',
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-          onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
+  Widget _buildSaveButton({bool compact = false}) {
+    return SizedBox(
+      height: compact ? 40 : 48,
+      child: ElevatedButton.icon(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: _navyDark,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          padding: EdgeInsets.symmetric(horizontal: compact ? 16 : 20),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(compact ? 10 : 12),
+          ),
         ),
-        titleSpacing: 0,
-        title: AppTypography.buildAppBarTitle(
-          title: _isEdit ? 'Edit Kelas' : 'Tambah Kelas',
-          subtitle: 'SMA Negeri 2 Tondano',
+        onPressed: _isSaving ? null : _handleSave,
+        icon: _isSaving
+            ? const SizedBox(
+                width: 17,
+                height: 17,
+                child: CircularProgressIndicator(
+                  color: Colors.white,
+                  strokeWidth: 2,
+                ),
+              )
+            : const Icon(Icons.save_outlined, size: 18),
+        label: Text(
+          _isEdit ? 'Simpan Perubahan' : 'Simpan Kelas',
+          style: AppTypography.button(
+            fontSize: compact ? 13.5 : 14.5,
+            color: Colors.white,
+          ),
         ),
       ),
-      body: ResponsiveContainer(
-        maxWidth: 720,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isDesktop = ResponsiveLayout.isDesktop(context);
+    final String previewName =
+        ClassService.formatClassName(_selectedTingkat, _rombelCtrl.text);
+    final String previewWali = widget.activeTeachers
+        .where((t) => t.uid == _selectedWaliKelasId)
+        .map((t) => t.name)
+        .firstOrNull ?? 'Belum diatur';
+
+    final Widget formCard = Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(isDesktop ? 26 : 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(isDesktop ? 14 : 16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.class_rounded, size: 19, color: _navyDark),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Informasi Kelas',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.sectionTitle(
+                    fontSize: isDesktop ? 16 : 14.5,
+                    color: AppTypography.inkHeading,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          VeloraFormFieldRow(
+            left: DropdownButtonFormField<String>(
+              initialValue: ClassService.tingkatOptions
+                      .contains(_selectedTingkat)
+                  ? _selectedTingkat
+                  : ClassService.tingkatOptions.first,
+              isExpanded: true,
+              decoration: _inputDecoration(
+                label: 'Tingkat',
+                icon: Icons.layers_outlined,
+              ),
+              items: ClassService.tingkatOptions
+                  .map(
+                    (t) => DropdownMenuItem<String>(
+                      value: t,
+                      child: Text('Kelas $t'),
+                    ),
+                  )
+                  .toList(),
+              onChanged: _isSaving
+                  ? null
+                  : (value) {
+                      if (value != null) {
+                        setState(() {
+                          _selectedTingkat = value;
+                          _bannerError = null;
+                        });
+                      }
+                    },
+            ),
+            right: TextFormField(
+              controller: _rombelCtrl,
+              enabled: !_isSaving,
+              textCapitalization: TextCapitalization.characters,
+              decoration: _inputDecoration(
+                label: _selectedTingkat == 'X'
+                    ? 'Kode Rombel (Opsional untuk Kelas X)'
+                    : 'Kode Rombel',
+                hint: _selectedTingkat == 'X'
+                    ? 'Kosongkan untuk Kelas X (1 Rombel)'
+                    : 'Masukkan kode rombel (A, B, C, atau 1)',
+                icon: Icons.tag_rounded,
+              ),
+              validator: (value) {
+                final String text = (value ?? '').trim();
+                if (text.isEmpty) {
+                  if (_selectedTingkat != 'X') {
+                    return 'Kode rombel wajib diisi (contoh: A, B, C)';
+                  }
+                } else if (!RegExp(r'^[A-Za-z0-9\-\s]+$').hasMatch(text)) {
+                  return 'Gunakan huruf atau angka saja';
+                }
+                final String rombelClean = ClassService.normalizeRombelInput(
+                  _selectedTingkat,
+                  text,
+                );
+                final String candidate = ClassService.formatClassName(
+                  _selectedTingkat,
+                  rombelClean,
+                );
+                if (candidate.isEmpty) {
+                  return 'Kode rombel wajib diisi (contoh: A, B, C)';
+                }
+                final String normCandidate =
+                    ClassService.normalizeClassName(candidate);
+                final bool duplicate = widget.existingClasses.any((c) {
+                  if (_isEdit && c.id == widget.editingClass!.id) {
+                    return false;
+                  }
+                  return ClassService.normalizeClassName(c.nama) ==
+                      normCandidate;
+                });
+                if (duplicate) {
+                  return '$candidate sudah terdaftar di sistem';
+                }
+                return null;
+              },
+              onChanged: (_) => setState(() => _bannerError = null),
+            ),
+          ),
+          if (!isDesktop && previewName.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEAF2FF),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 15,
+                    color: Color(0xFF1769D2),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Format tersimpan: $previewName',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF1769D2),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (_isEdit) ...[
+            const SizedBox(height: 10),
+            const Text(
+              'Mengubah nama kelas akan otomatis menyinkronkan seluruh jadwal pelajaran dan data siswa terkait.',
+              style: TextStyle(
+                fontSize: 12,
+                color: Color(0xFF64748B),
+                height: 1.4,
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          DropdownButtonFormField<String>(
+            initialValue: (_selectedWaliKelasId != null &&
+                    widget.activeTeachers.any(
+                      (t) => t.uid == _selectedWaliKelasId,
+                    ))
+                ? _selectedWaliKelasId
+                : '',
+            isExpanded: true,
+            decoration: _inputDecoration(
+              label: 'Wali Kelas (Opsional)',
+              icon: Icons.co_present_outlined,
+            ),
+            items: [
+              const DropdownMenuItem<String>(
+                value: '',
+                child: Text(
+                  'Belum diatur',
+                  style: TextStyle(color: Color(0xFF64748B)),
+                ),
+              ),
+              ...widget.activeTeachers.map(
+                (t) => DropdownMenuItem<String>(
+                  value: t.uid,
+                  child: Text(
+                    t.mapelInfo.isNotEmpty
+                        ? '${t.name} (${t.mapelInfo})'
+                        : t.name,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ],
+            onChanged: _isSaving
+                ? null
+                : (value) {
+                    setState(() {
+                      _selectedWaliKelasId =
+                          (value == null || value.isEmpty) ? null : value;
+                      _bannerError = null;
+                    });
+                  },
+          ),
+          if (isDesktop)
+            VeloraFormActionFooter(
+              helperNote:
+                  'Format standar rombel SMA Negeri 2 Tondano diterapkan otomatis.',
+              onCancel: _isSaving ? null : () => Navigator.of(context).pop(),
+              primaryAction: _buildSaveButton(),
+            ),
+        ],
+      ),
+    );
+
+    final Widget previewPanel = Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text('PRATINJAU KELAS', style: AppTypography.groupLabel()),
+          const SizedBox(height: 14),
+          Text(
+            previewName.isNotEmpty ? previewName : 'Kelas Baru',
+            style: AppTypography.pageTitle(
+              fontSize: 22,
+              color: AppTypography.inkHeading,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Tingkat $_selectedTingkat • SMA Negeri 2 Tondano',
+            style: AppTypography.supporting(
+              fontSize: 13,
+              color: AppTypography.inkMuted,
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+          const SizedBox(height: 12),
+          Row(
+            children: <Widget>[
+              Text(
+                'Wali Kelas',
+                style: AppTypography.supporting(
+                  fontSize: 12.5,
+                  color: AppTypography.inkMuted,
+                ),
+              ),
+              const Spacer(),
+              Flexible(
+                child: Text(
+                  previewWali,
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.dataValue(
+                    fontSize: 13,
+                    color: AppTypography.inkHeading,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Text(
+              'Struktur resmi meliputi Kelas X (1 rombel), XI-A s.d. XI-C, dan XII-A s.d. XII-C.',
+              style: AppTypography.supporting(
+                fontSize: 12,
+                color: AppTypography.inkSecondary,
+                height: 1.45,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return PopScope(
+      canPop: !_isSaving,
+      child: Scaffold(
+      backgroundColor: isDesktop ? const Color(0xFFF8FAFC) : _bgSoft,
+      appBar: VeloraAdaptivePageHeader(
+        title: _isEdit ? 'Edit Kelas' : 'Tambah Kelas',
+        subtitle: 'SMA Negeri 2 Tondano',
+        backEnabled: !_isSaving,
+        onBack: () => Navigator.of(context).maybePop(),
+      ),
+      body: SingleChildScrollView(
+        padding: EdgeInsets.symmetric(
+          horizontal: ResponsiveLayout.horizontalPadding(context),
+          vertical: isDesktop ? 24 : 16,
+        ),
+        child: ResponsivePageContainer(
+          type: ResponsivePageWidth.form,
           child: Form(
             key: _formKey,
             autovalidateMode: AutovalidateMode.onUserInteraction,
@@ -1024,7 +1499,7 @@ class _ClassFormPageState extends State<_ClassFormPage> {
                     ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFEF2F2),
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: const Color(0xFFFCA5A5)),
                     ),
                     child: Row(
@@ -1049,277 +1524,32 @@ class _ClassFormPageState extends State<_ClassFormPage> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                 ],
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Column(
+                if (isDesktop)
+                  Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(
-                            Icons.class_rounded,
-                            size: 18,
-                            color: _navyDark,
-                          ),
-                          SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Informasi Kelas',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.bold,
-                                color: _navyDark,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-
-                      // 1. TINGKAT KELAS
-                      DropdownButtonFormField<String>(
-                        initialValue: ClassService.tingkatOptions
-                                .contains(_selectedTingkat)
-                            ? _selectedTingkat
-                            : ClassService.tingkatOptions.first,
-                        isExpanded: true,
-                        decoration: _inputDecoration(
-                          label: 'Tingkat',
-                          icon: Icons.layers_outlined,
-                        ),
-                        items: ClassService.tingkatOptions
-                            .map(
-                              (t) => DropdownMenuItem<String>(
-                                value: t,
-                                child: Text('Kelas $t'),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: _isSaving
-                            ? null
-                            : (value) {
-                                if (value != null) {
-                                  setState(() {
-                                    _selectedTingkat = value;
-                                    _bannerError = null;
-                                  });
-                                }
-                              },
-                      ),
-                      const SizedBox(height: 14),
-
-                      // 2. KODE ROMBEL / NAMA KELAS (Opsional untuk Tingkat X -> Kelas X)
-                      TextFormField(
-                        controller: _rombelCtrl,
-                        enabled: !_isSaving,
-                        textCapitalization: TextCapitalization.characters,
-                        decoration: _inputDecoration(
-                          label: _selectedTingkat == 'X'
-                              ? 'Kode Rombel (Opsional untuk Kelas X)'
-                              : 'Kode Rombel',
-                          hint: _selectedTingkat == 'X'
-                              ? 'Kosongkan untuk Kelas X (1 Rombel)'
-                              : 'Masukkan kode rombel (A, B, C, atau 1)',
-                          icon: Icons.tag_rounded,
-                        ),
-                        validator: (value) {
-                          final String text = (value ?? '').trim();
-                          if (text.isEmpty) {
-                            if (_selectedTingkat == 'X') {
-                              // Tingkat X sah tanpa kode rombel -> "Kelas X"
-                            } else {
-                              return 'Kode rombel wajib diisi (contoh: A, B, C)';
-                            }
-                          } else if (!RegExp(r'^[A-Za-z0-9\-\s]+$')
-                              .hasMatch(text)) {
-                            return 'Gunakan huruf atau angka saja';
-                          }
-                          final String rombelClean =
-                              ClassService.normalizeRombelInput(
-                            _selectedTingkat,
-                            text,
-                          );
-                          final String candidate = ClassService.formatClassName(
-                            _selectedTingkat,
-                            rombelClean,
-                          );
-                          if (candidate.isEmpty) {
-                            return 'Kode rombel wajib diisi (contoh: A, B, C)';
-                          }
-                          final String normCandidate =
-                              ClassService.normalizeClassName(candidate);
-                          final bool duplicate = widget.existingClasses.any((c) {
-                            if (_isEdit && c.id == widget.editingClass!.id) {
-                              return false;
-                            }
-                            return ClassService.normalizeClassName(c.nama) ==
-                                normCandidate;
-                          });
-                          if (duplicate) {
-                            return '$candidate sudah terdaftar di sistem';
-                          }
-                          return null;
-                        },
-                        onChanged: (_) => setState(() => _bannerError = null),
-                      ),
-                      if (previewName.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEAF2FF),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.check_circle_outline_rounded,
-                                size: 15,
-                                color: Color(0xFF1769D2),
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  'Format tersimpan: $previewName',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF1769D2),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      if (_isEdit) ...[
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Mengubah nama kelas akan otomatis menyinkronkan seluruh jadwal pelajaran dan data siswa terkait.',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: Color(0xFF64748B),
-                            height: 1.35,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 14),
-
-                      // 3. WALI KELAS (Opsional, guru aktif dari users)
-                      DropdownButtonFormField<String>(
-                        initialValue: (_selectedWaliKelasId != null &&
-                                widget.activeTeachers.any(
-                                  (t) => t.uid == _selectedWaliKelasId,
-                                ))
-                            ? _selectedWaliKelasId
-                            : '',
-                        isExpanded: true,
-                        decoration: _inputDecoration(
-                          label: 'Wali Kelas (Opsional)',
-                          icon: Icons.co_present_outlined,
-                        ),
-                        items: [
-                          const DropdownMenuItem<String>(
-                            value: '',
-                            child: Text(
-                              'Belum diatur',
-                              style: TextStyle(color: Color(0xFF64748B)),
-                            ),
-                          ),
-                          ...widget.activeTeachers.map(
-                            (t) => DropdownMenuItem<String>(
-                              value: t.uid,
-                              child: Text(
-                                t.mapelInfo.isNotEmpty
-                                    ? '${t.name} (${t.mapelInfo})'
-                                    : t.name,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ),
-                        ],
-                        onChanged: _isSaving
-                            ? null
-                            : (value) {
-                                setState(() {
-                                  _selectedWaliKelasId =
-                                      (value == null || value.isEmpty)
-                                          ? null
-                                          : value;
-                                  _bannerError = null;
-                                });
-                              },
-                      ),
+                    children: <Widget>[
+                      Expanded(flex: 8, child: formCard),
+                      const SizedBox(width: 24),
+                      Expanded(flex: 4, child: previewPanel),
                     ],
-                  ),
-                ),
+                  )
+                else
+                  formCard,
               ],
             ),
           ),
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
-          ),
-          child: ResponsiveContainer(
-            maxWidth: 720,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      bottomNavigationBar: isDesktop
+          ? null
+          : VeloraFormBottomBar(
               child: SizedBox(
                 width: double.infinity,
-                height: 48,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _navyDark,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: _isSaving ? null : _handleSave,
-                  icon: _isSaving
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2,
-                          ),
-                        )
-                      : const Icon(Icons.save_outlined, size: 19),
-                  label: Text(
-                    _isEdit ? 'Simpan Perubahan' : 'Simpan Kelas',
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
+                child: _buildSaveButton(),
               ),
             ),
-          ),
-        ),
       ),
     );
   }
