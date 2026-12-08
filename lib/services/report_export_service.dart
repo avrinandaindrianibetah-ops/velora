@@ -6,6 +6,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 import '../core/theme/app_typography.dart';
 import '../core/utils/platform_io_helper.dart';
+import '../widgets/common/velora_responsive_containers.dart';
 import 'document_authenticity_service.dart';
 import 'erapor_recap_service.dart';
 import 'teacher_daily_attendance_service.dart';
@@ -730,45 +731,63 @@ class ReportExportService {
     return Uint8List.fromList(encoded ?? <int>[]);
   }
 
-  /// Menampilkan bottom sheet pemilihan format ekspor (PDF Resmi / Excel / CSV).
+  /// Menampilkan modal adaptif pemilihan format ekspor (PDF Resmi / Excel / CSV):
+  /// Dialog terpusat pada Desktop/Tablet, dan Bottom Sheet pada Mobile.
   static Future<ReportExportFormat?> showExportFormatSheet(
     BuildContext context, {
     String title = 'Pilih Format Ekspor Laporan',
   }) {
     const Color navyDark = Color(0xFF0B1F4B);
-    return showModalBottomSheet<ReportExportFormat>(
+    return showVeloraAdaptiveModal<ReportExportFormat>(
       context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      maxWidth: 500,
       builder: (BuildContext ctx) {
         return SafeArea(
+          top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE2E8F0),
-                      borderRadius: BorderRadius.circular(999),
+                const VeloraModalDragHandle(
+                  mobileMargin: EdgeInsets.only(bottom: 10),
+                  desktopTopSpacing: 6,
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: AppTypography.sectionTitle(color: navyDark),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Laporan langsung siap dibagikan melalui WhatsApp, email, atau dicetak.',
+                            style: AppTypography.supporting(
+                              color: AppTypography.inkMuted,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  title,
-                  style: AppTypography.sectionTitle(color: navyDark),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Laporan langsung siap dibagikan melalui WhatsApp, email, atau dicetak.',
-                  style: AppTypography.supporting(color: AppTypography.inkMuted),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      tooltip: 'Tutup',
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0xFFF4F7FB),
+                        foregroundColor: navyDark,
+                        minimumSize: const Size(34, 34),
+                        padding: const EdgeInsets.all(6),
+                      ),
+                      icon: const Icon(Icons.close_rounded, size: 19),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 14),
                 _exportOptionTile(

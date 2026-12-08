@@ -1,5 +1,9 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../screens/shared/change_password_screen.dart';
+import '../../screens/shared/settings_menu_screen.dart';
 import '../../services/biometric_service.dart';
 
 class ProfileSharedWidgets {
@@ -36,8 +40,9 @@ class ProfileSharedWidgets {
     String? idLine,
     String? secondaryBadgeLabel,
     IconData? secondaryBadgeIcon,
-    Color secondaryBadgeBg = const Color(0xFFEEF2FF),
-    Color secondaryBadgeTextColor = const Color(0xFF1E40AF),
+    Color secondaryBadgeBg = const Color(0xFFF1F5F9),
+    Color secondaryBadgeTextColor = const Color(0xFF0B1F4B),
+    List<Widget> actions = const <Widget>[],
   }) {
     final String initials = extractInitials(namaLengkap);
     final bool showIdLine = idLine != null && idLine.trim().isNotEmpty;
@@ -46,145 +51,204 @@ class ProfileSharedWidgets {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(18.0),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[Color(0xFFF5F9FF), Colors.white, Colors.white],
+          stops: <double>[0.0, 0.35, 1.0],
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+        boxShadow: const <BoxShadow>[
           BoxShadow(
-            color: navyDark.withValues(alpha: 0.04),
+            color: Color(0x0B0B1F4B),
             blurRadius: 12,
-            offset: const Offset(0, 4),
+            offset: Offset(0, 4),
           ),
         ],
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            width: 64,
-            height: 64,
+            height: 4.5,
             decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              color: navyDark,
-            ),
-            child: Center(
-              child: initials.isNotEmpty
-                  ? Text(
-                      initials,
-                      style: AppTypography.primaryInfo(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                        letterSpacing: 0.0,
-                      ),
-                    )
-                  : Icon(roleIcon, size: 30, color: Colors.white),
+              gradient: AppColors.brandAccentGradient,
             ),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  namaLengkap,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.cardTitle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppTypography.inkHeading,
-                    height: 1.25,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                final bool wide = constraints.maxWidth >= 620;
+                final Widget identityRow = Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
+                      width: 60,
+                      height: 60,
                       decoration: BoxDecoration(
-                        color: roleBadgeBg,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(roleIcon, size: 13, color: roleBadgeTextColor),
-                          const SizedBox(width: 5),
-                          Text(
-                            roleLabel,
-                            style: AppTypography.subtitle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
-                              color: roleBadgeTextColor,
-                              height: 1.2,
-                            ),
+                        gradient: AppColors.brandHeroGradient,
+                        borderRadius: BorderRadius.circular(14),
+                        boxShadow: const <BoxShadow>[
+                          BoxShadow(
+                            color: Color(0x261554B5),
+                            blurRadius: 10,
+                            offset: Offset(0, 4),
                           ),
                         ],
                       ),
-                    ),
-                    if (showSecondaryBadge)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: secondaryBadgeBg,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: secondaryBadgeTextColor.withValues(
-                              alpha: 0.22,
-                            ),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (secondaryBadgeIcon != null) ...[
-                              Icon(
-                                secondaryBadgeIcon,
-                                size: 13,
-                                color: secondaryBadgeTextColor,
+                      alignment: Alignment.center,
+                      child: initials.isNotEmpty
+                          ? Text(
+                              initials,
+                              style: AppTypography.pageTitle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                                letterSpacing: 0.0,
                               ),
-                              const SizedBox(width: 5),
+                            )
+                          : Icon(roleIcon, size: 28, color: Colors.white),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                namaLengkap,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.pageTitle(
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTypography.inkHeading,
+                                  height: 1.22,
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: roleBadgeBg,
+                                  borderRadius: BorderRadius.circular(7),
+                                  border: Border.all(
+                                    color: roleBadgeTextColor.withValues(
+                                      alpha: 0.22,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    Icon(
+                                      roleIcon,
+                                      size: 12.5,
+                                      color: roleBadgeTextColor,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      roleLabel,
+                                      style: AppTypography.subtitle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: roleBadgeTextColor,
+                                        height: 1.2,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (showSecondaryBadge)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: secondaryBadgeBg,
+                                    borderRadius: BorderRadius.circular(7),
+                                    border: Border.all(
+                                      color: secondaryBadgeTextColor.withValues(
+                                        alpha: 0.22,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      if (secondaryBadgeIcon != null) ...[
+                                        Icon(
+                                          secondaryBadgeIcon,
+                                          size: 12.5,
+                                          color: secondaryBadgeTextColor,
+                                        ),
+                                        const SizedBox(width: 5),
+                                      ],
+                                      Text(
+                                        secondaryBadgeLabel.trim(),
+                                        style: AppTypography.subtitle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: secondaryBadgeTextColor,
+                                          height: 1.2,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                             ],
+                          ),
+                          if (showIdLine) ...[
+                            const SizedBox(height: 5),
                             Text(
-                              secondaryBadgeLabel.trim(),
-                              style: AppTypography.subtitle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: secondaryBadgeTextColor,
-                                height: 1.2,
+                              '${idLine.trim()} • SMA Negeri 2 Tondano',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.supporting(
+                                fontSize: 12.5,
+                                color: AppTypography.inkMuted,
                               ),
                             ),
                           ],
-                        ),
+                        ],
                       ),
-                  ],
-                ),
-                if (showIdLine) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    idLine.trim(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.clockStatus(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w500,
-                      color: AppTypography.inkMuted,
-                      letterSpacing: 0.15,
                     ),
-                  ),
-                ],
-              ],
+                  ],
+                );
+
+                if (actions.isEmpty) return identityRow;
+                if (wide) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: <Widget>[
+                      Expanded(child: identityRow),
+                      const SizedBox(width: 16),
+                      Wrap(spacing: 8, runSpacing: 8, children: actions),
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    identityRow,
+                    const SizedBox(height: 14),
+                    const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                    const SizedBox(height: 12),
+                    Wrap(spacing: 8, runSpacing: 8, children: actions),
+                  ],
+                );
+              },
             ),
           ),
         ],
@@ -195,58 +259,72 @@ class ProfileSharedWidgets {
   static Widget buildAccountInfoCard({
     required List<Widget> rows,
     String title = 'Informasi Akun',
+    String? subtitle,
   }) {
     final List<Widget> spacedChildren = <Widget>[];
     for (int i = 0; i < rows.length; i++) {
-      spacedChildren.add(rows[i]);
+      spacedChildren.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+          child: rows[i],
+        ),
+      );
       if (i != rows.length - 1) {
         spacedChildren.add(
-          const Divider(height: 22, color: Color(0xFFE2E8F0)),
+          const Divider(height: 1, color: Color(0xFFF1F5F9)),
         );
       }
     }
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16.0),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+        boxShadow: const <BoxShadow>[
           BoxShadow(
-            color: navyDark.withValues(alpha: 0.03),
+            color: Color(0x080B1F4B),
             blurRadius: 10,
-            offset: const Offset(0, 3),
+            offset: Offset(0, 3),
           ),
         ],
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.badge_outlined,
-                size: 19,
-                color: brightBlue,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
+          Container(
+            width: double.infinity,
+            color: AppColors.surfaceSubtle,
+            padding: const EdgeInsets.fromLTRB(20, 15, 20, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTypography.sectionTitle(
-                    fontSize: 16,
+                    fontSize: 15,
                     fontWeight: FontWeight.w700,
-                    color: AppTypography.inkHeading,
+                    color: AppColors.primary,
                   ),
                 ),
-              ),
-            ],
+                if (subtitle != null && subtitle.trim().isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: AppTypography.supporting(
+                      fontSize: 12,
+                      color: AppTypography.inkMuted,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
-          const SizedBox(height: 14),
+          const Divider(height: 1, color: AppColors.border),
           ...spacedChildren,
         ],
       ),
@@ -272,24 +350,25 @@ class ProfileSharedWidgets {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Container(
-          width: 34,
-          height: 34,
+          width: 30,
+          height: 30,
           decoration: BoxDecoration(
-            color: iconTileBg,
-            borderRadius: BorderRadius.circular(10),
+            color: AppColors.skySoft,
+            borderRadius: BorderRadius.circular(8),
           ),
-          child: Icon(icon, size: 17, color: brightBlue),
+          alignment: Alignment.center,
+          child: Icon(icon, size: 15.5, color: AppColors.cobalt),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 11),
         Text(
           label,
           style: AppTypography.supporting(
-            fontSize: 13.5,
+            fontSize: 13,
             fontWeight: FontWeight.w400,
             color: AppTypography.inkMuted,
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 16),
         Expanded(
           child: trailingWidget != null
               ? Align(
@@ -306,6 +385,211 @@ class ProfileSharedWidgets {
         ),
       ],
     );
+  }
+
+  /// Panel aksi keamanan & pengaturan akun standar profesional untuk halaman Profil.
+  static Widget buildAccountActionsCard(
+    BuildContext context, {
+    required String role,
+    String? uid,
+    String? nama,
+    String? idNumber,
+    String? extraInfo,
+    VoidCallback? onLogout,
+  }) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x080B1F4B),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Container(
+            width: double.infinity,
+            color: AppColors.surfaceSubtle,
+            padding: const EdgeInsets.fromLTRB(20, 15, 20, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'Keamanan & Preferensi',
+                  style: AppTypography.sectionTitle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Kelola kata sandi, pengaturan sistem, dan sesi masuk Anda',
+                  style: AppTypography.supporting(
+                    fontSize: 12,
+                    color: AppTypography.inkMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: AppColors.border),
+          _buildActionRow(
+            icon: Icons.lock_outline_rounded,
+            title: 'Ubah Kata Sandi',
+            subtitle: 'Perbarui kata sandi masuk akun VELORA secara berkala',
+            onTap: () {
+              Navigator.of(context, rootNavigator: true).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ChangePasswordScreen(),
+                ),
+              );
+            },
+          ),
+          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+          _buildActionRow(
+            icon: Icons.tune_outlined,
+            title: 'Pengaturan & Panduan Aplikasi',
+            subtitle: 'Pengingat jadwal, panduan penggunaan, dan informasi aplikasi',
+            onTap: () {
+              Navigator.of(context, rootNavigator: true).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SettingsMenuScreen(
+                    role: role,
+                    uid: uid,
+                    nama: nama,
+                    idNumber: idNumber,
+                    extraInfo: extraInfo,
+                  ),
+                ),
+              );
+            },
+          ),
+          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+          _buildActionRow(
+            icon: Icons.logout_rounded,
+            title: 'Keluar dari Akun',
+            subtitle: 'Akhiri sesi aktif pada perangkat ini',
+            isDestructive: true,
+            onTap: onLogout ?? () => confirmSignOut(context),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static Widget _buildActionRow({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+    bool isDestructive = false,
+  }) {
+    final Color accent = isDestructive ? dangerRed : AppColors.cobalt;
+    final Color tileBg =
+        isDestructive ? const Color(0xFFFEF2F2) : AppColors.skySoft;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: isDestructive
+            ? const Color(0xFFFFF5F5)
+            : const Color(0xFFF5F9FF),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: tileBg,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, size: 17.5, color: accent),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      title,
+                      style: AppTypography.subtitle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: isDestructive
+                            ? dangerRed
+                            : AppTypography.inkHeading,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.supporting(
+                        fontSize: 12,
+                        color: AppTypography.inkMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: isDestructive
+                    ? dangerRed.withValues(alpha: 0.7)
+                    : AppTypography.inkHint,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static Future<void> confirmSignOut(BuildContext context) async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: const Text('Keluar dari Akun?'),
+        content: const Text(
+          'Sesi Anda akan diakhiri dan Anda akan kembali ke halaman masuk VELORA.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: dangerRed),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await FirebaseAuth.instance.signOut();
+      if (context.mounted) {
+        Navigator.of(context, rootNavigator: true)
+            .popUntil((Route<dynamic> route) => route.isFirst);
+      }
+    }
   }
 
   static Widget buildChipListRow({
@@ -500,18 +784,19 @@ class ProfileSharedWidgets {
   }
 
   static Widget buildCopyrightFooter({
-    EdgeInsetsGeometry padding = const EdgeInsets.symmetric(vertical: 12),
+    EdgeInsetsGeometry padding = const EdgeInsets.only(top: 20, bottom: 8),
   }) {
+    final int year = DateTime.now().year;
     return Padding(
       padding: padding,
       child: SizedBox(
         width: double.infinity,
         child: Text(
-          '© 2026 VELORA',
+          '© $year VELORA • SMA Negeri 2 Tondano',
           textAlign: TextAlign.center,
           style: AppTypography.supporting(
             fontSize: 12,
-            fontWeight: FontWeight.w400,
+            fontWeight: FontWeight.w500,
             color: AppTypography.inkMuted,
           ),
         ),

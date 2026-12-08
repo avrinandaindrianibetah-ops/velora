@@ -9,6 +9,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/academic_year_helper.dart';
 import '../../core/utils/responsive_layout.dart';
 import '../../core/utils/schedule_format_helper.dart';
 import '../../data/repositories/security_settings_service.dart';
@@ -20,6 +21,7 @@ import '../../services/schedule_reminder_service.dart';
 import '../../widgets/common/academic_calendar_banner.dart';
 import '../../widgets/common/positive_recognition_card.dart';
 import '../../widgets/common/velora_3d_icon.dart';
+import '../../widgets/common/velora_academic_card.dart';
 import '../../widgets/common/velora_command_palette.dart';
 import '../../widgets/common/velora_desktop_components.dart';
 import '../../widgets/common/velora_motion.dart';
@@ -55,7 +57,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   static const Color navyDark = Color(0xFF0B1F4B);
   static const Color brightBlue = Color(0xFF1E5AA8);
   static const Color tealAccent = Color(0xFF1B8A9E);
-  static const Color bgSoft = Color(0xFFF3F6FC);
+  static const Color bgSoft = Color(0xFFF8FAFC);
   static const Color greenSuccess = Color(0xFF19B77A);
   static const Color orangeWarning = Color(0xFFF59E0B);
   static const Color redDanger = Color(0xFFDC2626);
@@ -2024,7 +2026,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                             persentaseKehadiran: persentaseKehadiran,
                             totalCompletedSessions: totalPertemuan,
                           ),
-                          if (_currentIndex == 0 || _currentIndex == 2) ...[
+                          if (_currentIndex == 2) ...[
                             const SizedBox(width: 8),
                             OutlinedButton.icon(
                               onPressed: () => _showAjukanIzinSheet(
@@ -2064,7 +2066,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                             ),
                           ],
                           if (_currentIndex == 3) ...[
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 6),
                             OutlinedButton.icon(
                               onPressed: () {
                                 Navigator.of(context, rootNavigator: true).push(
@@ -2081,27 +2083,29 @@ class _DashboardScreenState extends State<DashboardScreen>
                               },
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: navyDark,
+                                backgroundColor: const Color(0xFFF3F7FD),
                                 side: const BorderSide(
-                                  color: Color(0xFFE2E8F0),
+                                  color: Color(0xFFDCE6F2),
                                 ),
-                                backgroundColor: Colors.white,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
-                                  vertical: 9,
+                                  vertical: 8,
                                 ),
+                                minimumSize: const Size(0, 36),
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(9),
                                 ),
                               ),
                               icon: const Icon(
                                 Icons.settings_outlined,
-                                size: 17,
+                                size: 16,
+                                color: Color(0xFF1554B5),
                               ),
                               label: Text(
                                 'Pengaturan',
                                 style: AppTypography.subtitle(
                                   fontSize: 12.5,
-                                  fontWeight: FontWeight.w500,
+                                  fontWeight: FontWeight.w600,
                                   color: navyDark,
                                 ),
                               ),
@@ -2303,9 +2307,159 @@ class _DashboardScreenState extends State<DashboardScreen>
                           ),
                         ];
 
+                        final List<VeloraSidebarShortcutSection>
+                            studentSidebarSections =
+                            <VeloraSidebarShortcutSection>[
+                          VeloraSidebarShortcutSection(
+                            title: 'LAYANAN SISWA',
+                            items: <VeloraSidebarShortcutItem>[
+                              VeloraSidebarShortcutItem(
+                                label: 'Gerbang Sekolah',
+                                icon: Icons.sensor_door_outlined,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => GateAttendanceScreen(
+                                      piketMode: false,
+                                      studentUid: currentUid,
+                                      studentName: namaLengkap,
+                                      studentNisn: nisnSiswa,
+                                      studentClass: kelasSiswa,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              VeloraSidebarShortcutItem(
+                                label: 'Kartu Pelajar Digital',
+                                icon: Icons.badge_outlined,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => StudentIdCardScreen(
+                                      uid: currentUid,
+                                      studentName: namaLengkap,
+                                      nisn: nisnSiswa,
+                                      kelas: kelasSiswa,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              VeloraSidebarShortcutItem(
+                                label: 'Profil Wajah',
+                                icon: Icons.face_retouching_natural_outlined,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => FaceEnrollmentScreen(
+                                      uid: currentUid,
+                                      studentName: namaLengkap,
+                                      studentClass: kelasSiswa,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              VeloraSidebarShortcutItem(
+                                label: 'Izin Keluar',
+                                icon: Icons.directions_walk_outlined,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => GatePassScreen(
+                                      staffMode: false,
+                                      studentUid: currentUid,
+                                      studentName: namaLengkap,
+                                      studentNisn: nisnSiswa,
+                                      studentClass: kelasSiswa,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              VeloraSidebarShortcutItem(
+                                label: 'Koreksi Kehadiran',
+                                icon: Icons.edit_calendar_outlined,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => AttendanceDisputeScreen(
+                                      staffMode: false,
+                                      studentUid: currentUid,
+                                      studentName: namaLengkap,
+                                      studentNisn: nisnSiswa,
+                                      studentClass: kelasSiswa,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              VeloraSidebarShortcutItem(
+                                label: 'Poin & Prestasi',
+                                icon: Icons.workspace_premium_outlined,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => DisciplinePointsScreen(
+                                      staffMode: false,
+                                      studentUid: currentUid,
+                                      studentName: namaLengkap,
+                                      studentClass: kelasSiswa,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              VeloraSidebarShortcutItem(
+                                label: 'Presensi QR Darurat',
+                                icon: Icons.qr_code_scanner_rounded,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => StudentQrPresenceScreen(
+                                      studentUid: currentUid,
+                                      studentName: namaLengkap,
+                                      studentNisn: nisnSiswa,
+                                      studentClass: kelasSiswa,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              VeloraSidebarShortcutItem(
+                                label: 'Laporkan Kendala',
+                                icon: Icons.support_agent_outlined,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => ReportIssueScreen(
+                                      role: 'siswa',
+                                      uid: currentUid,
+                                      nama: namaLengkap,
+                                      idNumber: nisnSiswa,
+                                      extraInfo: kelasDisplay,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ];
+
                         return VeloraResponsiveShell(
                           selectedIndex: _currentIndex,
                           onSelectedIndexChanged: _openTab,
+                          sidebarSections: studentSidebarSections,
                           activePageTitle: activePageTitle,
                           userName: namaLengkap,
                           roleBadge: 'Siswa',
@@ -2500,11 +2654,11 @@ class _DashboardScreenState extends State<DashboardScreen>
       ),
       actions: [
         IconButton(
-          tooltip: 'Menu',
+          tooltip: 'Pengaturan',
           icon: const Icon(
-            Icons.menu,
+            Icons.settings_outlined,
             color: Colors.white,
-            size: 24,
+            size: 22,
           ),
           onPressed: () {
             Navigator.of(context, rootNavigator: true).push(
@@ -2870,6 +3024,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     required String nisnSiswa,
     required String kelasSiswa,
     required List<Map<String, dynamic>> todayScheduleMaps,
+    bool compactDesktopBar = false,
   }) {
     final List<UpcomingScheduleReminder> upcoming = _reminderEnabled
         ? ScheduleReminderService.findUpcomingSessionsWithinWindow(
@@ -2950,6 +3105,122 @@ class _DashboardScreenState extends State<DashboardScreen>
                 : (gate?.hasCheckedIn == true
                     ? 'Tiba ${gate!.checkInWita} WITA • Tap untuk Check-Out'
                     : 'Catat tiba pagi & pulang gerbang sekolah');
+
+            if (compactDesktopBar) {
+              return Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.sensor_door_outlined,
+                      size: 19,
+                      color: gate?.hasCheckedIn == true
+                          ? greenSuccess
+                          : navyDark,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Presensi Gerbang Sekolah',
+                            style: AppTypography.subtitle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppTypography.inkHeading,
+                            ),
+                          ),
+                          Text(
+                            gateSub,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.bodyStyle(
+                              fontSize: 12,
+                              color: AppTypography.inkMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: navyDark,
+                        side: const BorderSide(color: Color(0xFFE2E8F0)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => StudentIdCardScreen(
+                            uid: uid,
+                            studentName: namaLengkap,
+                            nisn: nisnSiswa,
+                            kelas: kelasSiswa,
+                          ),
+                        ),
+                      ),
+                      icon: const Icon(Icons.badge_outlined, size: 15),
+                      label: Text(
+                        'Kartu Pelajar',
+                        style: AppTypography.subtitle(
+                          fontSize: 12,
+                          color: navyDark,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: navyDark,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 9,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => GateAttendanceScreen(
+                            piketMode: false,
+                            studentUid: uid,
+                            studentName: namaLengkap,
+                            studentNisn: nisnSiswa,
+                            studentClass: kelasSiswa,
+                          ),
+                        ),
+                      ),
+                      icon: const Icon(Icons.login_rounded, size: 15),
+                      label: Text(
+                        gate?.hasCheckedIn == true ? 'Check-Out' : 'Presensi Gerbang',
+                        style: AppTypography.subtitle(
+                          fontSize: 12,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }
 
             return ResponsiveCardGrid(
               mobileColumns: 1,
@@ -3141,8 +3412,9 @@ class _DashboardScreenState extends State<DashboardScreen>
           physics: const AlwaysScrollableScrollPhysics(),
           child: ResponsivePageContainer(
             type: ResponsivePageWidth.wide,
+            maxWidthOverride: 1180,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(0, 22, 0, 32),
+              padding: const EdgeInsets.fromLTRB(28, 22, 28, 32),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -3239,6 +3511,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                     namaLengkap: namaLengkap,
                     nisnSiswa: nisnSiswa,
                     kelasSiswa: kelasSiswa,
+                    compactDesktopBar: true,
                     todayScheduleMaps: allScheduleDetails
                         .where((s) => s.isToday)
                         .map(
@@ -3315,28 +3588,35 @@ class _DashboardScreenState extends State<DashboardScreen>
                                 width: double.infinity,
                                 padding: const EdgeInsets.all(20),
                                 decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(12),
+                                  gradient: const LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: <Color>[
+                                      Color(0xFFF3F8FF),
+                                      Colors.white,
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
-                                    color: const Color(0xFFE2E8F0),
+                                    color: const Color(0xFFD0E1F7),
                                   ),
                                 ),
                                 child: Row(
                                   children: [
                                     Container(
-                                      width: 42,
-                                      height: 42,
+                                      width: 44,
+                                      height: 44,
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFFF8FAFC),
-                                        borderRadius: BorderRadius.circular(10),
+                                        color: const Color(0xFFE5F0FE),
+                                        borderRadius: BorderRadius.circular(11),
                                         border: Border.all(
-                                          color: const Color(0xFFE2E8F0),
+                                          color: const Color(0xFFBFDBFE),
                                         ),
                                       ),
                                       child: const Icon(
                                         Icons.schedule_rounded,
-                                        size: 20,
-                                        color: AppTypography.inkMuted,
+                                        size: 21,
+                                        color: Color(0xFF1554B5),
                                       ),
                                     ),
                                     const SizedBox(width: 14),
@@ -3389,17 +3669,14 @@ class _DashboardScreenState extends State<DashboardScreen>
                             ),
                             const SizedBox(height: 10),
                             if (preview.items.isNotEmpty)
-                              Container(
-                                width: double.infinity,
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: const Color(0xFFE2E8F0),
-                                  ),
-                                ),
-                                clipBehavior: Clip.antiAlias,
-                                child: Column(
+                              VeloraPortalSheet(
+                                padding: const EdgeInsets.all(18),
+                                child: ResponsiveCardGrid(
+                                  mobileColumns: 1,
+                                  tabletColumns: 2,
+                                  desktopColumns: 2,
+                                  spacing: 14,
+                                  runSpacing: 14,
                                   children: List<Widget>.generate(
                                     preview.items.length,
                                     (int idx) {
@@ -3410,196 +3687,68 @@ class _DashboardScreenState extends State<DashboardScreen>
                                       final String timeMeta = preview.isTodayMode
                                           ? '${item.timeRangeLabel} • ${item.cleanRoomName} • ${item.teacherLabel}'
                                           : '${item.dayName} • ${item.timeRangeLabel} • ${item.cleanRoomName}';
+                                      const List<VeloraAcademicTone> tones =
+                                          <VeloraAcademicTone>[
+                                        VeloraAcademicTone.navy,
+                                        VeloraAcademicTone.steel,
+                                        VeloraAcademicTone.teal,
+                                        VeloraAcademicTone.amber,
+                                        VeloraAcademicTone.indigo,
+                                        VeloraAcademicTone.emerald,
+                                      ];
+                                      const List<VeloraBannerPattern> patterns =
+                                          <VeloraBannerPattern>[
+                                        VeloraBannerPattern.circles,
+                                        VeloraBannerPattern.facets,
+                                        VeloraBannerPattern.tiles,
+                                        VeloraBannerPattern.waves,
+                                      ];
+                                      final String academicYear =
+                                          AcademicYearHelper
+                                              .getCurrentAcademicYear();
 
-                                      return Column(
-                                        children: [
-                                          if (idx > 0)
-                                            const Divider(
-                                              height: 1,
-                                              thickness: 1,
-                                              color: Color(0xFFF1F5F9),
-                                            ),
-                                          MouseRegion(
-                                            cursor: SystemMouseCursors.click,
-                                            child: Material(
-                                              color: Colors.transparent,
-                                              child: InkWell(
-                                                hoverColor:
-                                                    const Color(0xFFF8FAFC),
-                                                onTap: () =>
-                                                    _openScheduleDetailScreen(
-                                                  detail: item,
-                                                  uid: uid,
-                                                  namaLengkap: namaLengkap,
-                                                  nisnSiswa: nisnSiswa,
-                                                  kelasSiswa: kelasSiswa,
-                                                  availableSubjects:
-                                                      availableSubjects,
-                                                  scheduledWeekdays:
-                                                      scheduledWeekdays,
-                                                ),
-                                                child: Padding(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                    horizontal: 18,
-                                                    vertical: 14,
-                                                  ),
-                                                  child: Row(
-                                                    children: [
-                                                      Container(
-                                                        width: 38,
-                                                        height: 38,
-                                                        decoration:
-                                                            BoxDecoration(
-                                                          color: item
-                                                                      .isSessionActive &&
-                                                                  item.isToday
-                                                              ? const Color(
-                                                                  0xFFF0FDFA,
-                                                                )
-                                                              : const Color(
-                                                                  0xFFF8FAFC,
-                                                                ),
-                                                          borderRadius:
-                                                              BorderRadius
-                                                                  .circular(10),
-                                                          border: Border.all(
-                                                            color: const Color(
-                                                              0xFFE2E8F0,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                        child: Icon(
-                                                          item.subjectIcon,
-                                                          color: item
-                                                                      .isSessionActive &&
-                                                                  item.isToday
-                                                              ? tealAccent
-                                                              : item
-                                                                  .subjectIconColor,
-                                                          size: 19,
-                                                        ),
-                                                      ),
-                                                      const SizedBox(width: 14),
-                                                      Expanded(
-                                                        child: Column(
-                                                          crossAxisAlignment:
-                                                              CrossAxisAlignment
-                                                                  .start,
-                                                          children: [
-                                                            Text(
-                                                              item.subjectName,
-                                                              maxLines: 1,
-                                                              overflow:
-                                                                  TextOverflow
-                                                                      .ellipsis,
-                                                              style:
-                                                                  AppTypography
-                                                                      .primaryInfo(
-                                                                fontSize: 14,
-                                                                color: AppTypography
-                                                                    .inkHeading,
-                                                              ),
-                                                            ),
-                                                            const SizedBox(
-                                                              height: 2,
-                                                            ),
-                                                            Text(
-                                                              timeMeta,
-                                                              maxLines: 1,
-                                                              overflow:
-                                                                  TextOverflow
-                                                                      .ellipsis,
-                                                              style:
-                                                                  AppTypography
-                                                                      .supporting(
-                                                                fontSize: 12,
-                                                                color: AppTypography
-                                                                    .inkMuted,
-                                                              ),
-                                                            ),
-                                                          ],
-                                                        ),
-                                                      ),
-                                                      const SizedBox(width: 12),
-                                                      _buildDesktopScheduleStatusDot(
-                                                        statusLabel,
-                                                      ),
-                                                      const SizedBox(width: 12),
-                                                      if (item
-                                                          .canSubmitPresenceNow)
-                                                        FilledButton(
-                                                          style: FilledButton
-                                                              .styleFrom(
-                                                            backgroundColor:
-                                                                navyDark,
-                                                            foregroundColor:
-                                                                Colors.white,
-                                                            padding:
-                                                                const EdgeInsets
-                                                                    .symmetric(
-                                                              horizontal: 12,
-                                                              vertical: 8,
-                                                            ),
-                                                            minimumSize:
-                                                                Size.zero,
-                                                            shape:
-                                                                RoundedRectangleBorder(
-                                                              borderRadius:
-                                                                  BorderRadius
-                                                                      .circular(
-                                                                8,
-                                                              ),
-                                                            ),
-                                                          ),
-                                                          onPressed: () =>
-                                                              _bukaHalamanPresensi(
-                                                            subject: item
-                                                                .subjectName,
-                                                            className:
-                                                                kelasSiswa != '-'
-                                                                    ? kelasSiswa
-                                                                    : null,
-                                                            sessionId:
-                                                                item.sessionId,
-                                                            scheduleId: item
-                                                                    .scheduleId
-                                                                    .isNotEmpty
-                                                                ? item
-                                                                    .scheduleId
-                                                                : null,
-                                                            room: item
-                                                                .cleanRoomName,
-                                                            teacherName: item
-                                                                .teacherRawName,
-                                                            sessionTime: item
-                                                                .timeRangeLabel,
-                                                          ),
-                                                          child: Text(
-                                                            'Presensi',
-                                                            style: AppTypography
-                                                                .button(
-                                                              fontSize: 12,
-                                                              color:
-                                                                  Colors.white,
-                                                            ),
-                                                          ),
-                                                        )
-                                                      else
-                                                        const Icon(
-                                                          Icons
-                                                              .chevron_right_rounded,
-                                                          size: 18,
-                                                          color: AppTypography
-                                                              .inkHint,
-                                                        ),
-                                                    ],
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
+                                      return VeloraAcademicCoverCard(
+                                        title: item.subjectName,
+                                        subtitle: timeMeta,
+                                        footerText:
+                                            '$statusLabel • TA $academicYear',
+                                        categoryLabel: item.canSubmitPresenceNow
+                                            ? 'Sesi Dibuka'
+                                            : (item.isToday ? 'Hari Ini' : item.dayName),
+                                        icon: item.subjectIcon,
+                                        tone: item.canSubmitPresenceNow
+                                            ? VeloraAcademicTone.emerald
+                                            : tones[idx % tones.length],
+                                        pattern: patterns[idx % patterns.length],
+                                        bannerHeight: 78,
+                                        onTap: () {
+                                          if (item.canSubmitPresenceNow) {
+                                            _bukaHalamanPresensi(
+                                              subject: item.subjectName,
+                                              className: kelasSiswa != '-'
+                                                  ? kelasSiswa
+                                                  : null,
+                                              sessionId: item.sessionId,
+                                              scheduleId:
+                                                  item.scheduleId.isNotEmpty
+                                                      ? item.scheduleId
+                                                      : null,
+                                              room: item.cleanRoomName,
+                                              teacherName: item.teacherRawName,
+                                              sessionTime: item.timeRangeLabel,
+                                            );
+                                            return;
+                                          }
+                                          _openScheduleDetailScreen(
+                                            detail: item,
+                                            uid: uid,
+                                            namaLengkap: namaLengkap,
+                                            nisnSiswa: nisnSiswa,
+                                            kelasSiswa: kelasSiswa,
+                                            availableSubjects: availableSubjects,
+                                            scheduledWeekdays: scheduledWeekdays,
+                                          );
+                                        },
                                       );
                                     },
                                   ),
@@ -3752,32 +3901,6 @@ class _DashboardScreenState extends State<DashboardScreen>
                             const SizedBox(height: 10),
                             VeloraFadeSlideIn.stagger(
                               index: 2,
-                              child: _buildDesktopQuickActionRow(
-                                icon: Icons.qr_code_scanner_rounded,
-                                tone: Velora3DIconTone.success,
-                                title: 'Presensi QR Darurat',
-                                subtitle:
-                                    'Pindai QR dinamis Guru saat sinyal / GPS lemah',
-                                onTap: () async {
-                                  await Navigator.of(context).push<bool>(
-                                    MaterialPageRoute<bool>(
-                                      builder: (_) => StudentQrPresenceScreen(
-                                        studentUid: uid,
-                                        studentName: namaLengkap,
-                                        studentNisn: nisnSiswa,
-                                        studentClass: kelasSiswa,
-                                      ),
-                                    ),
-                                  );
-                                  if (mounted) {
-                                    _loadPendingOfflineQueue();
-                                  }
-                                },
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            VeloraFadeSlideIn.stagger(
-                              index: 3,
                               child: _buildDesktopQuickActionRow(
                                 icon: Icons.flag_outlined,
                                 tone: Velora3DIconTone.neutral,
@@ -6677,28 +6800,27 @@ class _DashboardScreenState extends State<DashboardScreen>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.history_toggle_off_rounded,
                     size: 40,
-                    color: Colors.grey.shade400,
+                    color: AppTypography.inkHint,
                   ),
                   const SizedBox(height: 10),
-                  const Text(
+                  Text(
                     'Belum ada riwayat kehadiran tercatat.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: navyDark,
+                    style: AppTypography.cardTitle(
+                      fontSize: 14.5,
+                      color: AppTypography.inkHeading,
                     ),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
+                  Text(
                     'Catatan presensi dan pengajuan izin atau sakit Anda akan tampil di sini.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF64748B),
+                    style: AppTypography.supporting(
+                      fontSize: 12.5,
+                      color: AppTypography.inkMuted,
                     ),
                   ),
                 ],
@@ -6710,16 +6832,16 @@ class _DashboardScreenState extends State<DashboardScreen>
               padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.filter_list_off_rounded,
                     size: 38,
-                    color: Colors.grey.shade400,
+                    color: AppTypography.inkHint,
                   ),
                   const SizedBox(height: 10),
                   Text(
@@ -6729,10 +6851,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                             ? 'Belum ada riwayat untuk $activeMapelFilter.'
                             : 'Tidak ada riwayat "$_selectedRiwayatFilter" untuk $activeMapelFilter.'),
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.bold,
-                      color: navyDark,
+                    style: AppTypography.cardTitle(
+                      fontSize: 14,
+                      color: AppTypography.inkHeading,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -6936,7 +7057,7 @@ class _StudentLeaveRequestPage extends StatefulWidget {
 class _StudentLeaveRequestPageState extends State<_StudentLeaveRequestPage> {
   static const Color _navyDark = Color(0xFF0B1F4B);
   static const Color _brightBlue = Color(0xFF1769D2);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _bgSoft = Color(0xFFF8FAFC);
   static const Color _orangeWarning = Color(0xFFF59E0B);
   static const Color _redDanger = Color(0xFFDC2626);
   static const String _allSubjectsOption = 'Seharian (Semua Mapel)';

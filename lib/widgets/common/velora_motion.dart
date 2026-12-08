@@ -19,18 +19,18 @@ class VeloraFadeSlideIn extends StatefulWidget {
     this.offsetY = 10.0,
   });
 
-  /// Shortcut berbasis indeks urutan dengan jeda kelipatan `45 ms`.
+  /// Shortcut berbasis indeks urutan (transisi instan tanpa jeda bertingkat).
   factory VeloraFadeSlideIn.stagger({
     Key? key,
     required int index,
     required Widget child,
-    double offsetY = 10.0,
+    double offsetY = 0.0,
   }) {
-    final int safeIndex = index < 0 ? 0 : (index > 10 ? 10 : index);
     return VeloraFadeSlideIn(
       key: key,
-      delay: Duration(milliseconds: safeIndex * 45),
-      offsetY: offsetY,
+      delay: Duration.zero,
+      duration: const Duration(milliseconds: 120),
+      offsetY: 0.0,
       child: child,
     );
   }
@@ -113,15 +113,14 @@ class VeloraInteractiveCard extends StatefulWidget {
     this.builder,
     this.child,
     this.onTap,
-    this.padding = const EdgeInsets.all(16),
-    this.borderRadius = 14,
+    this.padding = const EdgeInsets.all(14),
+    this.borderRadius = 10,
     this.backgroundColor = Colors.white,
     this.borderColor = const Color(0xFFE2E8F0),
-    this.hoverBorderColor = const Color(0xFFBFDBFE),
+    this.hoverBorderColor = const Color(0xFFCBD5E1),
   }) : assert(builder != null || child != null);
 
-  /// Varian cepat kartu menu dengan [Velora3DIconBadge] yang ikut terangkat
-  /// dan chevron `>` yang bergeser `3 px` ke kanan saat di-hover.
+  /// Varian cepat kartu menu dengan wadah ikon datar bersih dan hover halus.
   factory VeloraInteractiveCard.menuTile({
     Key? key,
     required IconData icon,
@@ -136,18 +135,18 @@ class VeloraInteractiveCard extends StatefulWidget {
       key: key,
       onTap: onTap,
       padding: compact
-          ? const EdgeInsets.symmetric(horizontal: 14, vertical: 13)
-          : const EdgeInsets.all(16),
+          ? const EdgeInsets.symmetric(horizontal: 14, vertical: 12)
+          : const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
       builder: (BuildContext context, bool hovered) {
         return Row(
           children: <Widget>[
             Velora3DIconBadge(
               icon: icon,
               tone: tone,
-              size: Velora3DIconSize.large,
+              size: Velora3DIconSize.medium,
               hovered: hovered,
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -161,7 +160,7 @@ class VeloraInteractiveCard extends StatefulWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.cardTitle(
-                            fontSize: 14.5,
+                            fontSize: 13.5,
                             color: AppTypography.inkHeading,
                           ),
                         ),
@@ -188,15 +187,14 @@ class VeloraInteractiveCard extends StatefulWidget {
                       ],
                     ],
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 2),
                   Text(
                     subtitle,
-                    maxLines: 2,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppTypography.subtitle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w500,
-                      color: AppTypography.inkSecondary,
+                    style: AppTypography.supporting(
+                      fontSize: 12,
+                      color: AppTypography.inkMuted,
                       height: 1.35,
                     ),
                   ),
@@ -204,17 +202,12 @@ class VeloraInteractiveCard extends StatefulWidget {
               ),
             ),
             const SizedBox(width: 8),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              curve: Curves.easeOutCubic,
-              transform: Matrix4.translationValues(hovered ? 3.0 : 0.0, 0, 0),
-              child: Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: hovered
-                    ? const Color(0xFF1D4ED8)
-                    : AppTypography.inkHint,
-              ),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: hovered
+                  ? const Color(0xFF0B1F4B)
+                  : AppTypography.inkHint,
             ),
           ],
         );
@@ -243,25 +236,17 @@ class _VeloraInteractiveCardState extends State<VeloraInteractiveCard> {
         if (_hovered) setState(() => _hovered = false);
       },
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOutCubic,
-        transform: Matrix4.translationValues(0, activeHover ? -2.0 : 0.0, 0),
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
         decoration: BoxDecoration(
-          color: widget.backgroundColor,
+          color: activeHover
+              ? const Color(0xFFF8FAFC)
+              : widget.backgroundColor,
           borderRadius: BorderRadius.circular(widget.borderRadius),
           border: Border.all(
             color: activeHover ? widget.hoverBorderColor : widget.borderColor,
             width: 1,
           ),
-          boxShadow: activeHover
-              ? <BoxShadow>[
-                  BoxShadow(
-                    color: const Color(0xFF0B1F4B).withValues(alpha: 0.07),
-                    blurRadius: 16,
-                    offset: const Offset(0, 6),
-                  ),
-                ]
-              : const <BoxShadow>[],
         ),
         child: Material(
           color: Colors.transparent,
@@ -325,9 +310,8 @@ class VeloraAnimatedCounter extends StatelessWidget {
   }
 }
 
-/// Pil indikator waktu aktif (`Aktif • HH:mm WITA`) dengan titik hijau (`8 px`)
-/// berdenyut tenang (`2400 ms`).
-class VeloraLiveStatusPill extends StatefulWidget {
+/// Indikator tanggal/waktu WITA datar & tenang untuk Top Bar Desktop.
+class VeloraLiveStatusPill extends StatelessWidget {
   final String label;
   final Color dotColor;
 
@@ -338,90 +322,40 @@ class VeloraLiveStatusPill extends StatefulWidget {
   });
 
   @override
-  State<VeloraLiveStatusPill> createState() => _VeloraLiveStatusPillState();
-}
-
-class _VeloraLiveStatusPillState extends State<VeloraLiveStatusPill>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulseController;
-  late final Animation<double> _pulse;
-
-  @override
-  void initState() {
-    super.initState();
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2400),
-    )..repeat(reverse: true);
-    _pulse = CurvedAnimation(
-      parent: _pulseController,
-      curve: Curves.easeInOut,
-    );
-  }
-
-  @override
-  void dispose() {
-    _pulseController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      height: 34,
+      padding: const EdgeInsets.symmetric(horizontal: 11),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        color: const Color(0xFFF0F7FF),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: const Color(0xFFCFE2FA)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          AnimatedBuilder(
-            animation: _pulse,
-            builder: (BuildContext context, Widget? _) {
-              final double haloOpacity = 0.14 + (_pulse.value * 0.24);
-              final double scale = 0.92 + (_pulse.value * 0.14);
-              return SizedBox(
-                width: 12,
-                height: 12,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: <Widget>[
-                    Transform.scale(
-                      scale: 1.0 + (_pulse.value * 0.45),
-                      child: Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: widget.dotColor.withValues(alpha: haloOpacity),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                    Transform.scale(
-                      scale: scale,
-                      child: Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: widget.dotColor,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                  ],
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: dotColor,
+              shape: BoxShape.circle,
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: dotColor.withValues(alpha: 0.4),
+                  blurRadius: 4,
+                  spreadRadius: 1,
                 ),
-              );
-            },
+              ],
+            ),
           ),
           const SizedBox(width: 7),
           Text(
-            widget.label,
-            style: AppTypography.subtitle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w500,
-              color: AppTypography.inkSecondary,
+            label,
+            style: AppTypography.supporting(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF0B1F4B),
             ),
           ),
         ],

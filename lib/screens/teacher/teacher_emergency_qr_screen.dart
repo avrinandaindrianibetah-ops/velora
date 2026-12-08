@@ -37,7 +37,7 @@ class TeacherEmergencyQrScreen extends StatefulWidget {
 class _TeacherEmergencyQrScreenState extends State<TeacherEmergencyQrScreen> {
   static const Color _navyDark = Color(0xFF0B1F4B);
   static const Color _brightBlue = Color(0xFF1E5AA8);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _bgSoft = Color(0xFFF8FAFC);
   static const Color _greenSuccess = Color(0xFF19B77A);
 
   late EmergencyQrToken _activeToken;

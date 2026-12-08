@@ -34,7 +34,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
 
   static const Color navyDark = Color(0xFF0B1F4B);
   static const Color brightBlue = Color(0xFF1E5AA8);
-  static const Color bgSoft = Color(0xFFF3F6FC);
+  static const Color bgSoft = Color(0xFFF8FAFC);
   static const Color greenSuccess = Color(0xFF19B77A);
   static const Color orangeWarning = Color(0xFFF59E0B);
   static const Color redDanger = Color(0xFFDC2626);
@@ -236,64 +236,6 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
     return StudentAttendanceHistoryHelper.formatDateIndonesia(witaNow);
   }
 
-  Future<void> _confirmLogout() async {
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (BuildContext dialogCtx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            const Icon(Icons.logout_rounded, color: redDanger, size: 22),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Konfirmasi Keluar',
-                style: AppTypography.cardTitle(color: navyDark),
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          'Apakah Anda yakin ingin keluar dari Portal Orang Tua VELORA?',
-          style: AppTypography.body(color: AppTypography.inkSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: Text(
-              'Batal',
-              style: AppTypography.button(color: AppTypography.inkMuted),
-            ),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: redDanger,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            onPressed: () => Navigator.of(dialogCtx).pop(true),
-            child: Text(
-              'Ya, Keluar',
-              style: AppTypography.button(color: Colors.white),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
-
-    NotificationService.stopListening();
-    await FcmService.clearOnLogout(uid: _parentUid);
-    NotificationService.scaffoldMessengerKey.currentState?.clearSnackBars();
-    await FirebaseAuth.instance.signOut();
-  }
-
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
@@ -331,18 +273,6 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
             tooltip: 'Muat ulang data anak',
             icon: const Icon(Icons.refresh_rounded, color: Colors.white),
             onPressed: _loadParentAndStudentData,
-          ),
-        if (_currentIndex == 2)
-          IconButton(
-            tooltip: 'Pengaturan & Keamanan',
-            icon: const Icon(Icons.settings_outlined, color: Colors.white),
-            onPressed: () {
-              Navigator.of(context, rootNavigator: true).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const SettingsMenuScreen(role: 'ortu'),
-                ),
-              );
-            },
           ),
       ],
     );
@@ -504,9 +434,61 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
       ),
     ];
 
+    final List<VeloraSidebarShortcutSection> parentSidebarSections =
+        _studentId.isNotEmpty
+            ? <VeloraSidebarShortcutSection>[
+                VeloraSidebarShortcutSection(
+                  title: 'LAYANAN ANAK',
+                  items: <VeloraSidebarShortcutItem>[
+                    VeloraSidebarShortcutItem(
+                      label: 'Ajukan Izin / Sakit',
+                      icon: Icons.medical_information_outlined,
+                      onTap: _showParentLeaveRequestDialog,
+                    ),
+                    VeloraSidebarShortcutItem(
+                      label: 'Poin & Prestasi',
+                      icon: Icons.workspace_premium_outlined,
+                      onTap: () => Navigator.of(
+                        context,
+                        rootNavigator: true,
+                      ).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => DisciplinePointsScreen(
+                            staffMode: false,
+                            studentUid: _studentId,
+                            studentName: _studentName,
+                            studentClass: _studentClass,
+                          ),
+                        ),
+                      ),
+                    ),
+                    VeloraSidebarShortcutItem(
+                      label: 'Pesan Wali Kelas',
+                      icon: Icons.forum_outlined,
+                      onTap: () => Navigator.of(
+                        context,
+                        rootNavigator: true,
+                      ).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => SchoolParentInboxScreen(
+                            senderRole: 'ortu',
+                            senderName: _parentName,
+                            initialStudentUid: _studentId,
+                            initialStudentName: _studentName,
+                            initialStudentClass: _studentClass,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ]
+            : const <VeloraSidebarShortcutSection>[];
+
     return VeloraResponsiveShell(
       selectedIndex: _currentIndex,
       onSelectedIndexChanged: (int idx) => setState(() => _currentIndex = idx),
+      sidebarSections: parentSidebarSections,
       backgroundColor: bgSoft,
       userName: _parentName,
       roleBadge: 'Orang Tua',
@@ -522,27 +504,45 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
             tooltip: 'Muat ulang data anak',
             icon: const Icon(Icons.refresh_rounded, color: navyDark),
             onPressed: _loadParentAndStudentData,
-          ),
-        if (_currentIndex == 2)
+          )
+        else
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
               foregroundColor: navyDark,
-              side: const BorderSide(color: Color(0xFFE2E8F0)),
+              backgroundColor: const Color(0xFFF3F7FD),
+              side: const BorderSide(color: Color(0xFFDCE6F2)),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              minimumSize: const Size(0, 36),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(9),
               ),
             ),
             onPressed: () {
               Navigator.of(context, rootNavigator: true).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => const SettingsMenuScreen(role: 'ortu'),
+                  builder: (_) => SettingsMenuScreen(
+                    role: 'ortu',
+                    uid: _parentUid,
+                    nama: _parentName,
+                    extraInfo: _studentId.isNotEmpty
+                        ? '$_studentName ($_studentClass)'
+                        : null,
+                  ),
                 ),
               );
             },
-            icon: const Icon(Icons.settings_outlined, size: 16),
+            icon: const Icon(
+              Icons.settings_outlined,
+              size: 16,
+              color: Color(0xFF1554B5),
+            ),
             label: Text(
               'Pengaturan',
-              style: AppTypography.subtitle(fontSize: 12.5, color: navyDark),
+              style: AppTypography.subtitle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: navyDark,
+              ),
             ),
           ),
       ],
@@ -629,6 +629,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
 
     return ResponsivePageContainer(
       type: ResponsivePageWidth.wide,
+      maxWidthOverride: isDesktop ? 1180 : null,
       child: RefreshIndicator(
         color: navyDark,
         onRefresh: _loadParentAndStudentData,
@@ -1599,101 +1600,61 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
   }
 
   Widget _buildProfilView() {
+    final bool isDesktop = ResponsiveLayout.isDesktop(context);
+    final Widget headerBanner = ProfileSharedWidgets.buildIdentityCard(
+      namaLengkap: _parentName,
+      roleLabel: 'Orang Tua / Wali',
+      roleIcon: Icons.family_restroom_outlined,
+      roleBadgeBg: const Color(0xFFEEF2FF),
+      roleBadgeTextColor: const Color(0xFF3730A3),
+      idLine: _parentEmail,
+      secondaryBadgeLabel:
+          _studentId.isNotEmpty ? 'Wali dari $_studentName' : null,
+      secondaryBadgeIcon: Icons.school_outlined,
+      secondaryBadgeBg: const Color(0xFFE6F7F5),
+      secondaryBadgeTextColor: const Color(0xFF0F766E),
+    );
+    final Widget infoCard = ProfileSharedWidgets.buildAccountInfoCard(
+      title: 'Informasi Pribadi & Siswa Tertaut',
+      subtitle: 'Identitas akun Orang Tua / Wali beserta peserta didik tertaut',
+      rows: [
+        ProfileSharedWidgets.buildInfoRow(
+          icon: Icons.email_outlined,
+          label: 'Email Terdaftar',
+          value: _parentEmail.isNotEmpty ? _parentEmail : '-',
+        ),
+        ProfileSharedWidgets.buildInfoRow(
+          icon: Icons.person_outline_rounded,
+          label: 'Nama Siswa Tertaut',
+          value: _studentId.isNotEmpty ? _studentName : 'Belum tertaut',
+        ),
+        ProfileSharedWidgets.buildInfoRow(
+          icon: Icons.class_outlined,
+          label: 'Kelas & NISN Siswa',
+          value: _studentId.isNotEmpty
+              ? '$_studentClass • ${_studentNisn.isNotEmpty ? _studentNisn : '-'}'
+              : (_studentNisn.isNotEmpty
+                  ? 'NISN $_studentNisn (tidak ditemukan)'
+                  : '-'),
+        ),
+      ],
+    );
+
     return ResponsivePageContainer(
       type: ResponsivePageWidth.form,
+      maxWidthOverride: 780,
       child: SingleChildScrollView(
         padding: EdgeInsets.symmetric(
           horizontal: ResponsiveLayout.horizontalPadding(context),
-          vertical: 16,
+          vertical: isDesktop ? 28 : 16,
         ),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ProfileSharedWidgets.buildIdentityCard(
-              namaLengkap: _parentName,
-              roleLabel: 'Orang Tua / Wali',
-              roleIcon: Icons.family_restroom_rounded,
-              roleBadgeBg: const Color(0xFFEAF2FF),
-              roleBadgeTextColor: brightBlue,
-              idLine: _parentEmail,
-              secondaryBadgeLabel:
-                  _studentId.isNotEmpty ? 'Wali dari $_studentName' : null,
-              secondaryBadgeIcon: Icons.school_rounded,
-            ),
-            const SizedBox(height: 16),
-            ProfileSharedWidgets.buildAccountInfoCard(
-              title: 'Data Akun & Anak Tertaut',
-              rows: [
-                ProfileSharedWidgets.buildInfoRow(
-                  icon: Icons.email_outlined,
-                  label: 'Email Terdaftar',
-                  value: _parentEmail.isNotEmpty ? _parentEmail : '-',
-                ),
-                ProfileSharedWidgets.buildInfoRow(
-                  icon: Icons.person_outline_rounded,
-                  label: 'Nama Siswa Tertaut',
-                  value: _studentId.isNotEmpty ? _studentName : 'Belum tertaut',
-                ),
-                ProfileSharedWidgets.buildInfoRow(
-                  icon: Icons.class_outlined,
-                  label: 'Kelas & NISN Siswa',
-                  value: _studentId.isNotEmpty
-                      ? '$_studentClass • ${_studentNisn.isNotEmpty ? _studentNisn : '-'}'
-                      : (_studentNisn.isNotEmpty
-                          ? 'NISN $_studentNisn (tidak ditemukan)'
-                          : '-'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            ProfileSharedWidgets.buildSecuritySettingsCard(context),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              height: 46,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: navyDark,
-                  backgroundColor: Colors.white,
-                  side: const BorderSide(color: Color(0xFFE2E8F0)),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: () {
-                  Navigator.of(context, rootNavigator: true).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const SettingsMenuScreen(role: 'ortu'),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.settings_outlined, size: 18),
-                label: Text(
-                  'Pengaturan Akun & Ubah Kata Sandi',
-                  style: AppTypography.button(color: navyDark),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  backgroundColor: const Color(0xFFFFF5F5),
-                  foregroundColor: redDanger,
-                  side: const BorderSide(color: Color(0xFFFCA5A5), width: 1.4),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                onPressed: _confirmLogout,
-                icon: const Icon(Icons.logout_rounded, size: 20),
-                label: Text(
-                  'Keluar Akun',
-                  style: AppTypography.button(color: redDanger),
-                ),
-              ),
-            ),
+            headerBanner,
+            const SizedBox(height: 18),
+            infoCard,
+            ProfileSharedWidgets.buildCopyrightFooter(),
           ],
         ),
       ),

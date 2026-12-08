@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import 'velora_3d_icon.dart';
 import 'velora_motion.dart';
@@ -36,26 +37,26 @@ class DesktopKpiCard extends StatefulWidget {
 }
 
 class _DesktopKpiCardState extends State<DesktopKpiCard> {
-  static const Color _borderDefault = Color(0xFFE2E8F0);
-  static const Color _borderHover = Color(0xFFBFDBFE);
+  static const Color _borderDefault = AppColors.border;
 
   bool _hovered = false;
 
-  Velora3DIconTone _resolveTone() {
-    if (widget.iconTone != null) return widget.iconTone!;
-    final Color? c = widget.iconColor;
-    if (c == null) return Velora3DIconTone.primary;
-    final int r = (c.r * 255).round();
-    final int g = (c.g * 255).round();
-    final int b = (c.b * 255).round();
-    if (r >= 190 && g <= 100 && b <= 100) return Velora3DIconTone.danger;
-    if (r >= 180 && g >= 110 && b <= 65) return Velora3DIconTone.warning;
-    if (g >= 140 && g > r + 25 && g > b) return Velora3DIconTone.success;
-    if (b >= 150 && r <= 70 && g >= 70) return Velora3DIconTone.info;
-    if ((r - g).abs() <= 25 && (g - b).abs() <= 35 && r >= 80 && r <= 165) {
-      return Velora3DIconTone.neutral;
+  Color _resolveIconAccent() {
+    if (widget.iconColor != null) return widget.iconColor!;
+    switch (widget.iconTone ?? Velora3DIconTone.primary) {
+      case Velora3DIconTone.primary:
+        return AppColors.cobalt;
+      case Velora3DIconTone.info:
+        return AppColors.skyAccent;
+      case Velora3DIconTone.success:
+        return const Color(0xFF047857);
+      case Velora3DIconTone.warning:
+        return const Color(0xFFB45309);
+      case Velora3DIconTone.danger:
+        return const Color(0xFFB91C1C);
+      case Velora3DIconTone.neutral:
+        return const Color(0xFF334155);
     }
-    return Velora3DIconTone.primary;
   }
 
   Widget _buildAnimatedMetric(TextStyle style) {
@@ -84,6 +85,7 @@ class _DesktopKpiCardState extends State<DesktopKpiCard> {
   Widget build(BuildContext context) {
     final bool interactive = widget.onTap != null;
     final bool activeHover = interactive && _hovered;
+    final Color accent = _resolveIconAccent();
     final Color effectiveValueColor =
         widget.valueColor ?? AppTypography.inkHeading;
     final TextStyle valueStyle = AppTypography.heroMetric(
@@ -91,7 +93,7 @@ class _DesktopKpiCardState extends State<DesktopKpiCard> {
       fontWeight: FontWeight.w800,
       color: effectiveValueColor,
       height: 1.12,
-      letterSpacing: -0.45,
+      letterSpacing: -0.55,
     );
 
     return MouseRegion(
@@ -103,83 +105,121 @@ class _DesktopKpiCardState extends State<DesktopKpiCard> {
         if (_hovered) setState(() => _hovered = false);
       },
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOutCubic,
-        transform: Matrix4.translationValues(0, activeHover ? -2.0 : 0.0, 0),
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOut,
         decoration: BoxDecoration(
-          color: Colors.white,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: <Color>[
+              widget.isActive
+                  ? accent.withValues(alpha: 0.11)
+                  : (activeHover
+                      ? accent.withValues(alpha: 0.08)
+                      : accent.withValues(alpha: 0.04)),
+              Colors.white,
+            ],
+            stops: const <double>[0.0, 0.58],
+          ),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: widget.isActive
-                ? const Color(0xFF94A3B8)
-                : (activeHover ? _borderHover : _borderDefault),
-            width: 1,
+                ? accent
+                : (activeHover
+                    ? accent.withValues(alpha: 0.45)
+                    : _borderDefault),
+            width: widget.isActive ? 1.5 : 1,
           ),
           boxShadow: activeHover
               ? <BoxShadow>[
                   BoxShadow(
-                    color: const Color(0xFF0B1F4B).withValues(alpha: 0.07),
-                    blurRadius: 16,
-                    offset: const Offset(0, 6),
+                    color: accent.withValues(alpha: 0.12),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
                   ),
                 ]
-              : const <BoxShadow>[],
+              : const <BoxShadow>[
+                  BoxShadow(
+                    color: Color(0x080B1F4B),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
+                ],
         ),
+        clipBehavior: Clip.antiAlias,
         child: Material(
           color: Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-          clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: widget.onTap,
             hoverColor: Colors.transparent,
-            splashColor: const Color(0x0D0B1F4B),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          widget.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.subtitle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppTypography.inkSecondary,
+            splashColor: accent.withValues(alpha: 0.08),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Container(
+                  height: 3.5,
+                  color: accent,
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(17, 13, 17, 15),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              widget.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.subtitle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppTypography.inkSecondary,
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        _buildAnimatedMetric(valueStyle),
-                        if (widget.subtitle != null &&
-                            widget.subtitle!.trim().isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            widget.subtitle!.trim(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.supporting(
-                              fontSize: 12,
-                              color: AppTypography.inkMuted,
+                          const SizedBox(width: 8),
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: accent.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(9),
+                              border: Border.all(
+                                color: accent.withValues(alpha: 0.24),
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              widget.icon,
+                              size: 17,
+                              color: accent,
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 8),
+                      _buildAnimatedMetric(valueStyle),
+                      if (widget.subtitle != null &&
+                          widget.subtitle!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 5),
+                        Text(
+                          widget.subtitle!.trim(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.caption(
+                            fontSize: 11.5,
+                            color: AppTypography.inkMuted,
+                          ),
+                        ),
                       ],
-                    ),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  Velora3DIconBadge(
-                    icon: widget.icon,
-                    tone: _resolveTone(),
-                    size: Velora3DIconSize.medium,
-                    hovered: _hovered,
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -240,8 +280,15 @@ class DesktopFilterToolbar extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: AppColors.border),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x070B1F4B),
+            blurRadius: 8,
+            offset: Offset(0, 2),
+          ),
+        ],
       ),
       child: Row(
         children: [
@@ -294,7 +341,7 @@ class DesktopFilterToolbar extends StatelessWidget {
                   prefixIcon: const Icon(
                     Icons.search_rounded,
                     size: 18,
-                    color: AppTypography.inkMuted,
+                    color: AppColors.cobalt,
                   ),
                   prefixIconConstraints: const BoxConstraints(
                     minWidth: 36,
@@ -317,7 +364,7 @@ class DesktopFilterToolbar extends StatelessWidget {
                         )
                       : null,
                   filled: true,
-                  fillColor: const Color(0xFFF8FAFC),
+                  fillColor: AppColors.surfaceSubtle,
                   isDense: true,
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: 12,
@@ -325,17 +372,17 @@ class DesktopFilterToolbar extends StatelessWidget {
                   ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(9),
-                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    borderSide: const BorderSide(color: AppColors.border),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(9),
-                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    borderSide: const BorderSide(color: AppColors.border),
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(9),
                     borderSide: const BorderSide(
-                      color: Color(0xFF1E5AA8),
-                      width: 1.3,
+                      color: AppColors.cobalt,
+                      width: 1.4,
                     ),
                   ),
                 ),
@@ -369,57 +416,75 @@ class _DesktopFilterTabButton extends StatefulWidget {
 }
 
 class _DesktopFilterTabButtonState extends State<_DesktopFilterTabButton> {
-  static const Color _navy = Color(0xFF0B1F4B);
   bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
-    final Color bg = widget.selected
-        ? _navy
-        : (_hovered ? const Color(0xFFF1F5F9) : Colors.transparent);
     final Color labelColor = widget.selected
         ? Colors.white
-        : (_hovered ? AppTypography.inkHeading : AppTypography.inkSecondary);
+        : (_hovered ? AppColors.cobalt : AppTypography.inkSecondary);
     final Color countColor = widget.selected
-        ? Colors.white.withValues(alpha: 0.78)
-        : AppTypography.inkMuted;
+        ? Colors.white.withValues(alpha: 0.90)
+        : AppColors.cobalt;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: Material(
-        color: bg,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        decoration: BoxDecoration(
+          gradient: widget.selected ? AppColors.brandHeroGradient : null,
+          color: widget.selected
+              ? null
+              : (_hovered ? AppColors.skySoft : Colors.transparent),
           borderRadius: BorderRadius.circular(8),
-          onTap: widget.onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  widget.option.label,
-                  style: AppTypography.subtitle(
-                    fontSize: 12.5,
-                    fontWeight:
-                        widget.selected ? FontWeight.w600 : FontWeight.w500,
-                    color: labelColor,
-                  ),
-                ),
-                if (widget.option.count != null) ...[
-                  const SizedBox(width: 6),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: widget.onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   Text(
-                    '${widget.option.count}',
-                    style: AppTypography.dataValue(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: countColor,
+                    widget.option.label,
+                    style: AppTypography.subtitle(
+                      fontSize: 12.5,
+                      fontWeight:
+                          widget.selected ? FontWeight.w600 : FontWeight.w500,
+                      color: labelColor,
                     ),
                   ),
+                  if (widget.option.count != null) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: widget.selected
+                            ? Colors.white.withValues(alpha: 0.22)
+                            : AppColors.skySoft,
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: Text(
+                        '${widget.option.count}',
+                        style: AppTypography.dataValue(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: countColor,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -493,31 +558,40 @@ class DesktopStatusDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 7,
-          height: 7,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 7),
-        Flexible(
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.subtitle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: textColor ?? AppTypography.inkBody,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.09),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.22)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
             ),
           ),
-        ),
-      ],
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.subtitle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: textColor ?? AppTypography.inkBody,
+                height: 1.2,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -583,17 +657,24 @@ class DesktopDataTableCard extends StatelessWidget {
       width: double.infinity,
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x080B1F4B),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header Tabel (#F1F5F9 kontras tegas dengan baris putih)
+          // Header Tabel Ice-Blue Khas VELORA
           Container(
-            color: const Color(0xFFF1F5F9),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+            color: AppColors.surfaceSubtle,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             child: Row(
               children: [
                 for (int c = 0; c < columns.length; c++) ...[
@@ -604,10 +685,10 @@ class DesktopDataTableCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.groupLabel(
-                        fontSize: 11.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w700,
-                        color: AppTypography.inkSecondary,
-                        letterSpacing: 0.7,
+                        color: const Color(0xFF334E73),
+                        letterSpacing: 0.75,
                       ),
                     ),
                   ),
@@ -616,17 +697,30 @@ class DesktopDataTableCard extends StatelessWidget {
               ],
             ),
           ),
-          const Divider(height: 1, thickness: 1, color: Color(0xFFCBD5E1)),
+          const Divider(height: 1, thickness: 1, color: AppColors.border),
 
           // Isi Baris atau Empty State
           if (rows.isEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 44),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(emptyIcon, size: 36, color: AppTypography.inkHint),
-                  const SizedBox(height: 10),
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      emptyIcon,
+                      size: 24,
+                      color: AppTypography.inkHint,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   Text(
                     emptyTitle,
                     textAlign: TextAlign.center,
@@ -638,12 +732,15 @@ class DesktopDataTableCard extends StatelessWidget {
                   if (emptySubtitle != null &&
                       emptySubtitle!.trim().isNotEmpty) ...[
                     const SizedBox(height: 4),
-                    Text(
-                      emptySubtitle!.trim(),
-                      textAlign: TextAlign.center,
-                      style: AppTypography.supporting(
-                        fontSize: 12.5,
-                        color: AppTypography.inkMuted,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 380),
+                      child: Text(
+                        emptySubtitle!.trim(),
+                        textAlign: TextAlign.center,
+                        style: AppTypography.supporting(
+                          fontSize: 12.5,
+                          color: AppTypography.inkMuted,
+                        ),
                       ),
                     ),
                   ],
@@ -716,8 +813,8 @@ class _DesktopTableRowWidget extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: row.onTap,
-          hoverColor: const Color(0xFFF8FAFC),
-          splashColor: const Color(0x0A0B1F4B),
+          hoverColor: const Color(0xFFF3F8FF),
+          splashColor: const Color(0x0E1554B5),
           child: content,
         ),
       ),

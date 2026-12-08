@@ -28,7 +28,7 @@ class TeacherSchedulesScreen extends StatefulWidget {
 class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
   static const Color _navyDark = Color(0xFF0B2454);
   static const Color _brightBlue = Color(0xFF1769D2);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _bgSoft = Color(0xFFF8FAFC);
   static const Color _greenSuccess = Color(0xFF19B77A);
 
   static const List<String> _dayFilters = <String>[

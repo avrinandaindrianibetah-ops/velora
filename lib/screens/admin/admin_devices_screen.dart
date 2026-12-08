@@ -102,7 +102,9 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: const Color(0xFFF3F6FC),
+      color: ResponsiveLayout.isDesktop(context)
+          ? const Color(0xFFF1F5F9)
+          : const Color(0xFFF8FAFC),
       child: StreamBuilder<SecuritySettings>(
         stream: _securityStream,
         initialData: SecuritySettingsService.cached,
@@ -228,6 +230,7 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
               if (isDesktop) {
                 return ResponsivePageContainer(
                   type: ResponsivePageWidth.wide,
+                  maxWidthOverride: 1180,
                   child: SingleChildScrollView(
                     padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 32),
                     child: Column(
@@ -840,10 +843,9 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
                             slot.deviceName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF0B2454),
+                            style: AppTypography.primaryInfo(
+                              fontSize: 14,
+                              color: AppTypography.inkHeading,
                             ),
                           ),
                         ),
@@ -851,38 +853,41 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
                           const SizedBox(width: 6),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
+                              horizontal: 7,
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
                               color: const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: const Color(0xFFE2E8F0),
+                              ),
                             ),
                             child: Text(
                               'Slot ${slot.slotNumber}',
-                              style: const TextStyle(
-                                fontSize: 9,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF475569),
+                              style: AppTypography.caption(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: AppTypography.inkSecondary,
                               ),
                             ),
                           ),
                         ],
                       ],
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 3),
                     Text(
                       slot.isBound
                           ? 'ID: ${slot.deviceId}'
                           : 'ID: Belum tertaut',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF64748B),
+                      style: AppTypography.supporting(
+                        fontSize: 12,
+                        color: AppTypography.inkHint,
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 4),
                     Row(
                       children: [
                         Flexible(
@@ -890,9 +895,9 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
                             'Pemilik: ${slot.ownerName}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF475569),
+                            style: AppTypography.supporting(
+                              fontSize: 12.5,
+                              color: AppTypography.inkSecondary,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -900,27 +905,27 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
                         const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
+                            horizontal: 7,
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
                             color: !slot.isBound
                                 ? const Color(0xFFF1F5F9)
                                 : isQuotaFull
-                                    ? const Color(0xFFFEF3C7)
-                                    : const Color(0xFFEAF2FF),
-                            borderRadius: BorderRadius.circular(10),
+                                    ? const Color(0xFFFFFBEB)
+                                    : const Color(0xFFEFF6FF),
+                            borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
                             '${slot.ownerDeviceCount}/$activeMaxDevices',
-                            style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
+                            style: AppTypography.caption(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
                               color: !slot.isBound
-                                  ? const Color(0xFF64748B)
+                                  ? AppTypography.inkHint
                                   : isQuotaFull
                                       ? const Color(0xFFB45309)
-                                      : const Color(0xFF1769D2),
+                                      : const Color(0xFF1D4ED8),
                             ),
                           ),
                         ),
@@ -933,36 +938,20 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: slot.isBound
-                          ? const Color(0xFFE1F7EE)
-                          : const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      slot.isBound ? 'Aktif' : 'Tidak Aktif',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: slot.isBound
-                            ? const Color(0xFF19B77A)
-                            : const Color(0xFF64748B),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
+                  slot.isBound
+                      ? DesktopStatusDot.active()
+                      : DesktopStatusDot.inactive(),
+                  const SizedBox(height: 5),
                   Text(
-                    'Terakhir:\n${DeviceBindingService.formatShortLastActive(slot.lastActive, fallback: slot.isBound ? 'Tersinkron' : 'Belum Masuk')}',
+                    DeviceBindingService.formatShortLastActive(
+                      slot.lastActive,
+                      fallback: slot.isBound ? 'Tersinkron' : 'Belum Masuk',
+                    ),
                     textAlign: TextAlign.right,
-                    style: const TextStyle(
-                      fontSize: 9,
-                      color: Color(0xFF64748B),
-                      height: 1.2,
+                    style: AppTypography.caption(
+                      fontSize: 11,
+                      color: AppTypography.inkHint,
+                      height: 1.25,
                     ),
                   ),
                 ],
@@ -980,17 +969,17 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: const Color(0xFFDC2626),
-                    backgroundColor: const Color(0xFFFFF5F5),
+                    backgroundColor: const Color(0xFFFEF2F2),
                     side: const BorderSide(
-                      color: Color(0xFFFCA5A5),
+                      color: Color(0xFFFECACA),
                     ),
                     minimumSize: const Size(0, 34),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
-                      vertical: 4,
+                      vertical: 5,
                     ),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(8),
                     ),
                   ),
                   onPressed: () => _confirmUnbindDevice(
@@ -1002,11 +991,12 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
                     Icons.link_off_rounded,
                     size: 15,
                   ),
-                  label: const Text(
+                  label: Text(
                     'Lepas Tautan',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
+                    style: AppTypography.subtitle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFFDC2626),
                     ),
                   ),
                 ),
@@ -1028,50 +1018,49 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
     required VoidCallback onTap,
   }) {
     return Material(
-      color: bgColor,
-      borderRadius: BorderRadius.circular(16),
-      elevation: isSelected ? 2 : 0,
-      shadowColor: const Color(0xFF0B2454).withValues(alpha: 0.16),
+      color: isSelected ? const Color(0xFFF8FAFC) : Colors.white,
+      borderRadius: BorderRadius.circular(10),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(10),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: isSelected
-                  ? const Color(0xFF0B2454)
-                  : iconColor.withValues(alpha: 0.18),
-              width: isSelected ? 2.0 : 1.0,
+                  ? const Color(0xFF0B1F4B)
+                  : const Color(0xFFE2E8F0),
+              width: isSelected ? 1.5 : 1.0,
             ),
           ),
           child: Column(
             children: [
-              Icon(icon, color: iconColor, size: 20),
+              Icon(icon, color: iconColor, size: 18),
               const SizedBox(height: 4),
               Text(
                 value,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
+                style: AppTypography.heroMetric(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
                   color: iconColor == const Color(0xFF19B77A)
-                      ? const Color(0xFF19B77A)
-                      : const Color(0xFF0B2454),
+                      ? const Color(0xFF059669)
+                      : AppTypography.inkHeading,
                 ),
               ),
+              const SizedBox(height: 2),
               Text(
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                style: AppTypography.caption(
+                  fontSize: 11.5,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
                   color: isSelected
-                      ? const Color(0xFF0B2454)
-                      : const Color(0xFF475569),
+                      ? const Color(0xFF0B1F4B)
+                      : AppTypography.inkMuted,
                 ),
               ),
             ],
@@ -1093,20 +1082,16 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: const Row(
+          title: Row(
             children: [
-              Icon(Icons.warning_amber_rounded, color: Color(0xFFDC2626)),
-              SizedBox(width: 8),
+              const Icon(Icons.warning_amber_rounded, color: Color(0xFFDC2626)),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'Konfirmasi Lepas Tautan',
-                  style: TextStyle(
+                  style: AppTypography.sectionTitle(
                     fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF0B2454),
+                    color: AppTypography.inkHeading,
                   ),
                 ),
               ),
@@ -1118,33 +1103,34 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
             children: [
               Text(
                 'Pemilik Akun: ${slot.ownerName} (${slot.ownerDeviceCount}/$activeMaxDevices)',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
-                  color: Color(0xFF0B2454),
+                style: AppTypography.dataValue(
+                  fontSize: 13.5,
+                  color: AppTypography.inkHeading,
                 ),
               ),
               const SizedBox(height: 4),
               Text(
                 'Perangkat: ${slot.deviceName}',
-                style: const TextStyle(
-                  fontSize: 12,
+                style: AppTypography.subtitle(
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF334155),
+                  color: AppTypography.inkSecondary,
                 ),
               ),
               const SizedBox(height: 2),
               Text(
                 'ID Perangkat: ${slot.deviceId}',
-                style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                style: AppTypography.caption(
+                  fontSize: 12,
+                  color: AppTypography.inkHint,
+                ),
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Tindakan ini hanya melepas perangkat terpilih dari akun siswa. Perangkat lain yang masih tertaut (jika ada) akan tetap aktif dan kuota siswa kembali tersedia 1 slot.',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Color(0xFF334155),
-                  height: 1.4,
+                style: AppTypography.body(
+                  fontSize: 13,
+                  color: AppTypography.inkSecondary,
                 ),
               ),
             ],

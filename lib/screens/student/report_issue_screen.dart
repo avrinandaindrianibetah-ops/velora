@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/responsive_layout.dart';
 import '../../widgets/common/velora_responsive_containers.dart';
 
@@ -27,7 +28,7 @@ class ReportIssueScreen extends StatefulWidget {
 class _ReportIssueScreenState extends State<ReportIssueScreen> {
   static const Color _navyDark = Color(0xFF0B2454);
   static const Color _brightBlue = Color(0xFF1769D2);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _bgSoft = Color(0xFFF8FAFC);
   static const Color _greenSuccess = Color(0xFF19B77A);
   static const Color _dangerRed = Color(0xFFDC2626);
   static const Color _amberWaiting = Color(0xFFD97706);
@@ -446,18 +447,18 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
                 ),
                 child: Column(
                   children: [
-                    Icon(
+                    const Icon(
                       Icons.inbox_outlined,
                       size: 36,
-                      color: Colors.grey.shade400,
+                      color: AppTypography.inkHint,
                     ),
                     const SizedBox(height: 8),
-                    const Text(
+                    Text(
                       'Belum ada laporan kendala yang pernah Anda kirim.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: Color(0xFF64748B),
+                      style: AppTypography.supporting(
+                        fontSize: 13,
+                        color: AppTypography.inkMuted,
                         fontWeight: FontWeight.w500,
                       ),
                     ),

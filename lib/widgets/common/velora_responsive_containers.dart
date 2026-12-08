@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/responsive_layout.dart';
@@ -172,22 +175,23 @@ class VeloraAdaptivePageHeader extends StatelessWidget
                       foregroundColor: const Color(0xFF0B1F4B),
                       disabledForegroundColor:
                           const Color(0xFF0B1F4B).withValues(alpha: 0.4),
-                      backgroundColor: const Color(0xFFF8FAFC),
+                      backgroundColor: Colors.white,
                       side: const BorderSide(color: Color(0xFFE2E8F0)),
+                      minimumSize: const Size(0, 36),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 9,
+                        horizontal: 11,
+                        vertical: 8,
                       ),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(8),
                       ),
                     ),
-                    icon: const Icon(Icons.arrow_back_rounded, size: 17),
+                    icon: const Icon(Icons.arrow_back_rounded, size: 16),
                     label: Text(
                       'Kembali',
                       style: AppTypography.subtitle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
                         color: backEnabled
                             ? const Color(0xFF0B1F4B)
                             : AppTypography.inkHint,
@@ -195,13 +199,13 @@ class VeloraAdaptivePageHeader extends StatelessWidget
                     ),
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 14),
                 Container(
                   width: 1,
-                  height: 26,
+                  height: 24,
                   color: const Color(0xFFE2E8F0),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 14),
               ],
               Expanded(
                 child: Column(
@@ -213,21 +217,23 @@ class VeloraAdaptivePageHeader extends StatelessWidget
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.pageTitle(
-                        fontSize: isDesktop ? 19 : 17.5,
+                        fontSize: isDesktop ? 19.5 : 17.5,
                         color: AppTypography.inkHeading,
                       ),
                     ),
-                    if (subtitle.trim().isNotEmpty)
+                    if (subtitle.trim().isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 1),
                       Text(
                         subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTypography.supporting(
-                          fontSize: 12,
+                          fontSize: 12.5,
                           color: AppTypography.inkMuted,
-                          height: 1.2,
+                          height: 1.25,
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),
@@ -594,6 +600,137 @@ class ResponsiveCardGrid extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: rows,
+    );
+  }
+}
+
+/// Menentukan apakah modal tampil sebagai **Bottom Sheet** (khusus HP)
+/// atau **Dialog terpusat di tengah layar** (Chrome, Laptop, PC, dan Tablet).
+///
+/// - **Laptop / PC / Chrome Desktop (`windows`, `macOS`, `linux`)**: SELALU
+///   tampil sebagai `Dialog` di tengah layar pada lebar jendela berapa pun
+///   (termasuk saat Chrome dibuka setengah layar / split-screen `< 640 px`).
+/// - **Tablet / Layar Lebar (`>= 640 px`)**: SELALU `Dialog` di tengah layar.
+/// - **HP (`android` / `iOS` dengan lebar `< 640 px`)**: `showModalBottomSheet`
+///   ergonomis di tepi bawah.
+bool veloraUsesBottomSheetModal(BuildContext context) {
+  final bool isHandheldPlatform =
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+  if (!isHandheldPlatform) {
+    return false;
+  }
+  return ResponsiveLayout.isMobile(context);
+}
+
+/// Menampilkan modal secara adaptif mengikuti standar UX profesional lintas platform:
+/// - **HP (`android`/`iOS` dengan `< 640 px`)**: membuka `showModalBottomSheet` ergonomis
+///   yang mudah dijangkau ibu jari (sudut atas melengkung `20 px`, mendukung swipe-to-dismiss).
+/// - **Chrome / Laptop / PC / Tablet**: SELALU membuka `showDialog` terpusat
+///   di tengah layar (`Dialog` berbingkai `1 px #E2E8F0`, radius `16 px`, elevasi halus,
+///   tanpa drag handle mobile dan tidak pernah menempel di tepi bawah layar).
+Future<T?> showVeloraAdaptiveModal<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  double maxWidth = 520,
+  double maxHeightFactor = 0.86,
+  bool isDismissible = true,
+  bool enableDrag = true,
+  Color backgroundColor = Colors.white,
+  bool useRootNavigator = false,
+}) {
+  if (veloraUsesBottomSheetModal(context)) {
+    return showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      useRootNavigator: useRootNavigator,
+      isDismissible: isDismissible,
+      enableDrag: enableDrag,
+      backgroundColor: backgroundColor,
+      clipBehavior: Clip.antiAlias,
+      constraints: BoxConstraints(
+        maxWidth: maxWidth,
+        maxHeight: MediaQuery.sizeOf(context).height * maxHeightFactor,
+      ),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: builder,
+    );
+  }
+
+  return showDialog<T>(
+    context: context,
+    barrierDismissible: isDismissible,
+    useRootNavigator: useRootNavigator,
+    barrierColor: const Color(0x730F172A),
+    builder: (BuildContext dialogContext) {
+      final Size viewport = MediaQuery.sizeOf(dialogContext);
+      final double horizontalInset = viewport.width < 520 ? 16 : 24;
+      final double availableWidth =
+          math.max(260.0, viewport.width - (horizontalInset * 2));
+      final double resolvedMaxWidth = math.min(maxWidth, availableWidth);
+      final double maxHeight = viewport.height * maxHeightFactor;
+      return Dialog(
+        alignment: Alignment.center,
+        backgroundColor: backgroundColor,
+        surfaceTintColor: Colors.transparent,
+        elevation: 14,
+        shadowColor: const Color(0x280F172A),
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: horizontalInset,
+          vertical: 24,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: Color(0xFFE2E8F0)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: resolvedMaxWidth,
+            maxHeight: maxHeight,
+          ),
+          child: SizedBox(
+            width: double.infinity,
+            child: builder(dialogContext),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// Indikator tarik (*drag handle*) khusus tampilan **Bottom Sheet HP** (`android`/`iOS` `< 640 px`).
+/// Pada Chrome / Laptop / PC / Tablet modal tampil sebagai `Dialog` terpusat sehingga
+/// drag handle disembunyikan otomatis dan diganti spasi atas yang simetris.
+class VeloraModalDragHandle extends StatelessWidget {
+  final EdgeInsetsGeometry mobileMargin;
+  final double desktopTopSpacing;
+
+  const VeloraModalDragHandle({
+    super.key,
+    this.mobileMargin = const EdgeInsets.only(top: 10, bottom: 8),
+    this.desktopTopSpacing = 12,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (!veloraUsesBottomSheetModal(context)) {
+      return SizedBox(height: desktopTopSpacing);
+    }
+    return Center(
+      child: Container(
+        key: const ValueKey<String>('velora_modal_drag_handle'),
+        margin: mobileMargin,
+        width: 40,
+        height: 4,
+        decoration: BoxDecoration(
+          color: const Color(0xFFCBD5E1),
+          borderRadius: BorderRadius.circular(999),
+        ),
+      ),
     );
   }
 }

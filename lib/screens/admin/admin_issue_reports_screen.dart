@@ -18,7 +18,7 @@ class AdminIssueReportsScreen extends StatefulWidget {
 class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
   static const Color _navyDark = Color(0xFF0B2454);
   static const Color _brightBlue = Color(0xFF1769D2);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _bgSoft = Color(0xFFF8FAFC);
   static const Color _amberWaiting = Color(0xFFD97706);
 
   String _selectedFilter = 'Semua';
@@ -220,10 +220,10 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
+                                const Icon(
                                   Icons.mark_email_read_outlined,
-                                  size: 44,
-                                  color: Colors.grey.shade400,
+                                  size: 42,
+                                  color: AppTypography.inkHint,
                                 ),
                                 const SizedBox(height: 10),
                                 Text(
@@ -233,10 +233,9 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
                                           ? 'Belum ada laporan kendala yang selesai ditindaklanjuti.'
                                           : 'Belum ada laporan kendala dari Guru maupun Siswa.',
                                   textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: _navyDark,
+                                  style: AppTypography.cardTitle(
+                                    fontSize: 14,
+                                    color: AppTypography.inkHeading,
                                   ),
                                 ),
                                 const SizedBox(height: 4),
@@ -809,7 +808,7 @@ class _AdminIssueReportDetailPageState
     extends State<_AdminIssueReportDetailPage> {
   static const Color _navyDark = Color(0xFF0B2454);
   static const Color _brightBlue = Color(0xFF1769D2);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _bgSoft = Color(0xFFF8FAFC);
   static const Color _greenSuccess = Color(0xFF19B77A);
   static const Color _amberWaiting = Color(0xFFD97706);
 

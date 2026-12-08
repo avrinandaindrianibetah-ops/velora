@@ -5,6 +5,7 @@ import '../../../core/theme/app_typography.dart';
 import '../../../services/schedule_auto_link_service.dart';
 import '../../../widgets/common/class_level_filter.dart';
 import '../../../widgets/common/responsive_container.dart';
+import '../../../widgets/common/velora_responsive_containers.dart';
 
 /// Modal Bottom Sheet pratinjau *dry-run* untuk **Tautkan Guru Otomatis (Safe Auto-Assign)**
 /// pada halaman Kelola Jadwal Pelajaran Admin.
@@ -29,12 +30,10 @@ class AutoLinkPreviewSheet extends StatefulWidget {
     required List<QueryDocumentSnapshot<Map<String, dynamic>>> allUserDocs,
     VoidCallback? onOpenOfficialSync,
   }) {
-    return showModalBottomSheet<int>(
+    return showVeloraAdaptiveModal<int>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      constraints: const BoxConstraints(maxWidth: 560),
+      maxWidth: 580,
+      maxHeightFactor: 0.88,
       builder: (_) => AutoLinkPreviewSheet(
         activeClassName: activeClassName,
         allScheduleDocs: allScheduleDocs,
@@ -469,11 +468,8 @@ class _AutoLinkPreviewSheetState extends State<AutoLinkPreviewSheet> {
       ..._result.unmatchedItems,
     ];
 
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+    return ColoredBox(
+      color: Colors.white,
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.88,
@@ -481,17 +477,9 @@ class _AutoLinkPreviewSheetState extends State<AutoLinkPreviewSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Drag Handle
-            Padding(
-              padding: const EdgeInsets.only(top: 10, bottom: 6),
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFCBD5E1),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
+            const VeloraModalDragHandle(
+              mobileMargin: EdgeInsets.only(top: 10, bottom: 6),
+              desktopTopSpacing: 12,
             ),
 
             // Header

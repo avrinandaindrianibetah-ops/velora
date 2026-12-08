@@ -58,17 +58,12 @@ class _DateAuditGroup {
 class AdminActivityScreen extends StatefulWidget {
   const AdminActivityScreen({super.key});
 
-  /// Membuka Modal Bottom Sheet **Kelola Riwayat Audit** dari tombol `⋮` pada AppBar.
+  /// Membuka modal adaptif **Kelola Riwayat Audit** (Dialog terpusat di Desktop/Tablet,
+  /// Bottom Sheet ergonomis di Mobile).
   static Future<void> showManageAuditHistorySheet(BuildContext context) {
-    return showModalBottomSheet<void>(
+    return showVeloraAdaptiveModal<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.white,
-      constraints: const BoxConstraints(maxWidth: 520),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      maxWidth: 480,
       builder: (BuildContext sheetContext) {
         return const _ManageAuditHistorySheet();
       },
@@ -82,7 +77,7 @@ class AdminActivityScreen extends StatefulWidget {
 class _AdminActivityScreenState extends State<AdminActivityScreen> {
   static const Color _navyPrimary = Color(0xFF0B1F4B);
   static const Color _accentBlue = Color(0xFF1E5AA8);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _bgSoft = Color(0xFFF8FAFC);
   static const Color _borderSoft = Color(0xFFE2E8F0);
   static const Color _dividerColor = Color(0xFFE8EEF5);
 
@@ -608,36 +603,18 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
       primaryCategory: item.primaryCategory,
     );
 
-    showModalBottomSheet<void>(
+    showVeloraAdaptiveModal<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.white,
-      constraints: const BoxConstraints(maxWidth: 520),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      maxWidth: 540,
+      maxHeightFactor: 0.82,
       builder: (BuildContext sheetContext) {
-        final double maxHeight = MediaQuery.sizeOf(sheetContext).height * 0.80;
-        return ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: maxHeight),
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    margin: const EdgeInsets.only(top: 10, bottom: 8),
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFCBD5E1),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                ),
+        return SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const VeloraModalDragHandle(),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 2, 12, 12),
                   child: Row(
@@ -773,8 +750,7 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
                 ),
               ],
             ),
-          ),
-        );
+          );
       },
     );
   }
@@ -835,6 +811,7 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
     if (isDesktop) {
       return ResponsivePageContainer(
         type: ResponsivePageWidth.wide,
+        maxWidthOverride: 1180,
         child: RefreshIndicator(
           color: _navyPrimary,
           backgroundColor: Colors.white,
@@ -1616,18 +1593,7 @@ class _ManageAuditHistorySheetState extends State<_ManageAuditHistorySheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Drag handle
-            Center(
-              child: Container(
-                margin: const EdgeInsets.only(top: 10, bottom: 8),
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFCBD5E1),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-            ),
+            const VeloraModalDragHandle(),
 
             // Header
             Padding(

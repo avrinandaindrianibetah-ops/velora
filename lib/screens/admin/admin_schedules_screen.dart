@@ -39,7 +39,7 @@ class AdminSchedulesScreen extends StatefulWidget {
 class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
   static const Color _navyDark = Color(0xFF0B2454);
   static const Color _brightBlue = Color(0xFF1769D2);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _bgSoft = Color(0xFFF8FAFC);
   static const Color _greenSuccess = Color(0xFF19B77A);
   static const Color _dangerRed = Color(0xFFDC2626);
 
@@ -1122,19 +1122,19 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
                                       child: Column(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Icon(
+                                          const Icon(
                                             Icons.class_outlined,
-                                            size: 44,
-                                            color: Colors.grey.shade400,
+                                            size: 42,
+                                            color: AppTypography.inkHint,
                                           ),
                                           const SizedBox(height: 12),
-                                          const Text(
+                                          Text(
                                             'Belum ada data kelas. Tambahkan terlebih dahulu di menu Kelola Kelas.',
                                             textAlign: TextAlign.center,
-                                            style: TextStyle(
+                                            style: AppTypography.subtitle(
                                               fontSize: 13.5,
                                               fontWeight: FontWeight.w600,
-                                              color: _navyDark,
+                                              color: AppTypography.inkHeading,
                                               height: 1.45,
                                             ),
                                           ),
@@ -1386,9 +1386,9 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
                                           color: _selectedHari.toLowerCase() ==
                                                   'jumat'
                                               ? _brightBlue.withValues(
-                                                  alpha: 0.7,
+                                                  alpha: 0.75,
                                                 )
-                                              : Colors.grey.shade400,
+                                              : AppTypography.inkHint,
                                         ),
                                         const SizedBox(height: 10),
                                         Text(
@@ -1396,11 +1396,11 @@ class _AdminSchedulesScreenState extends State<AdminSchedulesScreen> {
                                               ? "Tidak ada jadwal pelajaran reguler pada hari Jumat (KBM reguler berlangsung Senin–Kamis). Tekan '+ Tambah Jadwal' untuk menambah sesi tambahan."
                                               : "Belum ada jadwal untuk $activeKelas pada hari $_selectedHari. Tekan tombol '+ Tambah Jadwal' untuk menambahkan.",
                                           textAlign: TextAlign.center,
-                                          style: const TextStyle(
+                                          style: AppTypography.supporting(
                                             fontSize: 13,
-                                            fontWeight: FontWeight.w600,
-                                            color: Color(0xFF475569),
-                                            height: 1.45,
+                                            fontWeight: FontWeight.w500,
+                                            color: AppTypography.inkMuted,
+                                            height: 1.5,
                                           ),
                                         ),
                                       ],
@@ -1690,7 +1690,7 @@ class _ScheduleFormPage extends StatefulWidget {
 class _ScheduleFormPageState extends State<_ScheduleFormPage> {
   static const Color _navyDark = Color(0xFF0B2454);
   static const Color _brightBlue = Color(0xFF1769D2);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _bgSoft = Color(0xFFF8FAFC);
   static const Color _greenSuccess = Color(0xFF19B77A);
   static const Color _dangerRed = Color(0xFFDC2626);
 
@@ -1751,12 +1751,10 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
     List<_TeacherOption> orderedTeachers,
   ) async {
     FocusScope.of(context).unfocus();
-    final String? picked = await showModalBottomSheet<String>(
+    final String? picked = await showVeloraAdaptiveModal<String>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      constraints: const BoxConstraints(maxWidth: 520),
+      maxWidth: 520,
+      maxHeightFactor: 0.80,
       builder: (_) => _TeacherPickerSheet(
         teachers: orderedTeachers,
         selectedTeacherUid: _selectedTeacherUid,
@@ -2840,11 +2838,8 @@ class _TeacherPickerSheetState extends State<_TeacherPickerSheet> {
                 t.mapelInfo.toLowerCase().contains(q);
           }).toList();
 
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+    return ColoredBox(
+      color: Colors.white,
       child: Padding(
         padding: EdgeInsets.only(
           bottom: MediaQuery.viewInsetsOf(context).bottom,
@@ -2856,16 +2851,9 @@ class _TeacherPickerSheetState extends State<_TeacherPickerSheet> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 10, bottom: 6),
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFCBD5E1),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
+              const VeloraModalDragHandle(
+                mobileMargin: EdgeInsets.only(top: 10, bottom: 6),
+                desktopTopSpacing: 10,
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 6, 12, 10),
@@ -2940,7 +2928,7 @@ class _TeacherPickerSheetState extends State<_TeacherPickerSheet> {
                           )
                         : null,
                     filled: true,
-                    fillColor: const Color(0xFFF3F6FC),
+                    fillColor: const Color(0xFFF8FAFC),
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 12,

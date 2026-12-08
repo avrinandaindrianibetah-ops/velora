@@ -30,7 +30,7 @@ class AdminClassesScreen extends StatefulWidget {
 class _AdminClassesScreenState extends State<AdminClassesScreen> {
   static const Color _navyDark = Color(0xFF0B2454);
   static const Color _brightBlue = Color(0xFF1769D2);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _bgSoft = Color(0xFFF8FAFC);
   static const Color _greenSuccess = Color(0xFF19B77A);
   static const Color _dangerRed = Color(0xFFDC2626);
 
@@ -496,10 +496,10 @@ class _AdminClassesScreenState extends State<AdminClassesScreen> {
                                     child: Column(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Icon(
+                                        const Icon(
                                           Icons.class_outlined,
-                                          size: 42,
-                                          color: Colors.grey.shade400,
+                                          size: 40,
+                                          color: AppTypography.inkHint,
                                         ),
                                         const SizedBox(height: 10),
                                         Text(
@@ -507,10 +507,9 @@ class _AdminClassesScreenState extends State<AdminClassesScreen> {
                                               ? 'Belum ada data kelas terdaftar.'
                                               : 'Belum ada data untuk $_selectedTingkatFilter.',
                                           textAlign: TextAlign.center,
-                                          style: const TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.bold,
-                                            color: _navyDark,
+                                          style: AppTypography.cardTitle(
+                                            fontSize: 14.5,
+                                            color: AppTypography.inkHeading,
                                           ),
                                         ),
                                         const SizedBox(height: 6),
@@ -896,7 +895,7 @@ class _ClassFormPage extends StatefulWidget {
 
 class _ClassFormPageState extends State<_ClassFormPage> {
   static const Color _navyDark = Color(0xFF0B2454);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _bgSoft = Color(0xFFF8FAFC);
   static const Color _greenSuccess = Color(0xFF19B77A);
   static const Color _dangerRed = Color(0xFFDC2626);
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../core/theme/app_typography.dart';
 import '../../services/notification_service.dart';
 import '../../widgets/common/velora_responsive_containers.dart';
 
@@ -26,7 +27,7 @@ class _StudentNotificationsScreenState
     extends State<StudentNotificationsScreen> {
   static const Color _navyDark = Color(0xFF0B2454);
   static const Color _brightBlue = Color(0xFF1769D2);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _bgSoft = Color(0xFFF8FAFC);
   static const Color _unreadBg = Color(0xFFEEF5FF);
   static const Color _greenSuccess = Color(0xFF19B77A);
   static const Color _orangeWarning = Color(0xFFD97706);
@@ -275,10 +276,10 @@ class _StudentNotificationsScreenState
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(
+                                    const Icon(
                                       Icons.notifications_none_rounded,
-                                      size: 46,
-                                      color: Colors.grey.shade400,
+                                      size: 42,
+                                      color: AppTypography.inkHint,
                                     ),
                                     const SizedBox(height: 10),
                                     Text(
@@ -286,10 +287,9 @@ class _StudentNotificationsScreenState
                                           ? 'Semua notifikasi sudah dibaca.'
                                           : 'Belum ada notifikasi masuk.',
                                       textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.bold,
-                                        color: _navyDark,
+                                      style: AppTypography.cardTitle(
+                                        fontSize: 14.5,
+                                        color: AppTypography.inkHeading,
                                       ),
                                     ),
                                     const SizedBox(height: 4),

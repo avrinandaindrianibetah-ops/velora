@@ -141,37 +141,39 @@ class _AndroidWebWarningScreen extends StatelessWidget {
             children: [
               const Icon(
                 Icons.warning_amber_rounded,
-                size: 80,
-                color: Colors.orange,
+                size: 64,
+                color: AppColors.warning,
               ),
-              const SizedBox(height: 24),
-              const Text(
+              const SizedBox(height: 20),
+              Text(
                 'Peringatan',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
+                style: AppTypography.pageTitle(
+                  fontSize: 22,
                   color: AppColors.primary,
                 ),
               ),
-              const SizedBox(height: 16),
-              const Text(
+              const SizedBox(height: 12),
+              Text(
                 'Anda mengakses aplikasi via browser di perangkat Android. '
                 'Untuk pengalaman terbaik dan performa yang lebih stabil, sangat disarankan untuk mengunduh dan menginstal aplikasi native Velora.\n\n'
                 'Akses melalui browser ini dikhususkan bagi pengguna iOS.',
                 textAlign: TextAlign.center,
-                style:
-                    TextStyle(fontSize: 16, color: Colors.black87, height: 1.5),
+                style: AppTypography.body(
+                  fontSize: 14.5,
+                  color: AppTypography.inkSecondary,
+                  height: 1.55,
+                ),
               ),
-              const SizedBox(height: 32),
+              const SizedBox(height: 28),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 32,
-                    vertical: 16,
+                    horizontal: 28,
+                    vertical: 14,
                   ),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                 ),
                 onPressed: () {
@@ -184,11 +186,10 @@ class _AndroidWebWarningScreen extends StatelessWidget {
                     ),
                   );
                 },
-                child: const Text(
+                child: Text(
                   'Lanjutkan ke Browser',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
+                  style: AppTypography.button(
+                    fontSize: 14.5,
                     color: Colors.white,
                   ),
                 ),

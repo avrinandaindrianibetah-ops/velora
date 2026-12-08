@@ -16,7 +16,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
 
     expect(find.text('VELORA'), findsWidgets);
-    expect(find.text('Masuk ke Akun'), findsOneWidget);
+    expect(find.text('SELAMAT DATANG'), findsOneWidget);
     expect(find.text('Email'), findsOneWidget);
     expect(find.text('Kata Sandi'), findsOneWidget);
     expect(find.text('Masuk'), findsOneWidget);

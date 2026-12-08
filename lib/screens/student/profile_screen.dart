@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/utils/academic_year_helper.dart';
 import '../../core/utils/responsive_layout.dart';
+import '../../core/utils/user_field_helper.dart';
 import '../../widgets/common/profile_shared_widgets.dart';
 import '../../widgets/common/velora_responsive_containers.dart';
 
@@ -17,20 +19,6 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  String _formatCleanName(String rawName, String email, String fallback) {
-    String source = rawName.trim();
-    if (source.isEmpty || source.contains('@')) {
-      source = email.isNotEmpty ? email.split('@').first : fallback;
-    }
-    final String spaced = source.replaceAll('.', ' ').replaceAll('_', ' ');
-    final String formatted = spaced
-        .split(' ')
-        .where((word) => word.isNotEmpty)
-        .map((word) => word[0].toUpperCase() + word.substring(1).toLowerCase())
-        .join(' ');
-    return formatted.isNotEmpty ? formatted : fallback;
-  }
-
   String _formatKelasDisplay(String rawKelas) {
     final String cleaned = rawKelas.trim();
     if (cleaned.isEmpty || cleaned == '-') return '-';
@@ -47,78 +35,60 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final String authEmail = currentUser?.email ?? '-';
 
     return Container(
-      color: ProfileSharedWidgets.bgSoft,
+      color: AppColors.background,
       child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         stream: uid.isNotEmpty
             ? FirebaseFirestore.instance.collection('users').doc(uid).snapshots()
             : null,
         builder: (context, snapshot) {
-          String rawNama = currentUser?.displayName ?? '';
-          String nisn = '-';
-          String rawKelas = '-';
-          String tahunAjaran = AcademicYearHelper.getCurrentAcademicYear();
-          String semester = 'Ganjil';
-          String email = authEmail;
-
-          if (snapshot.hasData && snapshot.data!.exists) {
-            final Map<String, dynamic>? rawData = snapshot.data!.data();
-            if (rawData != null) {
-              final String dbNama =
-                  (rawData['nama_lengkap'] ?? rawData['nama'] ?? '')
-                      .toString()
-                      .trim();
-              final String dbId = (rawData['nisn_nip'] ??
-                      rawData['nis_nip'] ??
-                      rawData['nisn'] ??
-                      '')
-                  .toString()
-                  .trim();
-              final String dbKelas = (rawData['kelas'] ??
-                      rawData['className'] ??
-                      rawData['class'] ??
-                      '')
-                  .toString()
-                  .trim();
-              final String dbTahunAjaran =
-                  (rawData['tahun_ajaran'] ?? '').toString().trim();
-              final String dbSemester =
-                  (rawData['semester'] ?? '').toString().trim();
-              final String dbEmail = (rawData['email'] ?? '').toString().trim();
-
-              if (dbNama.isNotEmpty) rawNama = dbNama;
-              if (dbId.isNotEmpty) nisn = dbId;
-              if (dbKelas.isNotEmpty) rawKelas = dbKelas;
-              tahunAjaran =
-                  AcademicYearHelper.normalizeAcademicYear(dbTahunAjaran);
-              if (dbSemester.isNotEmpty) {
-                semester = dbSemester.replaceFirst(
+          final Map<String, dynamic> rawData =
+              snapshot.data?.data() ?? const <String, dynamic>{};
+          final String namaLengkap = UserFieldHelper.extractDisplayName(
+            rawData,
+            fallback: currentUser?.displayName ?? 'Siswa SMA Negeri 2 Tondano',
+          );
+          final String nisn = UserFieldHelper.extractIdentifier(
+            rawData,
+            fallback: '-',
+          );
+          final String rawKelas = (rawData['kelas'] ??
+                  rawData['className'] ??
+                  rawData['class'] ??
+                  '-')
+              .toString()
+              .trim();
+          final String tahunAjaran = AcademicYearHelper.normalizeAcademicYear(
+            (rawData['tahun_ajaran'] ?? '').toString().trim(),
+          );
+          final String rawSemester =
+              (rawData['semester'] ?? 'Ganjil').toString().trim();
+          final String semester = rawSemester.isNotEmpty
+              ? rawSemester.replaceFirst(
                   RegExp(r'^semester\s+', caseSensitive: false),
                   '',
-                );
-              }
-              if (dbEmail.isNotEmpty) email = dbEmail;
-            }
-          }
-
-          final String namaLengkap = _formatCleanName(
-            rawNama,
-            authEmail,
-            'Siswa SMA Negeri 2 Tondano',
-          );
+                )
+              : 'Ganjil';
+          final String email =
+              (rawData['email'] ?? authEmail).toString().trim();
           final String kelasLabel = _formatKelasDisplay(rawKelas);
 
           final bool isDesktop = ResponsiveLayout.isDesktop(context);
-          final Widget identityCard = ProfileSharedWidgets.buildIdentityCard(
+          final Widget headerBanner = ProfileSharedWidgets.buildIdentityCard(
             namaLengkap: namaLengkap,
             roleLabel: 'Siswa',
-            roleIcon: Icons.school_rounded,
-            roleBadgeBg: const Color(0xFFEAF2FF),
-            roleBadgeTextColor: ProfileSharedWidgets.brightBlue,
-            idLine: kelasLabel != '-'
-                ? 'NISN: $nisn • $kelasLabel'
-                : 'NISN: $nisn',
+            roleIcon: Icons.school_outlined,
+            roleBadgeBg: const Color(0xFFE0F2FE),
+            roleBadgeTextColor: const Color(0xFF0369A1),
+            secondaryBadgeLabel: kelasLabel != '-' ? kelasLabel : null,
+            secondaryBadgeIcon: Icons.class_outlined,
+            secondaryBadgeBg: const Color(0xFFE8F1FD),
+            secondaryBadgeTextColor: const Color(0xFF1554B5),
+            idLine: 'NISN: $nisn',
           );
+
           final Widget infoCard = ProfileSharedWidgets.buildAccountInfoCard(
+            title: 'Informasi Pribadi & Akademik',
+            subtitle: 'Identitas peserta didik terdaftar di SMA Negeri 2 Tondano',
             rows: [
               ProfileSharedWidgets.buildInfoRow(
                 icon: Icons.badge_outlined,
@@ -127,8 +97,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 isNumericOrCode: true,
               ),
               ProfileSharedWidgets.buildInfoRow(
-                icon: Icons.groups_rounded,
-                label: 'Kelas',
+                icon: Icons.groups_outlined,
+                label: 'Rombongan Belajar',
                 value: kelasLabel,
               ),
               ProfileSharedWidgets.buildInfoRow(
@@ -144,50 +114,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               ProfileSharedWidgets.buildInfoRow(
                 icon: Icons.email_outlined,
-                label: 'Email',
+                label: 'Email Terdaftar',
                 value: email,
               ),
             ],
           );
-          final Widget securityCard =
-              ProfileSharedWidgets.buildSecuritySettingsCard(context);
 
           return ResponsivePageContainer(
             type: ResponsivePageWidth.form,
+            maxWidthOverride: 780,
             child: SingleChildScrollView(
               padding: EdgeInsets.symmetric(
                 horizontal: ResponsiveLayout.horizontalPadding(context),
-                vertical: isDesktop ? 24 : 16,
+                vertical: isDesktop ? 28 : 16,
               ),
-              child: isDesktop
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Expanded(
-                          flex: 5,
-                          child: Column(
-                            children: <Widget>[
-                              identityCard,
-                              securityCard,
-                              const SizedBox(height: 12),
-                              ProfileSharedWidgets.buildCopyrightFooter(),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 24),
-                        Expanded(flex: 7, child: infoCard),
-                      ],
-                    )
-                  : Column(
-                      children: [
-                        identityCard,
-                        const SizedBox(height: 14),
-                        infoCard,
-                        securityCard,
-                        const SizedBox(height: 12),
-                        ProfileSharedWidgets.buildCopyrightFooter(),
-                      ],
-                    ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  headerBanner,
+                  const SizedBox(height: 18),
+                  infoCard,
+                  ProfileSharedWidgets.buildCopyrightFooter(),
+                ],
+              ),
             ),
           );
         },

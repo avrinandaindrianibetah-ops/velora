@@ -14,8 +14,8 @@ class AdminAnnouncementsScreen extends StatefulWidget {
 }
 
 class _AdminAnnouncementsScreenState extends State<AdminAnnouncementsScreen> {
-  static const Color _navyDark = Color(0xFF0B2454);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _navyDark = Color(0xFF0B1F4B);
+  static const Color _bgSoft = Color(0xFFF8FAFC);
 
   Future<void> _deleteAnnouncement(String docId) async {
     final bool confirm = await showDialog<bool>(
@@ -187,21 +187,21 @@ class _AdminAnnouncementsScreenState extends State<AdminAnnouncementsScreen> {
     final targetRole = data['target_role'] ?? 'semua';
     final createdAt = _formatDateTime(data['createdAt']);
 
-    Color targetColor = Colors.blue;
+    Color targetColor = const Color(0xFF1D4ED8);
     String targetLabel = 'Semua';
     if (targetRole == 'siswa') {
-      targetColor = Colors.green;
+      targetColor = const Color(0xFF059669);
       targetLabel = 'Siswa';
     } else if (targetRole == 'guru') {
-      targetColor = Colors.orange;
+      targetColor = const Color(0xFFB45309);
       targetLabel = 'Guru';
     }
 
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: ListTile(
         contentPadding: const EdgeInsets.all(16),
@@ -214,53 +214,60 @@ class _AdminAnnouncementsScreenState extends State<AdminAnnouncementsScreen> {
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
-                    vertical: 4,
+                    vertical: 3,
                   ),
                   decoration: BoxDecoration(
                     color: targetColor.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: targetColor.withValues(alpha: 0.22),
+                    ),
                   ),
                   child: Text(
                     targetLabel.toUpperCase(),
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
+                    style: AppTypography.groupLabel(
+                      fontSize: 10.5,
                       color: targetColor,
+                      letterSpacing: 0.6,
                     ),
                   ),
                 ),
                 Text(
                   createdAt,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: Colors.grey.shade500,
+                  style: AppTypography.caption(
+                    fontSize: 11.5,
+                    color: AppTypography.inkHint,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Text(
               title,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
+              style: AppTypography.cardTitle(
+                fontSize: 15,
                 color: _navyDark,
               ),
             ),
           ],
         ),
         subtitle: Padding(
-          padding: const EdgeInsets.only(top: 8.0),
+          padding: const EdgeInsets.only(top: 6.0),
           child: Text(
             message,
-            style: TextStyle(
-              fontSize: 14,
-              color: Colors.grey.shade700,
+            style: AppTypography.body(
+              fontSize: 13.5,
+              color: AppTypography.inkSecondary,
             ),
           ),
         ),
         trailing: IconButton(
-          icon: const Icon(Icons.delete_outline, color: Colors.red),
+          tooltip: 'Hapus pengumuman',
+          icon: const Icon(
+            Icons.delete_outline_rounded,
+            color: Color(0xFFDC2626),
+            size: 20,
+          ),
           onPressed: () => _deleteAnnouncement(doc.id),
         ),
       ),

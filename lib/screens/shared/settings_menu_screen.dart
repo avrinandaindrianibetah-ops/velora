@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/responsive_layout.dart';
 import '../../widgets/common/profile_shared_widgets.dart';
 import '../../widgets/common/velora_responsive_containers.dart';
-import '../../services/fcm_service.dart';
-import '../../services/notification_service.dart';
 import '../../services/schedule_reminder_service.dart';
 import 'about_velora_screen.dart';
 import 'change_password_screen.dart';
@@ -32,132 +30,36 @@ class SettingsMenuScreen extends StatelessWidget {
     final String r = role.toLowerCase().trim();
     if (r == 'admin' || r == 'operator') return 'admin';
     if (r == 'guru') return 'guru';
+    if (r == 'ortu' || r == 'orang tua') return 'ortu';
+    if (r == 'kepsek' || r == 'kepala sekolah') return 'kepsek';
     return 'siswa';
-  }
-
-  Future<void> _confirmLogout(BuildContext context) async {
-    final String roleLabel = _normalizedRole == 'admin'
-        ? 'Administrator VELORA'
-        : _normalizedRole == 'guru'
-            ? 'Guru VELORA'
-            : 'VELORA';
-
-    final NavigatorState rootNavigator = Navigator.of(
-      context,
-      rootNavigator: true,
-    );
-
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-        title: const Row(
-          children: [
-            Icon(
-              Icons.logout_rounded,
-              color: ProfileSharedWidgets.dangerRed,
-              size: 22,
-            ),
-            SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Konfirmasi Keluar',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: ProfileSharedWidgets.navyDark,
-                ),
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          'Apakah Anda yakin ingin keluar dari akun $roleLabel?',
-          style: const TextStyle(
-            fontSize: 13,
-            color: Color(0xFF334155),
-            height: 1.4,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: ProfileSharedWidgets.dangerRed,
-              foregroundColor: Colors.white,
-              minimumSize: const Size(110, 40),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text(
-              'Ya, Keluar',
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
-
-    // 1. Hentikan listener notifikasi & bersihkan registrasi FCM perangkat sebelum keluar
-    NotificationService.stopListening();
-    await FcmService.clearOnLogout(
-      uid: uid ?? FirebaseAuth.instance.currentUser?.uid,
-    );
-
-    // 2. Bersihkan SnackBar melalui GlobalKey aplikasi (tidak menyentuh context halaman)
-    NotificationService.scaffoldMessengerKey.currentState?.clearSnackBars();
-
-    // 3. Tutup seluruh halaman pushed kembali ke root AuthGate SEBELUM signOut()
-    //    agar StreamBuilder auth di AuthGate tidak membongkar tree di bawah route aktif
-    if (rootNavigator.mounted) {
-      rootNavigator.popUntil((route) => route.isFirst);
-    }
-
-    // 4. Beri waktu 1 frame agar animasi dialog & pop route melepas semua InheritedWidget dependent
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-
-    // 5. Keluar dari FirebaseAuth -> AuthGate otomatis menampilkan LoginScreen
-    await FirebaseAuth.instance.signOut();
   }
 
   @override
   Widget build(BuildContext context) {
     final String activeRole = _normalizedRole;
+    final bool isDesktop = ResponsiveLayout.isDesktop(context);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppColors.background,
       appBar: const VeloraAdaptivePageHeader(
-        title: 'Pengaturan & Menu',
-        subtitle: 'Akun, Keamanan & Bantuan • SMA Negeri 2 Tondano',
+        title: 'Pengaturan',
+        subtitle: 'Keamanan, Preferensi & Bantuan • SMA Negeri 2 Tondano',
       ),
       body: SingleChildScrollView(
         padding: EdgeInsets.symmetric(
           horizontal: ResponsiveLayout.horizontalPadding(context),
-          vertical: ResponsiveLayout.isDesktop(context) ? 24 : 16,
+          vertical: isDesktop ? 24 : 16,
         ),
         child: ResponsivePageContainer(
           type: ResponsivePageWidth.form,
+          maxWidthOverride: 960,
           child: Builder(
             builder: (BuildContext context) {
-              final bool isDesktop = ResponsiveLayout.isDesktop(context);
               final Widget securityCard =
                   ProfileSharedWidgets.buildSettingsSectionCard(
                 headerIcon: Icons.shield_outlined,
-                headerTitle: 'Akun & Keamanan',
+                headerTitle: 'Keamanan & Preferensi',
                 items: [
                   ProfileSharedWidgets.buildSettingsMenuRow(
                     icon: Icons.lock_outline_rounded,
@@ -174,6 +76,9 @@ class SettingsMenuScreen extends StatelessWidget {
                     const _SmartScheduleReminderTile(),
                 ],
               );
+
+              final Widget biometricCard =
+                  ProfileSharedWidgets.buildSecuritySettingsCard(context);
 
               final Widget helpCard =
                   ProfileSharedWidgets.buildSettingsSectionCard(
@@ -223,54 +128,99 @@ class SettingsMenuScreen extends StatelessWidget {
                 ],
               );
 
-              final Widget logoutButton = SizedBox(
+              final Widget logoutSection = Container(
                 width: double.infinity,
-                height: 48,
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: const Color(0xFFFFF5F5),
-                    foregroundColor: ProfileSharedWidgets.dangerRed,
-                    minimumSize: const Size(0, 48),
-                    side: const BorderSide(
-                      color: Color(0xFFFCA5A5),
-                      width: 1.4,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: () => _confirmLogout(context),
-                  icon: const Icon(
-                    Icons.logout_rounded,
-                    size: 20,
-                    color: ProfileSharedWidgets.dangerRed,
-                  ),
-                  label: Text(
-                    'Keluar Akun',
-                    style: AppTypography.button(
-                      fontSize: 14,
-                      color: ProfileSharedWidgets.dangerRed,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFFECACA)),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => ProfileSharedWidgets.confirmSignOut(context),
+                    hoverColor: const Color(0xFFFFF5F5),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 14,
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF2F2),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.logout_rounded,
+                              size: 19,
+                              color: AppColors.danger,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  'Keluar dari Akun',
+                                  style: AppTypography.dataValue(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.danger,
+                                  ),
+                                ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  'Akhiri sesi masuk aktif pada perangkat ini',
+                                  style: AppTypography.supporting(
+                                    fontSize: 12,
+                                    color: AppTypography.inkMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 20,
+                            color: AppColors.danger.withValues(alpha: 0.75),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               );
 
               if (isDesktop) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    Expanded(
-                      flex: 6,
-                      child: Column(
-                        children: <Widget>[
-                          securityCard,
-                          const SizedBox(height: 18),
-                          logoutButton,
-                        ],
-                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Expanded(
+                          flex: 6,
+                          child: Column(
+                            children: <Widget>[
+                              securityCard,
+                              biometricCard,
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 20),
+                        Expanded(flex: 6, child: helpCard),
+                      ],
                     ),
-                    const SizedBox(width: 24),
-                    Expanded(flex: 6, child: helpCard),
+                    const SizedBox(height: 18),
+                    logoutSection,
+                    ProfileSharedWidgets.buildCopyrightFooter(),
                   ],
                 );
               }
@@ -278,11 +228,12 @@ class SettingsMenuScreen extends StatelessWidget {
               return Column(
                 children: [
                   securityCard,
+                  biometricCard,
                   const SizedBox(height: 14),
                   helpCard,
-                  const SizedBox(height: 20),
-                  logoutButton,
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
+                  logoutSection,
+                  ProfileSharedWidgets.buildCopyrightFooter(),
                 ],
               );
             },

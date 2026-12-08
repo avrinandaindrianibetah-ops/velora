@@ -7,6 +7,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/academic_year_helper.dart';
+import '../../core/utils/email_validation_helper.dart';
 import '../../core/utils/responsive_layout.dart';
 import '../../core/utils/user_field_helper.dart';
 import '../../data/repositories/class_service.dart';
@@ -50,87 +51,157 @@ class AdminUserFormSheet {
   }
 
   static void showAddOptions(BuildContext context) {
-    showModalBottomSheet(
+    showVeloraAdaptiveModal<void>(
       context: context,
-      backgroundColor: Colors.white,
-      constraints: const BoxConstraints(maxWidth: 520),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      maxWidth: 480,
       builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Tambah Pengguna Baru',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.primary,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Material(
-                color: Colors.transparent,
-                child: ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: AppColors.primary,
-                    child: Icon(Icons.person_add, color: Colors.white),
-                  ),
-                  title: const Text(
-                    'Isi Manual (Satu per Satu)',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  subtitle: const Text(
-                    'Buat akun Admin, Guru, atau Siswa baru',
-                  ),
-                  onTap: () {
-                    final NavigatorState rootNav = Navigator.of(
-                      context,
-                      rootNavigator: true,
-                    );
-                    Navigator.pop(ctx);
-                    rootNav.push<bool>(
-                      MaterialPageRoute<bool>(
-                        builder: (_) => const _AdminUserFormPage(),
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const VeloraModalDragHandle(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 2, 12, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Tambah Pengguna Baru',
+                      style: AppTypography.sectionTitle(
+                        fontSize: 16.5,
+                        color: AppColors.primary,
                       ),
-                    );
-                  },
-                ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Tutup',
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    style: IconButton.styleFrom(
+                      backgroundColor: const Color(0xFFF4F7FB),
+                      foregroundColor: AppColors.primary,
+                      minimumSize: const Size(36, 36),
+                      padding: const EdgeInsets.all(6),
+                    ),
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                  ),
+                ],
               ),
-              const Divider(),
-              Material(
-                color: Colors.transparent,
-                child: ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: AppColors.accent,
-                    child: Icon(Icons.upload_file, color: Colors.white),
-                  ),
-                  title: const Text(
-                    'Impor Massal Siswa (Excel / CSV)',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  subtitle: const Text(
-                    'Unggah Excel/CSV dengan pratinjau validasi & pembuatan akun otomatis',
-                  ),
-                  onTap: () {
-                    final NavigatorState rootNav = Navigator.of(
-                      context,
-                      rootNavigator: true,
-                    );
-                    Navigator.pop(ctx);
-                    rootNav.push<bool>(
-                      MaterialPageRoute<bool>(
-                        builder: (_) => const AdminBulkImportScreen(),
+            ),
+            const Divider(height: 1, thickness: 0.8, color: Color(0xFFE8EEF5)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Material(
+                    color: Colors.transparent,
+                    child: ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                    );
-                  },
-                ),
+                      leading: Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEFF4FB),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: const Icon(
+                          Icons.person_add_alt_1_rounded,
+                          color: AppColors.primary,
+                          size: 21,
+                        ),
+                      ),
+                      title: Text(
+                        'Isi Manual (Satu per Satu)',
+                        style: AppTypography.body(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      subtitle: Text(
+                        'Buat akun Admin, Guru, atau Siswa baru',
+                        style: AppTypography.supporting(fontSize: 12),
+                      ),
+                      trailing: const Icon(
+                        Icons.chevron_right_rounded,
+                        color: AppTypography.inkHint,
+                      ),
+                      onTap: () {
+                        final NavigatorState rootNav = Navigator.of(
+                          context,
+                          rootNavigator: true,
+                        );
+                        Navigator.pop(ctx);
+                        rootNav.push<bool>(
+                          MaterialPageRoute<bool>(
+                            builder: (_) => const _AdminUserFormPage(),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const Divider(
+                    height: 1,
+                    indent: 16,
+                    endIndent: 16,
+                    color: Color(0xFFF1F5F9),
+                  ),
+                  Material(
+                    color: Colors.transparent,
+                    child: ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      leading: Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEAF2FF),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: const Icon(
+                          Icons.upload_file_rounded,
+                          color: AppColors.accent,
+                          size: 21,
+                        ),
+                      ),
+                      title: Text(
+                        'Impor Massal Siswa (Excel / CSV)',
+                        style: AppTypography.body(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      subtitle: Text(
+                        'Unggah Excel/CSV dengan pratinjau validasi & pembuatan akun otomatis',
+                        style: AppTypography.supporting(fontSize: 12),
+                      ),
+                      trailing: const Icon(
+                        Icons.chevron_right_rounded,
+                        color: AppTypography.inkHint,
+                      ),
+                      onTap: () {
+                        final NavigatorState rootNav = Navigator.of(
+                          context,
+                          rootNavigator: true,
+                        );
+                        Navigator.pop(ctx);
+                        rootNav.push<bool>(
+                          MaterialPageRoute<bool>(
+                            builder: (_) => const AdminBulkImportScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -341,7 +412,7 @@ class _AdminUserFormPage extends StatefulWidget {
 class _AdminUserFormPageState extends State<_AdminUserFormPage> {
   static const Color _navyDark = Color(0xFF0B1F4B);
   static const Color _brightBlue = Color(0xFF1E5AA8);
-  static const Color _softBg = Color(0xFFF3F6FC);
+  static const Color _softBg = Color(0xFFF8FAFC);
   static const Color _readOnlyBg = Color(0xFFEAF0F8);
   static const Color _fieldBorder = Color(0xFFDCE5F2);
   static const Color _dangerRed = Color(0xFFDC2626);
@@ -774,28 +845,11 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
     if (_emailServerError != null) {
       return _emailServerError;
     }
-    final String raw = (value ?? '').trim();
-    if (raw.isEmpty) {
-      return 'Email wajib diisi';
-    }
-    if (RegExp(r'\s').hasMatch(raw)) {
-      return 'Email tidak boleh mengandung spasi';
-    }
-    final List<String> parts = raw.split('@');
-    if (parts.length != 2) {
-      return 'Format alamat email tidak valid';
-    }
-    final String localPart = parts[0];
-    if (localPart.length < 5) {
-      return "Nama Email sebelum '@' minimal 5 karakter";
-    }
-    final RegExp emailRegex = RegExp(
-      r'^[a-zA-Z0-9._%+-]{5,}@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$',
+    return EmailValidationHelper.validateFormat(
+      value ?? '',
+      minLocalLength: 5,
+      rejectDomainTypo: true,
     );
-    if (!emailRegex.hasMatch(raw)) {
-      return 'Format alamat email tidak valid';
-    }
-    return null;
   }
 
   String? _validatePassword(String? value) {
@@ -2042,45 +2096,193 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
               ),
             );
 
+            final EmailTypoSuggestion? emailTypo =
+                EmailValidationHelper.detectDomainTypo(_emailCtrl.text);
+
             final Widget? emailField = !_isEdit
                 ? _buildLabeledField(
                     label: 'Email',
-                    child: TextFormField(
-                      controller: _emailCtrl,
-                      enabled: !_isLoading,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: _buildInputDecoration(
-                        hint: 'Masukkan alamat email',
-                        prefixIcon: const Icon(
-                          Icons.mail_outline_rounded,
-                          size: 18,
-                          color: _navyDark,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        TextFormField(
+                          controller: _emailCtrl,
+                          enabled: !_isLoading,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: _buildInputDecoration(
+                            hint: 'Masukkan alamat email',
+                            prefixIcon: const Icon(
+                              Icons.mail_outline_rounded,
+                              size: 18,
+                              color: _navyDark,
+                            ),
+                          ),
+                          validator: _validateEmail,
+                          onChanged: (_) {
+                            setState(() {
+                              _emailServerError = null;
+                              _generalErrorBanner = null;
+                            });
+                          },
                         ),
-                      ),
-                      validator: _validateEmail,
-                      onChanged: (_) {
-                        setState(() {
-                          _emailServerError = null;
-                          _generalErrorBanner = null;
-                        });
-                      },
+                        if (emailTypo != null) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFFBEB),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: const Color(0xFFFCD34D),
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 1),
+                                  child: Icon(
+                                    Icons.spellcheck_rounded,
+                                    size: 18,
+                                    color: Color(0xFFB45309),
+                                  ),
+                                ),
+                                const SizedBox(width: 9),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Text(
+                                        emailTypo.message,
+                                        style: AppTypography.supporting(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500,
+                                          color: const Color(0xFF92400E),
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          backgroundColor:
+                                              const Color(0xFFFEF3C7),
+                                          foregroundColor:
+                                              const Color(0xFF92400E),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 5,
+                                          ),
+                                          minimumSize: Size.zero,
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(7),
+                                          ),
+                                        ),
+                                        onPressed: _isLoading
+                                            ? null
+                                            : () {
+                                                setState(() {
+                                                  _emailCtrl.text =
+                                                      emailTypo.suggestedEmail;
+                                                  _emailCtrl.selection =
+                                                      TextSelection.collapsed(
+                                                    offset:
+                                                        _emailCtrl.text.length,
+                                                  );
+                                                  _emailServerError = null;
+                                                });
+                                              },
+                                        icon: const Icon(
+                                          Icons.auto_fix_high_rounded,
+                                          size: 14,
+                                        ),
+                                        label: Text(
+                                          'Perbaiki ke ${emailTypo.suggestedEmail}',
+                                          style: AppTypography.subtitle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: const Color(0xFF92400E),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   )
                 : (_emailCtrl.text.trim().isNotEmpty
                     ? _buildLabeledField(
                         label: 'Email Terdaftar',
                         badge: '(Terkunci)',
-                        child: TextFormField(
-                          controller: _emailCtrl,
-                          enabled: false,
-                          decoration: _buildInputDecoration(
-                            fillColor: _readOnlyBg,
-                            prefixIcon: const Icon(
-                              Icons.mail_outline_rounded,
-                              size: 18,
-                              color: Color(0xFF64748B),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            TextFormField(
+                              controller: _emailCtrl,
+                              enabled: false,
+                              decoration: _buildInputDecoration(
+                                fillColor: _readOnlyBg,
+                                prefixIcon: const Icon(
+                                  Icons.mail_outline_rounded,
+                                  size: 18,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
                             ),
-                          ),
+                            if (emailTypo != null) ...[
+                              const SizedBox(height: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFFBEB),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: const Color(0xFFFCD34D),
+                                  ),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    const Padding(
+                                      padding: EdgeInsets.only(top: 1),
+                                      child: Icon(
+                                        Icons.warning_amber_rounded,
+                                        size: 18,
+                                        color: Color(0xFFB45309),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 9),
+                                    Expanded(
+                                      child: Text(
+                                        'Terdeteksi kemungkinan salah ketik domain "@${emailTypo.typoDomain}" (seharusnya "@${emailTypo.suggestedDomain}"). '
+                                        'Karena email login terkunci di Firebase Auth, hapus akun ini lalu daftarkan ulang dengan "${emailTypo.suggestedEmail}" agar pengguna dapat masuk tanpa kendala.',
+                                        style: AppTypography.supporting(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500,
+                                          color: const Color(0xFF92400E),
+                                          height: 1.4,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       )
                     : null);

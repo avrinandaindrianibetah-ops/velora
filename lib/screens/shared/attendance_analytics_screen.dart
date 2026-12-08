@@ -41,7 +41,7 @@ class AttendanceAnalyticsScreen extends StatefulWidget {
 class _AttendanceAnalyticsScreenState extends State<AttendanceAnalyticsScreen> {
   static const Color _navyDark = Color(0xFF0B1F4B);
   static const Color _brightBlue = Color(0xFF1E5AA8);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _bgSoft = Color(0xFFF8FAFC);
   static const Color _greenSuccess = Color(0xFF19B77A);
   static const Color _amberWarn = Color(0xFFD97706);
   static const Color _dangerRed = Color(0xFFDC2626);

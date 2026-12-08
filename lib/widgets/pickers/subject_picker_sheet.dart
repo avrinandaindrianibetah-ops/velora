@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/theme/app_typography.dart';
 import '../../data/models/subject_item.dart';
+import '../common/velora_responsive_containers.dart';
 
 // ==================== MODE SINGLE-SELECT (RIWAYAT & IZIN SISWA) ====================
 
@@ -25,15 +26,10 @@ Future<String?> showSubjectPickerSheet({
   Map<String, int>? sessionCountsBySubject,
   int? totalSessionCount,
 }) {
-  return showModalBottomSheet<String>(
+  return showVeloraAdaptiveModal<String>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.white,
-    constraints: const BoxConstraints(maxWidth: 520),
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-    ),
+    maxWidth: 520,
+    maxHeightFactor: 0.78,
     builder: (BuildContext sheetContext) {
       return _SubjectPickerModal(
         subjects: subjects,
@@ -135,18 +131,7 @@ class _SubjectPickerModal extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Drag handle
-            Center(
-              child: Container(
-                margin: const EdgeInsets.only(top: 10, bottom: 8),
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFCBD5E1),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-            ),
+            const VeloraModalDragHandle(),
 
             // Header
             Padding(
@@ -467,15 +452,10 @@ Future<List<String>?> showMultiSubjectPickerSheet({
   required Iterable<String> selectedSubjects,
   Future<SubjectItem?> Function(String nama, String kategori)? onAddNewSubject,
 }) {
-  return showModalBottomSheet<List<String>>(
+  return showVeloraAdaptiveModal<List<String>>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.white,
-    constraints: const BoxConstraints(maxWidth: 520),
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-    ),
+    maxWidth: 540,
+    maxHeightFactor: 0.86,
     builder: (BuildContext sheetContext) {
       return _MultiSubjectPickerModal(
         initialSubjects: subjects,
@@ -817,18 +797,7 @@ class _MultiSubjectPickerModalState extends State<_MultiSubjectPickerModal> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Drag handle
-            Center(
-              child: Container(
-                margin: const EdgeInsets.only(top: 10, bottom: 8),
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFCBD5E1),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-            ),
+            const VeloraModalDragHandle(),
 
             // Header: Judul + Tombol `+ Baru` + Tutup
             Padding(

@@ -20,7 +20,7 @@ class AdminUsersScreen extends StatefulWidget {
 class _AdminUsersScreenState extends State<AdminUsersScreen> {
   static const Color _navyPrimary = Color(0xFF0B1F4B);
   static const Color _brightBlue = Color(0xFF1E5AA8);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _bgSoft = Color(0xFFF8FAFC);
   static const Color _greenSuccess = Color(0xFF19B77A);
   static const Color _dangerRed = Color(0xFFDC2626);
 
@@ -291,7 +291,8 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     final bool isDesktopViewport = ResponsiveLayout.isDesktop(context);
 
     return Scaffold(
-      backgroundColor: _bgSoft,
+      backgroundColor:
+          isDesktopViewport ? const Color(0xFFF1F5F9) : _bgSoft,
       floatingActionButton: isDesktopViewport
           ? null
           : FloatingActionButton.extended(
@@ -461,6 +462,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
           if (isDesktop) {
             return ResponsivePageContainer(
               type: ResponsivePageWidth.wide,
+              maxWidthOverride: 1180,
               child: SingleChildScrollView(
                 padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 32),
                 child: Column(
@@ -545,7 +547,8 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                       searchController: _searchController,
                       searchFocusNode: _searchFocusNode,
                       searchHint: 'Cari nama, NISN, NIP, kelas, atau mapel...',
-                      searchWidth: 320,
+                      searchWidth:
+                          MediaQuery.sizeOf(context).width >= 1320 ? 280 : 210,
                       onSearchChanged: (String val) =>
                           setState(() => _searchQuery = val),
                       onClearSearch: _clearSearch,

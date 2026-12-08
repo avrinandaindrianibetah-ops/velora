@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/utils/responsive_layout.dart';
+import '../../core/utils/user_field_helper.dart';
 import '../../widgets/common/profile_shared_widgets.dart';
 import '../../widgets/common/velora_responsive_containers.dart';
 
@@ -58,118 +60,112 @@ class AdminProfileScreen extends StatelessWidget {
     final String uid = currentUser?.uid ?? '';
 
     return Container(
-      color: const Color(0xFFF8FAFC),
+      color: AppColors.background,
       child: ResponsivePageContainer(
         type: ResponsivePageWidth.form,
+        maxWidthOverride: 780,
         child: StreamBuilder<DocumentSnapshot>(
-        stream: uid.isNotEmpty
-            ? FirebaseFirestore.instance
-                .collection('users')
-                .doc(uid)
-                .snapshots()
-            : null,
-        builder: (context, snapshot) {
-          final Map<String, dynamic> data =
-              snapshot.data?.data() as Map<String, dynamic>? ?? {};
-          final String rawNama =
-              (data['nama_lengkap'] ?? '').toString().trim();
-          final String fallbackEmailName =
-              currentUser?.email?.split('@').first ?? 'Admin';
-          final String nama =
-              rawNama.isNotEmpty && !rawNama.contains('@')
-                  ? rawNama
-                  : (fallbackEmailName.isNotEmpty
-                      ? fallbackEmailName[0].toUpperCase() +
-                          fallbackEmailName.substring(1)
-                      : 'Admin VELORA');
-          final String email =
-              (data['email'] ?? currentUser?.email ?? '-').toString().trim();
-          final String idAdmin =
-              (data['nisn_nip'] ?? data['nis_nip'] ?? 'ADMIN-SMAN2-01')
-                  .toString()
-                  .trim();
+          stream: uid.isNotEmpty
+              ? FirebaseFirestore.instance
+                  .collection('users')
+                  .doc(uid)
+                  .snapshots()
+              : null,
+          builder: (context, snapshot) {
+            final Map<String, dynamic> data =
+                snapshot.data?.data() as Map<String, dynamic>? ?? {};
+            final String fallbackEmailName =
+                currentUser?.email?.split('@').first ?? 'Administrator';
+            final String fallbackDisplay = fallbackEmailName.isNotEmpty
+                ? fallbackEmailName[0].toUpperCase() +
+                    fallbackEmailName.substring(1)
+                : 'Administrator';
+            final String nama = UserFieldHelper.extractDisplayName(
+              data,
+              fallback: fallbackDisplay,
+            );
+            final String email =
+                (data['email'] ?? currentUser?.email ?? '-').toString().trim();
+            final String roleRaw =
+                (data['role'] ?? 'admin').toString().trim().toLowerCase();
+            final bool isOperator = roleRaw == 'operator';
+            final String roleLabel =
+                isOperator ? 'Operator Sekolah' : 'Administrator';
+            final String idAdmin = UserFieldHelper.extractIdentifier(
+              data,
+              fallback: 'ADMIN-SMAN2-01',
+            );
 
-          final String joinedDate =
-              _formatDateOnly(currentUser?.metadata.creationTime);
-          final String lastLoginDate =
-              _formatDateTime(currentUser?.metadata.lastSignInTime);
+            final String joinedDate =
+                _formatDateOnly(currentUser?.metadata.creationTime);
+            final String lastLoginDate =
+                _formatDateTime(currentUser?.metadata.lastSignInTime);
 
-          final bool isDesktop = ResponsiveLayout.isDesktop(context);
-          final Widget identityCard = ProfileSharedWidgets.buildIdentityCard(
-            namaLengkap: nama,
-            roleLabel: 'Administrator',
-            roleIcon: Icons.admin_panel_settings_rounded,
-            roleBadgeBg: const Color(0xFFF3E8FF),
-            roleBadgeTextColor: const Color(0xFF7C3AED),
-            idLine: 'ID Admin: $idAdmin',
-          );
-          final Widget infoCard = ProfileSharedWidgets.buildAccountInfoCard(
-            rows: [
-              ProfileSharedWidgets.buildInfoRow(
-                icon: Icons.badge_outlined,
-                label: 'ID Admin',
-                value: idAdmin.isNotEmpty ? idAdmin : '-',
-                isNumericOrCode: true,
-              ),
-              ProfileSharedWidgets.buildInfoRow(
-                icon: Icons.email_outlined,
-                label: 'Email',
-                value: email.isNotEmpty ? email : '-',
-              ),
-              ProfileSharedWidgets.buildInfoRow(
-                icon: Icons.calendar_today_outlined,
-                label: 'Bergabung Sejak',
-                value: joinedDate,
-                isNumericOrCode: true,
-              ),
-              ProfileSharedWidgets.buildInfoRow(
-                icon: Icons.access_time_rounded,
-                label: 'Masuk Terakhir',
-                value: lastLoginDate,
-                isNumericOrCode: true,
-              ),
-            ],
-          );
-          final Widget securityCard =
-              ProfileSharedWidgets.buildSecuritySettingsCard(context);
+            final bool isDesktop = ResponsiveLayout.isDesktop(context);
 
-          return SingleChildScrollView(
-            padding: EdgeInsets.symmetric(
-              horizontal: ResponsiveLayout.horizontalPadding(context),
-              vertical: isDesktop ? 24 : 16,
-            ),
-            child: isDesktop
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Expanded(
-                        flex: 5,
-                        child: Column(
-                          children: <Widget>[
-                            identityCard,
-                            securityCard,
-                            const SizedBox(height: 12),
-                            ProfileSharedWidgets.buildCopyrightFooter(),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 24),
-                      Expanded(flex: 7, child: infoCard),
-                    ],
-                  )
-                : Column(
-                    children: [
-                      identityCard,
-                      const SizedBox(height: 14),
-                      infoCard,
-                      securityCard,
-                      const SizedBox(height: 12),
-                      ProfileSharedWidgets.buildCopyrightFooter(),
-                    ],
-                  ),
-          );
-        },
-      ),
+            final Widget headerBanner = ProfileSharedWidgets.buildIdentityCard(
+              namaLengkap: nama,
+              roleLabel: roleLabel,
+              roleIcon: Icons.admin_panel_settings_outlined,
+              roleBadgeBg: const Color(0xFFE8F1FD),
+              roleBadgeTextColor: const Color(0xFF1554B5),
+              idLine: '${isOperator ? 'ID Operator' : 'ID Admin'}: $idAdmin',
+            );
+
+            final Widget infoCard = ProfileSharedWidgets.buildAccountInfoCard(
+              title: 'Informasi Pribadi & Akun',
+              subtitle: 'Identitas resmi pengelola sistem absensi sekolah',
+              rows: [
+                ProfileSharedWidgets.buildInfoRow(
+                  icon: Icons.badge_outlined,
+                  label: isOperator ? 'ID Operator' : 'ID Admin',
+                  value: idAdmin.isNotEmpty ? idAdmin : '-',
+                  isNumericOrCode: true,
+                ),
+                ProfileSharedWidgets.buildInfoRow(
+                  icon: Icons.email_outlined,
+                  label: 'Email Terdaftar',
+                  value: email.isNotEmpty ? email : '-',
+                ),
+                ProfileSharedWidgets.buildInfoRow(
+                  icon: Icons.verified_user_outlined,
+                  label: 'Hak Akses',
+                  value: isOperator
+                      ? 'Operator Data & Monitoring'
+                      : 'Administrator Penuh',
+                ),
+                ProfileSharedWidgets.buildInfoRow(
+                  icon: Icons.calendar_today_outlined,
+                  label: 'Bergabung Sejak',
+                  value: joinedDate,
+                  isNumericOrCode: true,
+                ),
+                ProfileSharedWidgets.buildInfoRow(
+                  icon: Icons.access_time_rounded,
+                  label: 'Masuk Terakhir',
+                  value: lastLoginDate,
+                  isNumericOrCode: true,
+                ),
+              ],
+            );
+
+            return SingleChildScrollView(
+              padding: EdgeInsets.symmetric(
+                horizontal: ResponsiveLayout.horizontalPadding(context),
+                vertical: isDesktop ? 28 : 16,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  headerBanner,
+                  const SizedBox(height: 18),
+                  infoCard,
+                  ProfileSharedWidgets.buildCopyrightFooter(),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }

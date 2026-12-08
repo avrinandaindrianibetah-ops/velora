@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:velora/core/utils/responsive_layout.dart';
+import 'package:velora/screens/admin/admin_user_form_sheet.dart';
+import 'package:velora/screens/shared/login_screen.dart';
+import 'package:velora/widgets/common/profile_shared_widgets.dart';
 import 'package:velora/widgets/common/velora_3d_icon.dart';
+import 'package:velora/widgets/common/velora_academic_card.dart';
 import 'package:velora/widgets/common/velora_desktop_components.dart';
 import 'package:velora/widgets/common/velora_motion.dart';
 import 'package:velora/widgets/common/velora_responsive_containers.dart';
@@ -547,6 +551,493 @@ void main() {
 
         // Dispose widget tree cleanly without pending animation/timer exceptions
         await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  });
+
+  group('Enterprise Attendance UI Layout Refinements', () {
+    testWidgets(
+      'VeloraResponsiveShell renders grouped sidebarSections on Desktop and triggers shortcut callback',
+      (WidgetTester tester) async {
+        _setLogicalViewport(tester, const Size(1366, 768));
+        bool shortcutTriggered = false;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: VeloraResponsiveShell(
+              selectedIndex: 0,
+              onSelectedIndexChanged: (_) {},
+              activePageTitle: 'Beranda',
+              userName: 'Chersy',
+              roleBadge: 'Admin',
+              navItems: const <VeloraShellNavItem>[
+                VeloraShellNavItem(
+                  label: 'Beranda',
+                  icon: Icons.home_outlined,
+                  activeIcon: Icons.home_rounded,
+                ),
+                VeloraShellNavItem(
+                  label: 'Profil',
+                  icon: Icons.person_outline_rounded,
+                  activeIcon: Icons.person_rounded,
+                ),
+              ],
+              sidebarSections: <VeloraSidebarShortcutSection>[
+                VeloraSidebarShortcutSection(
+                  title: 'OPERASIONAL',
+                  items: <VeloraSidebarShortcutItem>[
+                    VeloraSidebarShortcutItem(
+                      label: 'Pantau Presensi',
+                      icon: Icons.fact_check_outlined,
+                      onTap: () => shortcutTriggered = true,
+                    ),
+                  ],
+                ),
+              ],
+              body: const Center(child: Text('Konten Utama')),
+            ),
+          ),
+        );
+
+        // Laci Direktori Modul tertutup secara default agar kanvas lapang; buka lewat tombol `[◫]`
+        expect(find.byKey(const Key('velora_module_drawer_toggle')), findsOneWidget);
+        expect(find.text('OPERASIONAL'), findsNothing);
+
+        await tester.tap(find.byKey(const Key('velora_module_drawer_toggle')));
+        await tester.pump();
+
+        expect(find.text('OPERASIONAL'), findsOneWidget);
+        expect(find.text('Pantau Presensi'), findsOneWidget);
+        await tester.tap(find.text('Pantau Presensi'));
+        await tester.pump();
+        expect(shortcutTriggered, isTrue);
+      },
+    );
+
+    testWidgets(
+      'VeloraAcademicCoverCard & VeloraPortalSheet render geometric academic cards and handle tap cleanly',
+      (WidgetTester tester) async {
+        _setLogicalViewport(tester, const Size(1366, 768));
+        bool tapped = false;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: VeloraPortalSheet(
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: VeloraAcademicCoverCard(
+                          title: 'Pantau Presensi Harian',
+                          subtitle: 'Rekap kehadiran harian seluruh kelas',
+                          footerText: 'Tahun Ajaran 2026/2027',
+                          categoryLabel: 'Operasional',
+                          icon: Icons.fact_check_outlined,
+                          tone: VeloraAcademicTone.navy,
+                          pattern: VeloraBannerPattern.circles,
+                          badgeCount: 3,
+                          onTap: () => tapped = true,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: VeloraAcademicCoverCard(
+                          title: 'Matematika Wajib',
+                          subtitle: 'Senin • 07:30 - 09:00 WITA • R. XII-A',
+                          footerText: 'Hadir • TA 2026/2027',
+                          icon: Icons.calculate_outlined,
+                          tone: VeloraAcademicTone.teal,
+                          pattern: VeloraBannerPattern.facets,
+                          onTap: () {},
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(find.text('Pantau Presensi Harian'), findsOneWidget);
+        expect(find.text('Matematika Wajib'), findsOneWidget);
+        expect(find.text('3 perlu tinjauan'), findsOneWidget);
+
+        await tester.tap(find.text('Pantau Presensi Harian'));
+        await tester.pump();
+        expect(tapped, isTrue);
+      },
+    );
+
+    testWidgets(
+      'ProfileSharedWidgets renders clean enterprise identity header, info rows, and account actions without overflow',
+      (WidgetTester tester) async {
+        _setLogicalViewport(tester, const Size(1366, 768));
+        bool passwordTapped = false;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (BuildContext ctx) => Scaffold(
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    children: [
+                      ProfileSharedWidgets.buildIdentityCard(
+                        namaLengkap: 'Chersy',
+                        roleLabel: 'Administrator',
+                        roleIcon: Icons.admin_panel_settings_outlined,
+                        roleBadgeBg: const Color(0xFFF1F5F9),
+                        roleBadgeTextColor: const Color(0xFF0B1F4B),
+                        idLine: 'ID Admin: 0017144191',
+                        actions: <Widget>[
+                          OutlinedButton(
+                            onPressed: () => passwordTapped = true,
+                            child: const Text('Ubah Sandi'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      ProfileSharedWidgets.buildAccountInfoCard(
+                        title: 'Detail Identitas Akun',
+                        rows: <Widget>[
+                          ProfileSharedWidgets.buildInfoRow(
+                            icon: Icons.badge_outlined,
+                            label: 'ID Admin',
+                            value: '0017144191',
+                            isNumericOrCode: true,
+                          ),
+                          ProfileSharedWidgets.buildInfoRow(
+                            icon: Icons.email_outlined,
+                            label: 'Email',
+                            value: 'chersy@gmail.com',
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      ProfileSharedWidgets.buildAccountActionsCard(
+                        ctx,
+                        role: 'admin',
+                        onLogout: () {},
+                      ),
+                      const SizedBox(height: 16),
+                      ProfileSharedWidgets.buildCopyrightFooter(),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(find.text('Chersy'), findsOneWidget);
+        expect(find.text('Administrator'), findsOneWidget);
+        expect(find.text('Detail Identitas Akun'), findsOneWidget);
+        expect(find.text('Keamanan & Preferensi'), findsOneWidget);
+        expect(find.text('Ubah Sandi'), findsOneWidget);
+        expect(
+          find.textContaining('© ${DateTime.now().year} VELORA'),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.text('Ubah Sandi'));
+        await tester.pump();
+        expect(passwordTapped, isTrue);
+      },
+    );
+
+    testWidgets(
+      'LoginScreen Desktop split layout preserves VELORA logo, school photo, and clean editorial form',
+      (WidgetTester tester) async {
+        _setLogicalViewport(tester, const Size(1366, 768));
+
+        await tester.pumpWidget(
+          const MaterialApp(home: LoginScreen()),
+        );
+        await tester.pump();
+
+        expect(find.text('VELORA'), findsOneWidget);
+        expect(find.text('SMA Negeri 2 Tondano'), findsOneWidget);
+        expect(find.text('SELAMAT DATANG'), findsOneWidget);
+        expect(find.text('Email'), findsOneWidget);
+        expect(find.text('Kata Sandi'), findsOneWidget);
+        expect(find.text('Ingat Saya'), findsOneWidget);
+        expect(find.text('Lupa Kata Sandi?'), findsOneWidget);
+        expect(find.text('Masuk'), findsOneWidget);
+        // Pastikan tombol Masuk bersih tanpa simbol panah / chevron
+        expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
+        expect(find.byIcon(Icons.arrow_forward_rounded), findsNothing);
+        expect(find.byIcon(Icons.arrow_forward_ios_rounded), findsNothing);
+        expect(
+          find.byWidgetPredicate(
+            (Widget w) =>
+                w is Image &&
+                w.image is AssetImage &&
+                (w.image as AssetImage).assetName == 'assets/app_logo.png',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byWidgetPredicate(
+            (Widget w) =>
+                w is Image &&
+                w.image is AssetImage &&
+                (w.image as AssetImage).assetName ==
+                    'assets/login_bg_school.png',
+          ),
+          findsOneWidget,
+        );
+
+        await tester.pump(const Duration(seconds: 4));
+      },
+    );
+  });
+
+  group('Adaptive modal presentation (Dialog Desktop vs BottomSheet Mobile)', () {
+    testWidgets(
+      'showVeloraAdaptiveModal opens centered Dialog without mobile drag handle on Desktop (1366x768)',
+      (WidgetTester tester) async {
+        _setLogicalViewport(tester, const Size(1366, 768));
+        String? modalResult;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (BuildContext context) => Center(
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      modalResult = await showVeloraAdaptiveModal<String>(
+                        context: context,
+                        maxWidth: 480,
+                        builder: (BuildContext modalCtx) => Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            const VeloraModalDragHandle(),
+                            const Padding(
+                              padding: EdgeInsets.all(20),
+                              child: Text('Kelola Riwayat Audit'),
+                            ),
+                            TextButton(
+                              onPressed: () =>
+                                  Navigator.of(modalCtx).pop('bersihkan'),
+                              child: const Text('Pilih Aksi'),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                    child: const Text('Buka Modal'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Buka Modal'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(Dialog), findsOneWidget);
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('velora_modal_drag_handle')),
+          findsNothing,
+        );
+        expect(find.text('Kelola Riwayat Audit'), findsOneWidget);
+
+        // Pastikan kartu Dialog berada di tengah layar (bukan menempel di tepi bawah).
+        final Finder dialogSurface = find
+            .descendant(
+              of: find.byType(Dialog),
+              matching: find.byType(Material),
+            )
+            .first;
+        final Rect dialogRect = tester.getRect(dialogSurface);
+        expect(dialogRect.width, closeTo(480, 1));
+        expect(dialogRect.center.dy, closeTo(768 / 2, 24));
+        expect(dialogRect.top, greaterThan(100));
+        expect(dialogRect.bottom, lessThan(768 - 100));
+
+        await tester.tap(find.text('Pilih Aksi'));
+        await tester.pumpAndSettle();
+        expect(modalResult, 'bersihkan');
+      },
+    );
+
+    testWidgets(
+      'showVeloraAdaptiveModal opens ergonomic BottomSheet with drag handle on Mobile (390x844)',
+      (WidgetTester tester) async {
+        _setLogicalViewport(tester, const Size(390, 844));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (BuildContext context) => Center(
+                  child: ElevatedButton(
+                    onPressed: () {
+                      showVeloraAdaptiveModal<void>(
+                        context: context,
+                        builder: (BuildContext modalCtx) => const Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            VeloraModalDragHandle(),
+                            Padding(
+                              padding: EdgeInsets.all(20),
+                              child: Text('Kelola Riwayat Audit'),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                    child: const Text('Buka Modal'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Buka Modal'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(BottomSheet), findsOneWidget);
+        expect(find.byType(Dialog), findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('velora_modal_drag_handle')),
+          findsOneWidget,
+        );
+        expect(find.text('Kelola Riwayat Audit'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'showVeloraAdaptiveModal & AdminUserFormSheet.showAddOptions stay centered Dialog on Laptop/PC even at narrow split-screen width (500x700)',
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      (WidgetTester tester) async {
+        _setLogicalViewport(tester, const Size(500, 700));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (BuildContext context) => Center(
+                  child: ElevatedButton(
+                    onPressed: () =>
+                        AdminUserFormSheet.showAddOptions(context),
+                    child: const Text('Tambah Pengguna'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Tambah Pengguna'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(Dialog), findsOneWidget);
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('velora_modal_drag_handle')),
+          findsNothing,
+        );
+        expect(find.text('Tambah Pengguna Baru'), findsOneWidget);
+
+        final Finder dialogSurface = find
+            .descendant(
+              of: find.byType(Dialog),
+              matching: find.byType(Material),
+            )
+            .first;
+        final Rect dialogRect = tester.getRect(dialogSurface);
+        expect(dialogRect.center.dy, closeTo(700 / 2, 24));
+        expect(dialogRect.top, greaterThan(100));
+        expect(dialogRect.bottom, lessThan(700 - 100));
+      },
+    );
+
+    testWidgets(
+      'VeloraResponsiveShell keeps all 5 Admin top nav tabs visible without clipping at 1280px width',
+      (WidgetTester tester) async {
+        _setLogicalViewport(tester, const Size(1280, 720));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: VeloraResponsiveShell(
+              selectedIndex: 4,
+              onSelectedIndexChanged: (_) {},
+              activePageTitle: 'Profil',
+              userName: 'Chersy',
+              roleBadge: 'Admin',
+              includeDirectorySearch: true,
+              sidebarSections: <VeloraSidebarShortcutSection>[
+                VeloraSidebarShortcutSection(
+                  title: 'OPERASIONAL',
+                  items: <VeloraSidebarShortcutItem>[
+                    VeloraSidebarShortcutItem(
+                      label: 'Pantau Presensi',
+                      icon: Icons.fact_check_outlined,
+                      onTap: () {},
+                    ),
+                  ],
+                ),
+              ],
+              desktopTopBarActions: <Widget>[
+                OutlinedButton.icon(
+                  onPressed: () {},
+                  icon: const Icon(Icons.settings_outlined, size: 16),
+                  label: const Text('Pengaturan'),
+                ),
+              ],
+              navItems: const <VeloraShellNavItem>[
+                VeloraShellNavItem(
+                  label: 'Beranda',
+                  icon: Icons.home_outlined,
+                  activeIcon: Icons.home_rounded,
+                ),
+                VeloraShellNavItem(
+                  label: 'Pengguna',
+                  icon: Icons.people_outline,
+                  activeIcon: Icons.people_rounded,
+                ),
+                VeloraShellNavItem(
+                  label: 'Perangkat',
+                  icon: Icons.devices_outlined,
+                  activeIcon: Icons.devices_rounded,
+                ),
+                VeloraShellNavItem(
+                  label: 'Aktivitas',
+                  icon: Icons.history_outlined,
+                  activeIcon: Icons.history_rounded,
+                ),
+                VeloraShellNavItem(
+                  label: 'Profil',
+                  icon: Icons.person_outline_rounded,
+                  activeIcon: Icons.person_rounded,
+                ),
+              ],
+              body: const Center(child: Text('Profil Murni')),
+            ),
+          ),
+        );
+
+        final Finder scrollFinder = find.descendant(
+          of: find.byType(VeloraResponsiveShell),
+          matching: find.byType(SingleChildScrollView),
+        );
+        final Rect navViewport = tester.getRect(scrollFinder.first);
+        final Rect aktivitasRect = tester.getRect(find.text('Aktivitas'));
+
+        // Pastikan area tab navigasi memiliki lebar lega (>= 560 px pada 1280 px)
+        // sehingga seluruh 5 tab Admin tampil penuh di browser Web tanpa terpotong.
+        expect(navViewport.width, greaterThanOrEqualTo(560));
+        expect(aktivitasRect.right, lessThanOrEqualTo(navViewport.right + 1));
+        expect(find.text('Profil'), findsOneWidget);
+        expect(find.text('Pengaturan'), findsOneWidget);
       },
     );
   });

@@ -62,7 +62,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   // Warna Utama Sesuai Mockup VELORA
   static const Color navyDark = Color(0xFF0B2454);
   static const Color brightBlue = Color(0xFF1769D2);
-  static const Color bgSoft = Color(0xFFF3F6FC);
+  static const Color bgSoft = Color(0xFFF8FAFC);
   static const Color greenSuccess = Color(0xFF19B77A);
   static const Color orangeWarning = Color(0xFFF59E0B);
   static const Color redDanger = Color(0xFFDC2626);
@@ -2097,6 +2097,170 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                           ),
                         ];
 
+                        final List<VeloraSidebarShortcutSection>
+                            teacherSidebarSections =
+                            <VeloraSidebarShortcutSection>[
+                          VeloraSidebarShortcutSection(
+                            title: 'HARIAN & PIKET',
+                            items: <VeloraSidebarShortcutItem>[
+                              VeloraSidebarShortcutItem(
+                                label: 'Check-In Guru',
+                                icon: Icons.how_to_reg_outlined,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => TeacherDailyCheckInScreen(
+                                      teacherUid: currentUser?.uid ?? '',
+                                      teacherName: teacherName,
+                                      nip: nipGuru,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              VeloraSidebarShortcutItem(
+                                label: 'Jurnal Mengajar',
+                                icon: Icons.menu_book_outlined,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => TeacherJournalScreen(
+                                      teacherUid: currentUser?.uid ?? '',
+                                      teacherName: teacherName,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              VeloraSidebarShortcutItem(
+                                label: 'Piket Gerbang',
+                                icon: Icons.sensor_door_outlined,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const GateAttendanceScreen(
+                                      piketMode: true,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              VeloraSidebarShortcutItem(
+                                label: 'Dispensasi Keluar',
+                                icon: Icons.directions_walk_outlined,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        const GatePassScreen(staffMode: true),
+                                  ),
+                                ),
+                              ),
+                              VeloraSidebarShortcutItem(
+                                label: 'Koreksi Kehadiran',
+                                icon: Icons.edit_calendar_outlined,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        const AttendanceDisputeScreen(
+                                      staffMode: true,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          VeloraSidebarShortcutSection(
+                            title: 'KESISWAAN & RAPOR',
+                            items: <VeloraSidebarShortcutItem>[
+                              VeloraSidebarShortcutItem(
+                                label: 'Poin & Prestasi',
+                                icon: Icons.gavel_outlined,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        const DisciplinePointsScreen(
+                                      staffMode: true,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              VeloraSidebarShortcutItem(
+                                label: 'Upacara & Ekskul',
+                                icon: Icons.flag_outlined,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const SchoolEventsScreen(),
+                                  ),
+                                ),
+                              ),
+                              VeloraSidebarShortcutItem(
+                                label: 'Rekap e-Rapor',
+                                icon: Icons.table_chart_outlined,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => EraporExportScreen(
+                                      initialClass: cleanWaliShell.isNotEmpty
+                                          ? cleanWaliShell
+                                          : activeClass,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              VeloraSidebarShortcutItem(
+                                label: 'Pesan Orang Tua',
+                                icon: Icons.forum_outlined,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => SchoolParentInboxScreen(
+                                      senderRole: 'guru',
+                                      senderName: teacherName,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              VeloraSidebarShortcutItem(
+                                label: 'Analitik & EWS',
+                                icon: Icons.analytics_outlined,
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => AttendanceAnalyticsScreen(
+                                      actorRole: 'guru',
+                                      actorName: teacherName,
+                                      allowedClasses: cleanWaliShell.isNotEmpty
+                                          ? <String>{cleanWaliShell}
+                                          : teacherClasses.toSet(),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ];
+
                         return VeloraResponsiveShell(
                           selectedIndex: _currentIndex,
                           onSelectedIndexChanged: (index) {
@@ -2104,6 +2268,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                               _currentIndex = index;
                             });
                           },
+                          sidebarSections: teacherSidebarSections,
                           backgroundColor: bgSoft,
                           userName: teacherName,
                           roleBadge: 'Guru',
@@ -2170,13 +2335,13 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 4),
                             IconButton(
-                              tooltip: 'Pengaturan & Menu',
+                              tooltip: 'Pengaturan',
                               icon: const Icon(
                                 Icons.settings_outlined,
                                 color: navyDark,
-                                size: 22,
+                                size: 21,
                               ),
                               onPressed: () {
                                 Navigator.of(
@@ -2314,11 +2479,11 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Menu',
+            tooltip: 'Pengaturan',
             icon: const Icon(
-              Icons.menu,
+              Icons.settings_outlined,
               color: Colors.white,
-              size: 24,
+              size: 22,
             ),
             onPressed: () {
               Navigator.of(context, rootNavigator: true).push(
@@ -2671,6 +2836,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
 
         return ResponsivePageContainer(
           type: ResponsivePageWidth.wide,
+          maxWidthOverride: isDesktop ? 1180 : null,
           child: SingleChildScrollView(
             padding: EdgeInsets.symmetric(
               horizontal: isDesktop ? hPad : 14.0,
@@ -2693,6 +2859,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                         teacherName: teacherName,
                         nipGuru: nipGuru,
                         defaultClass: cleanWali.isNotEmpty ? cleanWali : activeClass,
+                        primaryOnly: true,
                       ),
                       const SizedBox(height: 16),
                       Row(
@@ -2854,6 +3021,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     required String teacherName,
     required String nipGuru,
     required String defaultClass,
+    bool primaryOnly = false,
   }) {
     Widget chipBtn({
       required IconData icon,
@@ -2865,13 +3033,13 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           backgroundColor: Colors.white,
           foregroundColor: navyDark,
           side: const BorderSide(color: Color(0xFFE2E8F0)),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(8),
           ),
         ),
         onPressed: onTap,
-        icon: Icon(icon, size: 16),
+        icon: Icon(icon, size: 15),
         label: Text(
           label,
           style: AppTypography.subtitle(fontSize: 12.5, color: navyDark),
@@ -2884,7 +3052,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
       runSpacing: 8,
       children: [
         chipBtn(
-          icon: Icons.how_to_reg_rounded,
+          icon: Icons.how_to_reg_outlined,
           label: 'Check-In Guru',
           onTap: () => Navigator.of(context, rootNavigator: true).push(
             MaterialPageRoute<void>(
@@ -2897,7 +3065,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           ),
         ),
         chipBtn(
-          icon: Icons.menu_book_rounded,
+          icon: Icons.menu_book_outlined,
           label: 'Jurnal Mengajar',
           onTap: () => Navigator.of(context, rootNavigator: true).push(
             MaterialPageRoute<void>(
@@ -2909,7 +3077,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           ),
         ),
         chipBtn(
-          icon: Icons.sensor_door_rounded,
+          icon: Icons.sensor_door_outlined,
           label: 'Piket Gerbang',
           onTap: () => Navigator.of(context, rootNavigator: true).push(
             MaterialPageRoute<void>(
@@ -2917,6 +3085,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
             ),
           ),
         ),
+        if (!primaryOnly) ...[
         chipBtn(
           icon: Icons.directions_walk_rounded,
           label: 'Gate Pass',
@@ -2983,6 +3152,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
             ),
           ),
         ),
+        ],
       ],
     );
   }
@@ -5590,18 +5760,13 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
             (a, b) => a.key.toLowerCase().compareTo(b.key.toLowerCase()),
           );
 
-    showModalBottomSheet<void>(
+    showVeloraAdaptiveModal<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      constraints: const BoxConstraints(maxWidth: 520),
+      maxWidth: 520,
+      maxHeightFactor: 0.82,
       builder: (BuildContext ctx) {
-        return Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
+        return ColoredBox(
+          color: Colors.white,
           child: SafeArea(
             top: false,
             child: Padding(
@@ -5610,17 +5775,10 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFCBD5E1),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
+                  const VeloraModalDragHandle(
+                    mobileMargin: EdgeInsets.only(bottom: 10),
+                    desktopTopSpacing: 6,
                   ),
-                  const SizedBox(height: 14),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -6424,10 +6582,10 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                         mainAxisSize: MainAxisSize.min,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.fact_check_outlined,
-                            size: 42,
-                            color: Colors.grey.shade400,
+                            size: 40,
+                            color: AppTypography.inkHint,
                           ),
                           const SizedBox(height: 8),
                           Text(
@@ -6435,10 +6593,9 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                                 ? 'Tidak ada siswa dengan status "$_selectedRekapChip" yang sesuai filter.'
                                 : 'Belum ada data kehadiran siswa untuk $activeClass pada Pertemuan $_selectedPertemuan.',
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: navyDark,
+                            style: AppTypography.cardTitle(
+                              fontSize: 14,
+                              color: AppTypography.inkHeading,
                             ),
                           ),
                           const SizedBox(height: 4),
@@ -7109,16 +7266,19 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     final bool isDesktop = ResponsiveLayout.isDesktop(context);
     final Widget identityCard = ProfileSharedWidgets.buildIdentityCard(
       namaLengkap: teacherName,
-      roleLabel: 'Guru',
-      roleIcon: Icons.co_present_rounded,
-      roleBadgeBg: const Color(0xFFE1F7EE),
-      roleBadgeTextColor: greenSuccess,
-      idLine: hasValidNip ? 'NIP: $trimmedNip' : null,
+      roleLabel: 'Pendidik / Guru',
+      roleIcon: Icons.co_present_outlined,
+      roleBadgeBg: const Color(0xFFE6F7F5),
+      roleBadgeTextColor: const Color(0xFF0F766E),
+      idLine: hasValidNip ? 'NIP: $trimmedNip' : email,
       secondaryBadgeLabel: waliBadgeLabel,
-      secondaryBadgeIcon:
-          waliBadgeLabel != null ? Icons.school_outlined : null,
+      secondaryBadgeIcon: Icons.class_outlined,
+      secondaryBadgeBg: const Color(0xFFE8F1FD),
+      secondaryBadgeTextColor: const Color(0xFF1554B5),
     );
     final Widget accountInfoCard = ProfileSharedWidgets.buildAccountInfoCard(
+      title: 'Informasi Pribadi & Penugasan',
+      subtitle: 'Identitas pendidik & mata pelajaran SMA Negeri 2 Tondano',
       rows: [
         ProfileSharedWidgets.buildInfoRow(
           icon: Icons.badge_outlined,
@@ -7140,84 +7300,53 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
         ),
         ProfileSharedWidgets.buildInfoRow(
           icon: Icons.email_outlined,
-          label: 'Email',
+          label: 'Email Terdaftar',
           value: email,
         ),
         ProfileSharedWidgets.buildInfoRow(
-          icon: Icons.devices_rounded,
+          icon: Icons.devices_outlined,
           label: 'Status Perangkat',
           trailingWidget: Container(
             padding: const EdgeInsets.symmetric(
-              horizontal: 10,
-              vertical: 4,
+              horizontal: 8,
+              vertical: 3,
             ),
             decoration: BoxDecoration(
-              color: const Color(0xFFE1F7EE),
-              borderRadius: BorderRadius.circular(20),
+              color: const Color(0xFFECFDF5),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: const Color(0xFFA7F3D0)),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.check_circle_rounded,
-                  size: 13,
-                  color: greenSuccess,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  'Multiperangkat',
-                  style: AppTypography.subtitle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: greenSuccess,
-                    height: 1.2,
-                  ),
-                ),
-              ],
+            child: Text(
+              'Multiperangkat Aktif',
+              style: AppTypography.subtitle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFF047857),
+                height: 1.2,
+              ),
             ),
           ),
         ),
       ],
     );
-    final Widget securityCard =
-        ProfileSharedWidgets.buildSecuritySettingsCard(context);
 
     return ResponsivePageContainer(
       type: ResponsivePageWidth.form,
+      maxWidthOverride: 780,
       child: SingleChildScrollView(
         padding: EdgeInsets.symmetric(
           horizontal: ResponsiveLayout.horizontalPadding(context),
-          vertical: isDesktop ? 24.0 : 16.0,
+          vertical: isDesktop ? 28.0 : 16.0,
         ),
-        child: isDesktop
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Expanded(
-                    flex: 5,
-                    child: Column(
-                      children: <Widget>[
-                        identityCard,
-                        securityCard,
-                        const SizedBox(height: 14),
-                        ProfileSharedWidgets.buildCopyrightFooter(),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 24),
-                  Expanded(flex: 7, child: accountInfoCard),
-                ],
-              )
-            : Column(
-                children: [
-                  identityCard,
-                  const SizedBox(height: 14),
-                  accountInfoCard,
-                  securityCard,
-                  const SizedBox(height: 16),
-                  ProfileSharedWidgets.buildCopyrightFooter(),
-                ],
-              ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            identityCard,
+            const SizedBox(height: 18),
+            accountInfoCard,
+            ProfileSharedWidgets.buildCopyrightFooter(),
+          ],
+        ),
       ),
     );
   }
@@ -7249,7 +7378,7 @@ class _ManualAttendanceOverridePageState
     extends State<_ManualAttendanceOverridePage> {
   static const Color _navyDark = Color(0xFF0B2454);
   static const Color _brightBlue = Color(0xFF1769D2);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _bgSoft = Color(0xFFF8FAFC);
   static const Color _greenSuccess = Color(0xFF19B77A);
   static const Color _orangeWarning = Color(0xFFF59E0B);
   static const Color _redDanger = Color(0xFFDC2626);

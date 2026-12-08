@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../data/master/master_teachers.dart';
 import '../../../services/teacher_schedule_sync_service.dart';
+import '../../../widgets/common/velora_responsive_containers.dart';
 
 /// Modal Bottom Sheet pratinjau & eksekusi **Sinkronisasi 19 Guru Resmi & Penautan Jadwal Otomatis**
 /// untuk halaman **Kelola Jadwal Pelajaran Admin**.
@@ -23,14 +24,12 @@ class TeacherSyncPreviewSheet extends StatefulWidget {
     required List<QueryDocumentSnapshot<Map<String, dynamic>>> allScheduleDocs,
     required List<QueryDocumentSnapshot<Map<String, dynamic>>> allUserDocs,
   }) {
-    return showModalBottomSheet<OfficialSyncResult>(
+    return showVeloraAdaptiveModal<OfficialSyncResult>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+      maxWidth: 580,
+      maxHeightFactor: 0.90,
       isDismissible: false,
       enableDrag: false,
-      backgroundColor: Colors.transparent,
-      constraints: const BoxConstraints(maxWidth: 560),
       builder: (_) => TeacherSyncPreviewSheet(
         allScheduleDocs: allScheduleDocs,
         allUserDocs: allUserDocs,
@@ -621,11 +620,8 @@ class _TeacherSyncPreviewSheetState extends State<TeacherSyncPreviewSheet> {
 
     return PopScope(
       canPop: !_isRunning,
-      child: Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
+      child: ColoredBox(
+        color: Colors.white,
         child: ConstrainedBox(
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(context).height * 0.90,
@@ -633,17 +629,9 @@ class _TeacherSyncPreviewSheetState extends State<TeacherSyncPreviewSheet> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Drag Handle
-              Padding(
-                padding: const EdgeInsets.only(top: 10, bottom: 6),
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFCBD5E1),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
+              const VeloraModalDragHandle(
+                mobileMargin: EdgeInsets.only(top: 10, bottom: 6),
+                desktopTopSpacing: 12,
               ),
 
               // Header

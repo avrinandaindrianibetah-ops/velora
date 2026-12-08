@@ -18,7 +18,7 @@ class AdminLeaveApprovalScreen extends StatefulWidget {
 
 class _AdminLeaveApprovalScreenState extends State<AdminLeaveApprovalScreen> {
   static const Color _navyDark = Color(0xFF0B2454);
-  static const Color _bgSoft = Color(0xFFF3F6FC);
+  static const Color _bgSoft = Color(0xFFF8FAFC);
   static const Color _amberWaiting = Color(0xFFD97706);
   static const Color _greenApproved = Color(0xFF10B981);
   static const Color _redRejected = Color(0xFFEF4444);
@@ -203,7 +203,10 @@ class _AdminLeaveApprovalScreenState extends State<AdminLeaveApprovalScreen> {
                       ? Center(
                           child: Text(
                             'Tidak ada pengajuan $_selectedFilter.',
-                            style: TextStyle(color: Colors.grey.shade600),
+                            style: AppTypography.supporting(
+                              fontSize: 13.5,
+                              color: AppTypography.inkMuted,
+                            ),
                           ),
                         )
                       : ResponsiveLayout.isDesktop(context)
@@ -394,53 +397,59 @@ class _AdminLeaveApprovalScreenState extends State<AdminLeaveApprovalScreen> {
                 decoration: BoxDecoration(
                   color: statusColor.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: statusColor.withValues(alpha: 0.22),
+                  ),
                 ),
                 child: Text(
                   status.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
+                  style: AppTypography.groupLabel(
+                    fontSize: 10.5,
                     color: statusColor,
-                    letterSpacing: 0.5,
+                    letterSpacing: 0.6,
                   ),
                 ),
               ),
               Text(
                 waktu,
-                style: AppTypography.clockStatus(
-                  fontSize: 11,
-                  color: Colors.grey.shade500,
+                style: AppTypography.caption(
+                  fontSize: 11.5,
+                  color: AppTypography.inkHint,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Text(
             nama,
-            style: AppTypography.pageTitle(
-              fontSize: 16,
+            style: AppTypography.cardTitle(
+              fontSize: 15,
               color: _navyDark,
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 3),
           Text(
             '$kelas • Pengajuan $jenis',
-            style: TextStyle(
+            style: AppTypography.supporting(
               fontSize: 13,
-              color: Colors.grey.shade600,
+              color: AppTypography.inkSecondary,
             ),
           ),
           const SizedBox(height: 8),
           Row(
             children: [
-              Icon(Icons.subject, size: 14, color: Colors.grey.shade400),
-              const SizedBox(width: 4),
+              const Icon(
+                Icons.menu_book_outlined,
+                size: 14,
+                color: AppTypography.inkHint,
+              ),
+              const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   mapel,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.grey.shade600,
+                  style: AppTypography.supporting(
+                    fontSize: 12.5,
+                    color: AppTypography.inkMuted,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -830,22 +839,25 @@ class _AdminLeaveApprovalDetailPageState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 80,
+            width: 88,
             child: Text(
               label,
-              style: TextStyle(
-                color: Colors.grey.shade600,
-                fontSize: 14,
+              style: AppTypography.supporting(
+                color: AppTypography.inkMuted,
+                fontSize: 13.5,
               ),
             ),
           ),
-          const Text(':  '),
+          Text(
+            ':  ',
+            style: AppTypography.supporting(color: AppTypography.inkHint),
+          ),
           Expanded(
             child: Text(
               value,
-              style: const TextStyle(
-                fontWeight: FontWeight.w500,
-                fontSize: 14,
+              style: AppTypography.dataValue(
+                fontSize: 13.5,
+                color: AppTypography.inkHeading,
               ),
             ),
           ),

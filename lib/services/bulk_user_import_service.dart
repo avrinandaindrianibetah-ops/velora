@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:excel/excel.dart' as xl;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import '../core/utils/email_validation_helper.dart';
 import '../core/utils/user_field_helper.dart';
 import '../data/repositories/class_service.dart';
 
@@ -68,10 +69,6 @@ class BulkUserImportService {
     'Tahun Ajaran',
     'Semester',
   ];
-
-  static final RegExp _emailRegex = RegExp(
-    r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$',
-  );
 
   /// Menghasilkan template Excel `.xlsx` resmi SMA Negeri 2 Tondano siap diisi panitia PPDB.
   static Uint8List generateExcelTemplateBytes() {
@@ -293,8 +290,12 @@ class BulkUserImportService {
         errors.add('NISN duplikat di dalam berkas');
       }
 
-      if (!_emailRegex.hasMatch(email)) {
-        errors.add('Format email tidak valid');
+      final String? emailError = EmailValidationHelper.validateFormat(
+        email,
+        rejectDomainTypo: true,
+      );
+      if (emailError != null) {
+        errors.add(emailError);
       } else if (normExistingEmails.contains(email)) {
         errors.add('Email sudah terdaftar di sistem');
       } else if (seenFileEmails.contains(email)) {
