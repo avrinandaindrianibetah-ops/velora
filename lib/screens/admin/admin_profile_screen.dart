@@ -33,6 +33,7 @@ class AdminProfileScreen extends StatelessWidget {
 
   String _formatDateTime(DateTime? dt) {
     if (dt == null) return '-';
+    final DateTime wita = dt.toUtc().add(const Duration(hours: 8));
     const List<String> months = [
       'Jan',
       'Feb',
@@ -47,11 +48,11 @@ class AdminProfileScreen extends StatelessWidget {
       'Nov',
       'Des',
     ];
-    final String d = dt.day.toString().padLeft(2, '0');
-    final String m = months[dt.month - 1];
-    final String h = dt.hour.toString().padLeft(2, '0');
-    final String min = dt.minute.toString().padLeft(2, '0');
-    return '$d $m ${dt.year} • $h:$min WITA';
+    final String d = wita.day.toString().padLeft(2, '0');
+    final String m = months[wita.month - 1];
+    final String h = wita.hour.toString().padLeft(2, '0');
+    final String min = wita.minute.toString().padLeft(2, '0');
+    return '$d $m ${wita.year} • $h:$min WITA';
   }
 
   @override
@@ -93,7 +94,7 @@ class AdminProfileScreen extends StatelessWidget {
                 isOperator ? 'Operator Sekolah' : 'Administrator';
             final String idAdmin = UserFieldHelper.extractIdentifier(
               data,
-              fallback: 'ADMIN-SMAN2-01',
+              fallback: '-',
             );
 
             final String joinedDate =

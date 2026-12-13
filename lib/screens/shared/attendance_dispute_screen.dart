@@ -50,8 +50,10 @@ class _AttendanceDisputeScreenState extends State<AttendanceDisputeScreen> {
   String _selectedAttendanceDocId = '';
   String _currentStatus = 'Alpa';
   String _requestedStatus = 'Hadir';
+  String _staffStatusFilter = 'semua';
   bool _isSubmitting = false;
   String _resolvedActorName = 'Guru / Admin';
+  late final Stream<List<AttendanceDisputeRecord>> _disputesStream;
   List<({String docId, String subject, String dateKey, String status})>
       _studentRecords =
       <({String docId, String subject, String dateKey, String status})>[];
@@ -66,7 +68,15 @@ class _AttendanceDisputeScreenState extends State<AttendanceDisputeScreen> {
           ? widget.initialTanggalKey
           : AcademicCalendarService.todayWitaDateKey(),
     );
-    _currentStatus = widget.initialCurrentStatus;
+    final String initSt = widget.initialCurrentStatus.trim();
+    _currentStatus =
+        (initSt == 'Alpa' || initSt == 'Terlambat') ? initSt : 'Alpa';
+    final String uid = widget.studentUid.trim().isNotEmpty
+        ? widget.studentUid.trim()
+        : (FirebaseAuth.instance.currentUser?.uid ?? '');
+    _disputesStream = widget.staffMode
+        ? AttendanceDisputeService.streamAllDisputes()
+        : AttendanceDisputeService.streamForStudent(uid);
     _initScreenData();
   }
 
@@ -104,11 +114,12 @@ class _AttendanceDisputeScreenState extends State<AttendanceDisputeScreen> {
         final Map<String, dynamic> d = doc.data();
         final String st = (d['status'] ?? 'Hadir').toString().trim();
         final String lower = st.toLowerCase();
-        // Prioritaskan catatan Alpa, Terlambat, atau Izin/Sakit yang dapat disanggah
-        if (lower == 'alpa' ||
-            lower == 'alpha' ||
-            lower == 'terlambat' ||
-            d['isLate'] == true) {
+        final bool flaggedLate = lower == 'terlambat' ||
+            d['isLate'] == true ||
+            d['is_late'] == true ||
+            d['terlambat'] == true;
+        // Prioritaskan catatan Alpa atau Terlambat yang dapat disanggah
+        if (lower == 'alpa' || lower == 'alpha' || flaggedLate) {
           final String subj =
               (d['mataPelajaran'] ?? d['mata_pelajaran'] ?? 'Mata Pelajaran')
                   .toString()
@@ -121,9 +132,7 @@ class _AttendanceDisputeScreenState extends State<AttendanceDisputeScreen> {
             dateKey: dt.isEmpty
                 ? AcademicCalendarService.todayWitaDateKey()
                 : dt,
-            status: (lower == 'terlambat' || d['isLate'] == true)
-                ? 'Terlambat'
-                : 'Alpa',
+            status: flaggedLate ? 'Terlambat' : 'Alpa',
           ));
         }
       }
@@ -288,6 +297,7 @@ class _AttendanceDisputeScreenState extends State<AttendanceDisputeScreen> {
           const SizedBox(height: 16),
           if (_studentRecords.isNotEmpty) ...[
             DropdownButtonFormField<String>(
+              key: ValueKey<String>('dispute_rec_$_selectedAttendanceDocId'),
               initialValue: _studentRecords
                       .any((r) => r.docId == _selectedAttendanceDocId)
                   ? _selectedAttendanceDocId
@@ -325,13 +335,19 @@ class _AttendanceDisputeScreenState extends State<AttendanceDisputeScreen> {
           VeloraFormFieldRow(
             left: TextField(
               controller: _subjectCtrl,
+              onChanged: (_) {
+                if (_selectedAttendanceDocId.isNotEmpty) {
+                  setState(() => _selectedAttendanceDocId = '');
+                }
+              },
               decoration: const InputDecoration(
                 labelText: 'Mata Pelajaran / Sesi',
-                hintText: 'Contoh: Matematika / Fisika',
+                hintText: 'Masukkan nama mata pelajaran',
                 prefixIcon: Icon(Icons.menu_book_outlined),
               ),
             ),
             right: DropdownButtonFormField<String>(
+              key: ValueKey<String>('dispute_current_$_currentStatus'),
               initialValue: _currentStatus,
               decoration: const InputDecoration(
                 labelText: 'Status Tercatat Saat Ini',
@@ -349,12 +365,18 @@ class _AttendanceDisputeScreenState extends State<AttendanceDisputeScreen> {
           VeloraFormFieldRow(
             left: TextField(
               controller: _dateCtrl,
+              onChanged: (_) {
+                if (_selectedAttendanceDocId.isNotEmpty) {
+                  setState(() => _selectedAttendanceDocId = '');
+                }
+              },
               decoration: const InputDecoration(
                 labelText: 'Tanggal (YYYY-MM-DD)',
                 prefixIcon: Icon(Icons.calendar_today_rounded),
               ),
             ),
             right: DropdownButtonFormField<String>(
+              key: ValueKey<String>('dispute_req_$_requestedStatus'),
               initialValue: _requestedStatus,
               decoration: const InputDecoration(
                 labelText: 'Status yang Diajukan',
@@ -374,8 +396,7 @@ class _AttendanceDisputeScreenState extends State<AttendanceDisputeScreen> {
             maxLines: 3,
             decoration: const InputDecoration(
               labelText: 'Kronologi / Alasan Sanggahan',
-              hintText:
-                  'Contoh: Saya hadir penuh di kelas tetapi baterai ponsel habis saat guru membuka sesi.',
+              hintText: 'Tuliskan kronologi kehadiran Anda secara singkat dan jelas',
             ),
           ),
           VeloraFormActionFooter(
@@ -401,13 +422,6 @@ class _AttendanceDisputeScreenState extends State<AttendanceDisputeScreen> {
   @override
   Widget build(BuildContext context) {
     final bool isDesktop = ResponsiveLayout.isDesktop(context);
-    final String uid = widget.studentUid.trim().isNotEmpty
-        ? widget.studentUid.trim()
-        : (FirebaseAuth.instance.currentUser?.uid ?? '');
-
-    final Stream<List<AttendanceDisputeRecord>> stream = widget.staffMode
-        ? AttendanceDisputeService.streamAllDisputes()
-        : AttendanceDisputeService.streamForStudent(uid);
 
     return Scaffold(
       backgroundColor: _bg,
@@ -420,107 +434,181 @@ class _AttendanceDisputeScreenState extends State<AttendanceDisputeScreen> {
             : 'Laporkan kekeliruan status kehadiran ke Guru Mapel & Admin',
       ),
       body: StreamBuilder<List<AttendanceDisputeRecord>>(
-        stream: stream,
+        stream: _disputesStream,
         builder: (
           BuildContext context,
           AsyncSnapshot<List<AttendanceDisputeRecord>> snap,
         ) {
-          final List<AttendanceDisputeRecord> list =
+          final List<AttendanceDisputeRecord> allList =
               snap.data ?? const <AttendanceDisputeRecord>[];
+          final int pendingCount =
+              allList.where((d) => d.status == DisputeStatus.pending).length;
+          final int approvedCount =
+              allList.where((d) => d.status == DisputeStatus.approved).length;
+          final int rejectedCount =
+              allList.where((d) => d.status == DisputeStatus.rejected).length;
+          final List<AttendanceDisputeRecord> list = widget.staffMode
+              ? allList.where((d) {
+                  if (_staffStatusFilter == 'menunggu') {
+                    return d.status == DisputeStatus.pending;
+                  }
+                  if (_staffStatusFilter == 'disetujui') {
+                    return d.status == DisputeStatus.approved;
+                  }
+                  if (_staffStatusFilter == 'ditolak') {
+                    return d.status == DisputeStatus.rejected;
+                  }
+                  return true;
+                }).toList()
+              : allList;
 
-          final Widget tableCard = DesktopDataTableCard(
-            emptyTitle: 'Belum ada pengajuan koreksi kehadiran',
-            emptySubtitle:
-                'Seluruh pengajuan sanggahan Alpa/Terlambat akan tampil di tabel ini.',
-            emptyIcon: Icons.fact_check_outlined,
-            columns: [
-              const DesktopTableColumn(label: 'Siswa & Mata Pelajaran', flex: 3),
-              const DesktopTableColumn(label: 'Perubahan Status', flex: 2),
-              const DesktopTableColumn(label: 'Status Review', flex: 2),
-              if (widget.staffMode)
-                const DesktopTableColumn(
-                  label: 'Aksi',
-                  fixedWidth: 160,
-                  alignment: Alignment.centerRight,
-                ),
-            ],
-            rows: list.map((d) {
-              final Color stColor = d.status == DisputeStatus.approved
-                  ? const Color(0xFF10B981)
-                  : (d.status == DisputeStatus.rejected
-                      ? const Color(0xFFDC2626)
-                      : const Color(0xFFD97706));
-              return DesktopTableRowData(
-                cells: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '${d.studentName} (${d.studentClass}) • ${d.subject}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.cardTitle(
-                          fontSize: 13.5,
-                          color: AppTypography.inkHeading,
-                        ),
+          final Widget tableCard = LayoutBuilder(
+            builder: (BuildContext ctx, BoxConstraints constraints) {
+              final Widget table = DesktopDataTableCard(
+                emptyTitle: 'Belum ada pengajuan koreksi kehadiran',
+                emptySubtitle:
+                    'Seluruh pengajuan sanggahan Alpa/Terlambat akan tampil di tabel ini.',
+                emptyIcon: Icons.fact_check_outlined,
+                columns: [
+                  const DesktopTableColumn(
+                    label: 'Siswa & Mata Pelajaran',
+                    flex: 3,
+                  ),
+                  const DesktopTableColumn(label: 'Perubahan Status', flex: 2),
+                  const DesktopTableColumn(label: 'Status Review', flex: 2),
+                  if (widget.staffMode)
+                    const DesktopTableColumn(
+                      label: 'Aksi',
+                      fixedWidth: 160,
+                      alignment: Alignment.centerRight,
+                    ),
+                ],
+                rows: list.map((d) {
+                  final Color stColor = d.status == DisputeStatus.approved
+                      ? const Color(0xFF10B981)
+                      : (d.status == DisputeStatus.rejected
+                          ? const Color(0xFFDC2626)
+                          : const Color(0xFFD97706));
+                  return DesktopTableRowData(
+                    cells: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '${d.studentName} (${d.studentClass}) • ${d.subject}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.cardTitle(
+                              fontSize: 13.5,
+                              color: AppTypography.inkHeading,
+                            ),
+                          ),
+                          Text(
+                            '${d.tanggalKey} • ${d.reason}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.supporting(
+                              fontSize: 12,
+                              color: AppTypography.inkMuted,
+                            ),
+                          ),
+                        ],
                       ),
                       Text(
-                        '${d.tanggalKey} • ${d.reason}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.supporting(
-                          fontSize: 12,
-                          color: AppTypography.inkMuted,
+                        '${d.currentStatus} → ${d.requestedStatus}',
+                        style: AppTypography.dataValue(
+                          fontSize: 13,
+                          color: _navy,
                         ),
+                      ),
+                      DesktopStatusDot(label: d.status, color: stColor),
+                      if (widget.staffMode)
+                        if (d.status == DisputeStatus.pending)
+                          Wrap(
+                            spacing: 6,
+                            alignment: WrapAlignment.end,
+                            children: [
+                              FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFF059669),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  minimumSize: Size.zero,
+                                ),
+                                onPressed: () => _handleResolveDispute(d, true),
+                                child: const Text('Setujui'),
+                              ),
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: const Color(0xFFDC2626),
+                                  minimumSize: Size.zero,
+                                ),
+                                onPressed: () =>
+                                    _handleResolveDispute(d, false),
+                                child: const Text('Tolak'),
+                              ),
+                            ],
+                          )
+                        else
+                          Text(
+                            d.reviewerName.isEmpty ? '-' : d.reviewerName,
+                            style: AppTypography.supporting(
+                              fontSize: 12,
+                              color: AppTypography.inkMuted,
+                            ),
+                          ),
+                    ],
+                  );
+                }).toList(),
+              );
+              if (constraints.maxWidth < 680) {
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(width: 680, child: table),
+                );
+              }
+              return table;
+            },
+          );
+
+          final Widget? staffFilterBar = widget.staffMode
+              ? Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: Text('Semua (${allList.length})'),
+                        selected: _staffStatusFilter == 'semua',
+                        onSelected: (_) =>
+                            setState(() => _staffStatusFilter = 'semua'),
+                      ),
+                      ChoiceChip(
+                        label: Text('Menunggu ($pendingCount)'),
+                        selected: _staffStatusFilter == 'menunggu',
+                        onSelected: (_) =>
+                            setState(() => _staffStatusFilter = 'menunggu'),
+                      ),
+                      ChoiceChip(
+                        label: Text('Disetujui ($approvedCount)'),
+                        selected: _staffStatusFilter == 'disetujui',
+                        onSelected: (_) =>
+                            setState(() => _staffStatusFilter = 'disetujui'),
+                      ),
+                      ChoiceChip(
+                        label: Text('Ditolak ($rejectedCount)'),
+                        selected: _staffStatusFilter == 'ditolak',
+                        onSelected: (_) =>
+                            setState(() => _staffStatusFilter = 'ditolak'),
                       ),
                     ],
                   ),
-                  Text(
-                    '${d.currentStatus} → ${d.requestedStatus}',
-                    style: AppTypography.dataValue(fontSize: 13, color: _navy),
-                  ),
-                  DesktopStatusDot(label: d.status, color: stColor),
-                  if (widget.staffMode)
-                    if (d.status == DisputeStatus.pending)
-                      Wrap(
-                        spacing: 6,
-                        alignment: WrapAlignment.end,
-                        children: [
-                          FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: const Color(0xFF059669),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              minimumSize: Size.zero,
-                            ),
-                            onPressed: () => _handleResolveDispute(d, true),
-                            child: const Text('Setujui'),
-                          ),
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              foregroundColor: const Color(0xFFDC2626),
-                              minimumSize: Size.zero,
-                            ),
-                            onPressed: () => _handleResolveDispute(d, false),
-                            child: const Text('Tolak'),
-                          ),
-                        ],
-                      )
-                    else
-                      Text(
-                        d.reviewerName.isEmpty ? '-' : d.reviewerName,
-                        style: AppTypography.supporting(
-                          fontSize: 12,
-                          color: AppTypography.inkMuted,
-                        ),
-                      ),
-                ],
-              );
-            }).toList(),
-          );
+                )
+              : null;
 
           return SingleChildScrollView(
             padding: EdgeInsets.symmetric(
@@ -530,7 +618,13 @@ class _AttendanceDisputeScreenState extends State<AttendanceDisputeScreen> {
             child: ResponsivePageContainer(
               type: ResponsivePageWidth.wide,
               child: widget.staffMode
-                  ? tableCard
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (staffFilterBar != null) staffFilterBar,
+                        tableCard,
+                      ],
+                    )
                   : (isDesktop
                       ? Row(
                           crossAxisAlignment: CrossAxisAlignment.start,

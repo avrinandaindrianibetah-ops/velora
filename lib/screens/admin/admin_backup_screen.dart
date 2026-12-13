@@ -19,6 +19,18 @@ class _AdminBackupScreenState extends State<AdminBackupScreen> {
   static const Color _navy = Color(0xFF0B1F4B);
   static const Color _bg = Color(0xFFF8FAFC);
 
+  static const Map<String, String> _collectionLabels = <String, String>{
+    'users': 'Data Pengguna',
+    'classes': 'Daftar Kelas',
+    'subjects': 'Mata Pelajaran',
+    'schedules': 'Jadwal Pelajaran',
+    'academic_calendar': 'Kalender Akademik',
+    'settings': 'Pengaturan Sekolah',
+    'schedule_substitutions': 'Guru Pengganti',
+  };
+
+  String _labelForCollection(String key) => _collectionLabels[key] ?? key;
+
   bool _isBackingUp = false;
   SchoolBackupSnapshotResult? _lastBackup;
   String _actorName = 'Administrator';
@@ -130,7 +142,7 @@ class _AdminBackupScreenState extends State<AdminBackupScreen> {
                               ),
                               const SizedBox(height: 3),
                               Text(
-                                'Mencakup data pengguna, kelas, jadwal pelajaran, kalender akademik, pengaturan sekolah, dan guru pengganti.',
+                                'Mencakup data pengguna, daftar kelas, mata pelajaran, jadwal pelajaran, kalender akademik, pengaturan sekolah, dan guru pengganti.',
                                 style: AppTypography.supporting(
                                   fontSize: 12.5,
                                   color: AppTypography.inkMuted,
@@ -151,7 +163,7 @@ class _AdminBackupScreenState extends State<AdminBackupScreen> {
                               backgroundColor: const Color(0xFFF8FAFC),
                               side: const BorderSide(color: Color(0xFFE2E8F0)),
                               label: Text(
-                                c,
+                                _labelForCollection(c),
                                 style: AppTypography.supporting(
                                   fontSize: 12,
                                   color: _navy,

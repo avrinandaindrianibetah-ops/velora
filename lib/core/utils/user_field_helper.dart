@@ -59,14 +59,17 @@ class UserFieldHelper {
     return id.isNotEmpty ? id : fallback;
   }
 
-  /// Mengekstrak status aktif akun pengguna (`true` bila tidak berstatus Nonaktif/Lulus).
+  /// Mengekstrak status aktif akun pengguna (`true` bila status akun maupun status akademik bukan Nonaktif/Lulus).
   static bool isActiveAccount(Map<String, dynamic> data) {
-    final String status =
-        (data['status_akun'] ?? data['status_akademik'] ?? data['status'] ?? 'Aktif')
-            .toString()
-            .trim()
-            .toLowerCase();
-    return status != 'nonaktif' && status != 'lulus';
+    bool isInactive(dynamic raw) {
+      final String s = (raw ?? '').toString().trim().toLowerCase();
+      return s == 'nonaktif' || s == 'lulus';
+    }
+
+    if (isInactive(data['status_akun'])) return false;
+    if (isInactive(data['status_akademik'])) return false;
+    if (isInactive(data['status'])) return false;
+    return true;
   }
 
   /// Mengambil nama lengkap pengguna yang sedang login dari `users/{uid}` (fallback ke displayName / email).

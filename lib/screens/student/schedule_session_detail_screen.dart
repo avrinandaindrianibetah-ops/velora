@@ -325,7 +325,6 @@ class _ScheduleSessionDetailScreenState
       _attendanceSub = db
           .collection('attendance_records')
           .where('siswa_id', isEqualTo: _effectiveUid)
-          .limit(250)
           .snapshots()
           .listen(
         (QuerySnapshot<Map<String, dynamic>> snap) {
@@ -342,7 +341,6 @@ class _ScheduleSessionDetailScreenState
       _leaveSub = db
           .collection('izin')
           .where('siswa_id', isEqualTo: _effectiveUid)
-          .limit(50)
           .snapshots()
           .listen(
         (QuerySnapshot<Map<String, dynamic>> snap) {
@@ -362,7 +360,15 @@ class _ScheduleSessionDetailScreenState
           await LocalQueueService.getPendingData();
       final List<Map<String, dynamic>> normalized = <Map<String, dynamic>>[];
       for (final Map<String, dynamic> row in rows) {
+        final String rowUid = (row['student_uid'] ?? '').toString().trim();
+        if (_effectiveUid.isNotEmpty &&
+            rowUid.isNotEmpty &&
+            rowUid != _effectiveUid) {
+          continue;
+        }
         final String sid = (row['session_id'] ?? '').toString().trim();
+        final String rowMapel =
+            (row['mapel'] ?? row['mata_pelajaran'] ?? '').toString().trim();
         final String tsRaw = (row['timestamp'] ?? '').toString().trim();
         final DateTime parsed = DateTime.tryParse(tsRaw) ?? DateTime.now();
         final DateTime wita = _toWita(parsed);
@@ -389,7 +395,7 @@ class _ScheduleSessionDetailScreenState
           'waktuMulai': '',
           'tanggalKey': _formatDateKey(wita),
           'tanggalLabel': '',
-          'mapel': widget.initialDetail.subjectName,
+          'mapel': rowMapel.isNotEmpty ? rowMapel : '',
           'status': 'Hadir',
           'sortTime': parsed,
           'gpsDistanceLabel': distLabel,
@@ -2858,7 +2864,9 @@ class _ScheduleSessionDetailScreenState
             ? appBarSubtitle
             : 'SMA Negeri 2 Tondano',
         desktopActions: <Widget>[
-          if (d.isToday && widget.onRequestLeave != null)
+          if (d.isToday &&
+              d.attendanceStatus.trim().isEmpty &&
+              widget.onRequestLeave != null)
             OutlinedButton(
               onPressed: () => widget.onRequestLeave?.call(),
               style: OutlinedButton.styleFrom(

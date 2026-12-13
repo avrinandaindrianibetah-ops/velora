@@ -288,11 +288,11 @@ class _AdminClassPromotionScreenState extends State<AdminClassPromotionScreen> {
                               labelText: 'Tahun Ajaran Baru',
                               prefixIcon: Icon(Icons.calendar_today_rounded),
                             ),
-                            items: const <String>[
-                              '2026/2027',
-                              '2027/2028',
-                              '2028/2029',
-                            ]
+                            items: (<String>{
+                              ...AcademicYearHelper.getAcademicYearOptions(),
+                              _targetAcademicYear,
+                            }.toList()
+                                  ..sort())
                                 .map(
                                   (y) => DropdownMenuItem<String>(
                                     value: y,
@@ -300,11 +300,13 @@ class _AdminClassPromotionScreenState extends State<AdminClassPromotionScreen> {
                                   ),
                                 )
                                 .toList(),
-                            onChanged: (v) {
-                              if (v != null) {
-                                setState(() => _targetAcademicYear = v);
-                              }
-                            },
+                            onChanged: _isExecuting
+                                ? null
+                                : (v) {
+                                    if (v != null) {
+                                      setState(() => _targetAcademicYear = v);
+                                    }
+                                  },
                           ),
                         ),
                         SizedBox(

@@ -43,20 +43,6 @@ class ScheduleImportService {
     });
   }
 
-  /// Alias eksplisit ke migrasi terbaru (7 Kelas Resmi / 131 sesi).
-  static Future<void> runOfficialScheduleMigrationV5() =>
-      runOfficialScheduleMigrationV4();
-
-  /// Alias kompatibel ke migrasi versi terbaru (`runOfficialScheduleMigrationV4`).
-  static Future<void> runOfficialScheduleMigrationV3() =>
-      runOfficialScheduleMigrationV4();
-
-  static Future<void> runOfficialScheduleMigrationV2() =>
-      runOfficialScheduleMigrationV4();
-
-  static Future<void> runOfficialScheduleMigrationV1() =>
-      runOfficialScheduleMigrationV4();
-
   static Future<void> _executeOfficialScheduleMigrationV4AndV5() async {
     try {
       final User? currentUser = FirebaseAuth.instance.currentUser;

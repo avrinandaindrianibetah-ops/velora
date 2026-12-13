@@ -734,11 +734,8 @@ class ClassService {
     int updatedTeachers = 0;
 
     if (nameChanged && oldNorm.isNotEmpty) {
-      // 2. Sinkronkan seluruh dokumen jadwal di `schedules` (dan `jadwal` jika ada)
-      for (final String schedCollection in const <String>[
-        'schedules',
-        'jadwal',
-      ]) {
+      // 2. Sinkronkan seluruh dokumen jadwal di `schedules`
+      for (final String schedCollection in const <String>['schedules']) {
         try {
           final QuerySnapshot<Map<String, dynamic>> schedSnap = await db
               .collection(schedCollection)
@@ -943,6 +940,16 @@ class ClassService {
     }
 
     final FirebaseFirestore db = FirebaseFirestore.instance;
+    // Bersihkan referensi wali_kelas pada dokumen guru agar tidak yatim
+    final String waliId = schoolClass.waliKelasId.trim();
+    if (waliId.isNotEmpty) {
+      try {
+        await db.collection('users').doc(waliId).set(<String, dynamic>{
+          'wali_kelas': '',
+          'waliKelas': '',
+        }, SetOptions(merge: true));
+      } catch (_) {}
+    }
     await db.collection('classes').doc(schoolClass.id).delete();
 
     try {

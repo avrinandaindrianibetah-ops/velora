@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:excel/excel.dart' as xl;
 import '../data/repositories/class_service.dart';
 import 'academic_calendar_service.dart';
@@ -100,12 +101,35 @@ class EraporRecapService {
       return 0;
     }
 
+    String extractDateKey(Map<String, dynamic> doc) {
+      final String direct =
+          (doc['tanggalKey'] ?? doc['tanggal_key'] ?? '').toString().trim();
+      if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(direct)) return direct;
+      final dynamic ts = doc['waktuPresensi'] ??
+          doc['waktu_absen'] ??
+          doc['tanggal'] ??
+          doc['createdAt'] ??
+          doc['created_at'];
+      if (ts is Timestamp) {
+        return AcademicCalendarService.formatWitaDateKey(ts.toDate());
+      }
+      if (ts is DateTime) {
+        return AcademicCalendarService.formatWitaDateKey(ts);
+      }
+      if (ts is String) {
+        final DateTime? parsed = DateTime.tryParse(ts.trim());
+        if (parsed != null) {
+          return AcademicCalendarService.formatWitaDateKey(parsed);
+        }
+      }
+      return '';
+    }
+
     for (final Map<String, dynamic> doc in attendanceDocs) {
       final String uid =
           (doc['uid'] ?? doc['userId'] ?? doc['siswa_id'] ?? '').toString().trim();
       if (uid.isEmpty) continue;
-      final String dateKey =
-          (doc['tanggalKey'] ?? doc['tanggal_key'] ?? '').toString().trim();
+      final String dateKey = extractDateKey(doc);
       if (dateKey.isEmpty) continue;
 
       if (semesterRange != null) {
@@ -115,7 +139,7 @@ class EraporRecapService {
         }
       }
 
-      // Kecualikan pengajuan izin yang ditolak
+      // Kecualikan pengajuan izin yang ditolak atau masih menunggu verifikasi
       final String verif = (doc['status_pengajuan'] ??
               doc['statusVerifikasi'] ??
               doc['status_verifikasi'] ??
@@ -123,14 +147,17 @@ class EraporRecapService {
           .toString()
           .trim()
           .toLowerCase();
-      if (verif == 'ditolak') continue;
+      if (verif == 'ditolak' || verif == 'menunggu') continue;
 
       // Kecualikan hari libur resmi dari perhitungan S/I/A e-Rapor
       final bool isHoliday = calendarEvents
           .any((e) => e.isHoliday && e.coversDateKey(dateKey));
       if (isHoliday) continue;
 
-      final int rank = rankOf((doc['status'] ?? '').toString());
+      final String rawStatus = (doc['status'] ?? '').toString().trim();
+      final int rank = rankOf(
+        rawStatus.isNotEmpty ? rawStatus : (doc['jenis'] ?? '').toString(),
+      );
       if (rank == 0) continue;
 
       final Map<String, int> byDate =

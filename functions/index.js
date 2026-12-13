@@ -81,23 +81,26 @@ exports.dispatchFcmQueue = onDocumentCreated(
         return;
       }
 
-      // 2. Kirim ke seluruh token FCM terdaftar milik targetUserId
+      // 2. Kirim ke seluruh token FCM terdaftar milik targetUserId (dukung snake_case & camelCase)
       if (targetUserId) {
         const userSnap = await db.collection("users").doc(targetUserId).get();
         const userData = userSnap.exists ? userSnap.data() || {} : {};
-        const tokens = [];
-        if (Array.isArray(userData.fcmTokens)) {
-          for (const t of userData.fcmTokens) {
-            if (typeof t === "string" && t.trim()) tokens.push(t.trim());
+        const tokenSet = new Set();
+        const arrayFields = [userData.fcm_tokens, userData.fcmTokens];
+        for (const arr of arrayFields) {
+          if (Array.isArray(arr)) {
+            for (const t of arr) {
+              if (typeof t === "string" && t.trim()) tokenSet.add(t.trim());
+            }
           }
         }
-        if (
-          typeof userData.fcmToken === "string" &&
-          userData.fcmToken.trim() &&
-          !tokens.includes(userData.fcmToken.trim())
-        ) {
-          tokens.push(userData.fcmToken.trim());
+        const singleFields = [userData.fcm_token, userData.fcmToken];
+        for (const single of singleFields) {
+          if (typeof single === "string" && single.trim()) {
+            tokenSet.add(single.trim());
+          }
         }
+        const tokens = Array.from(tokenSet);
 
         if (tokens.length === 0) {
           await snap.ref.set(
@@ -130,13 +133,26 @@ exports.dispatchFcmQueue = onDocumentCreated(
           }
         });
         if (invalidTokens.length > 0) {
+          const cleanupUpdate = {
+            fcm_tokens: FieldValue.arrayRemove(...invalidTokens),
+            fcmTokens: FieldValue.arrayRemove(...invalidTokens),
+          };
+          if (
+            typeof userData.fcm_token === "string" &&
+            invalidTokens.includes(userData.fcm_token.trim())
+          ) {
+            cleanupUpdate.fcm_token = FieldValue.delete();
+          }
+          if (
+            typeof userData.fcmToken === "string" &&
+            invalidTokens.includes(userData.fcmToken.trim())
+          ) {
+            cleanupUpdate.fcmToken = FieldValue.delete();
+          }
           await db
             .collection("users")
             .doc(targetUserId)
-            .set(
-              { fcmTokens: FieldValue.arrayRemove(...invalidTokens) },
-              { merge: true }
-            );
+            .set(cleanupUpdate, { merge: true });
         }
 
         await snap.ref.set(

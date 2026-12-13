@@ -54,6 +54,10 @@ class _GateAttendanceScreenState extends State<GateAttendanceScreen> {
   bool _isInsideSchoolRadius = false;
   String? _gpsStatusText;
   String? _lastScanFeedback;
+  bool _lastScanIsError = false;
+  bool _isMockLocationBlocked = false;
+  String? _lastDetectedQrRaw;
+  DateTime? _lastDetectedQrAt;
   String _resolvedActorName = 'Guru Piket';
 
   @override
@@ -104,6 +108,18 @@ class _GateAttendanceScreenState extends State<GateAttendanceScreen> {
           timeLimit: Duration(seconds: 8),
         ),
       );
+      if (pos.isMocked) {
+        if (!mounted) return;
+        setState(() {
+          _lastDistanceMeters = null;
+          _isInsideSchoolRadius = false;
+          _isMockLocationBlocked = true;
+          _gpsStatusText =
+              'Lokasi palsu (Fake GPS) terdeteksi. Nonaktifkan aplikasi lokasi palsu untuk melakukan presensi gerbang.';
+          _isCheckingGps = false;
+        });
+        return;
+      }
       final double dist = Geolocator.distanceBetween(
         pos.latitude,
         pos.longitude,
@@ -116,6 +132,7 @@ class _GateAttendanceScreenState extends State<GateAttendanceScreen> {
         _lastDistanceMeters = dist;
         _schoolRadiusMeters = settings.schoolRadiusMeters;
         _isInsideSchoolRadius = inside;
+        _isMockLocationBlocked = false;
         _gpsStatusText = inside
             ? 'Dalam radius sekolah (${dist.toStringAsFixed(0)} m dari titik gerbang).'
             : 'Di luar radius sekolah (${dist.toStringAsFixed(0)} m; batas ${settings.schoolRadiusMeters.toStringAsFixed(0)} m).';
@@ -126,6 +143,7 @@ class _GateAttendanceScreenState extends State<GateAttendanceScreen> {
       setState(() {
         _lastDistanceMeters = null;
         _isInsideSchoolRadius = false;
+        _isMockLocationBlocked = false;
         _gpsStatusText =
             'Lokasi GPS belum terbaca. Aktifkan izin lokasi atau pindai QR di meja Guru Piket.';
         _isCheckingGps = false;
@@ -139,9 +157,19 @@ class _GateAttendanceScreenState extends State<GateAttendanceScreen> {
         : (FirebaseAuth.instance.currentUser?.uid ?? '');
     if (uid.isEmpty) return;
 
-    // Tegakkan validasi radius GPS sekolah sebelum mengirim Check-In/Check-Out mandiri
-    if (_lastDistanceMeters == null) {
-      await _refreshGpsLocation();
+    // Selalu segarkan koordinat GPS terbaru agar jarak lama tidak dipakai ulang
+    await _refreshGpsLocation();
+    if (_isMockLocationBlocked) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Fake GPS / lokasi palsu terdeteksi. Presensi gerbang ditolak.',
+          ),
+          backgroundColor: Color(0xFFDC2626),
+        ),
+      );
+      return;
     }
     if (!_isInsideSchoolRadius || _lastDistanceMeters == null) {
       if (!mounted) return;
@@ -209,7 +237,10 @@ class _GateAttendanceScreenState extends State<GateAttendanceScreen> {
     final StudentIdQrVerificationResult ver =
         StudentIdCardService.verifyIdQrPayload(rawQr);
     if (!ver.isValid || ver.data == null) {
-      setState(() => _lastScanFeedback = ver.errorMessage ?? 'QR tidak valid.');
+      setState(() {
+        _lastScanIsError = true;
+        _lastScanFeedback = ver.errorMessage ?? 'QR tidak valid.';
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(ver.errorMessage ?? 'QR Kartu Pelajar tidak valid.'),
@@ -243,6 +274,7 @@ class _GateAttendanceScreenState extends State<GateAttendanceScreen> {
       _manualQrCtrl.clear();
       setState(() {
         _showCameraScanner = false;
+        _lastScanIsError = false;
         _lastScanFeedback = _piketActionCheckOut
             ? 'Berhasil Check-Out Pulang: ${student.nama} (${student.kelas}) pukul ${rec.checkOutWita} WITA.'
             : 'Berhasil Check-In Pagi: ${student.nama} (${student.kelas}) pukul ${rec.checkInWita} WITA (${rec.checkInStatus}).';
@@ -592,10 +624,29 @@ class _GateAttendanceScreenState extends State<GateAttendanceScreen> {
                   child: SizedBox(
                     height: 240,
                     child: MobileScanner(
+                      errorBuilder: (context, error) => Container(
+                        color: const Color(0xFFF1F5F9),
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          'Kamera pemindai belum tersedia. Gunakan kolom tempel token QR / scanner USB di bawah.',
+                          textAlign: TextAlign.center,
+                          style: AppTypography.supporting(fontSize: 12.5),
+                        ),
+                      ),
                       onDetect: (BarcodeCapture capture) {
+                        final DateTime now = DateTime.now();
                         for (final Barcode code in capture.barcodes) {
-                          final String? raw = code.rawValue;
+                          final String? raw = code.rawValue?.trim();
                           if (raw != null && raw.startsWith('VLRID1|')) {
+                            if (_lastDetectedQrRaw == raw &&
+                                _lastDetectedQrAt != null &&
+                                now.difference(_lastDetectedQrAt!) <
+                                    const Duration(milliseconds: 2500)) {
+                              break;
+                            }
+                            _lastDetectedQrRaw = raw;
+                            _lastDetectedQrAt = now;
                             _processScannedQr(raw);
                             break;
                           }
@@ -644,18 +695,42 @@ class _GateAttendanceScreenState extends State<GateAttendanceScreen> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF0FDF4),
+                    color: _lastScanIsError
+                        ? const Color(0xFFFEF2F2)
+                        : const Color(0xFFF0FDF4),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: const Color(0xFF10B981).withValues(alpha: 0.35),
+                      color: (_lastScanIsError
+                              ? const Color(0xFFDC2626)
+                              : const Color(0xFF10B981))
+                          .withValues(alpha: 0.35),
                     ),
                   ),
-                  child: Text(
-                    _lastScanFeedback!,
-                    style: AppTypography.body(
-                      fontSize: 12.5,
-                      color: const Color(0xFF065F46),
-                    ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        _lastScanIsError
+                            ? Icons.error_outline_rounded
+                            : Icons.check_circle_outline_rounded,
+                        size: 17,
+                        color: _lastScanIsError
+                            ? const Color(0xFFDC2626)
+                            : const Color(0xFF059669),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _lastScanFeedback!,
+                          style: AppTypography.body(
+                            fontSize: 12.5,
+                            color: _lastScanIsError
+                                ? const Color(0xFF991B1B)
+                                : const Color(0xFF065F46),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],

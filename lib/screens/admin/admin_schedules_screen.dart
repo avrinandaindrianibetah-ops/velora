@@ -2106,13 +2106,37 @@ class _ScheduleFormPageState extends State<_ScheduleFormPage> {
           return;
         }
         if (sameClass) {
-          if (!mounted) return;
-          setState(() {
-            _isSaving = false;
-            _bannerError =
-                'Jadwal bentrok! $_selectedKelas sudah memiliki jadwal "$exMapel" pada hari $_selectedHari jam $exStartRaw - $exEndRaw WITA.';
-          });
-          return;
+          final String exKategori = ScheduleFormatHelper.resolveCategoryLabel(
+            kategoriJadwal:
+                (ex['kategori_jadwal'] ?? ex['kategoriJadwal'] ?? '').toString(),
+            ruangan: (ex['ruangan'] ?? ex['ruang'] ?? '').toString(),
+          );
+          final String newKategori = ScheduleFormatHelper.resolveCategoryLabel(
+            kategoriJadwal: (widget.initialData?['kategori_jadwal'] ??
+                    widget.initialData?['kategoriJadwal'] ??
+                    '')
+                .toString(),
+            ruangan: ruangClean,
+          );
+          final String exRuang = (ex['ruangan'] ?? ex['ruang'] ?? '')
+              .toString()
+              .trim()
+              .toLowerCase();
+          final String newRuang = ruangClean.trim().toLowerCase();
+          final bool isParallelPilihan = exKategori == 'Pilihan' &&
+              newKategori == 'Pilihan' &&
+              exRuang.isNotEmpty &&
+              newRuang.isNotEmpty &&
+              exRuang != newRuang;
+          if (!isParallelPilihan) {
+            if (!mounted) return;
+            setState(() {
+              _isSaving = false;
+              _bannerError =
+                  'Jadwal bentrok! $_selectedKelas sudah memiliki jadwal "$exMapel" pada hari $_selectedHari jam $exStartRaw - $exEndRaw WITA.';
+            });
+            return;
+          }
         }
       }
 

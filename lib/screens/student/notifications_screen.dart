@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/theme/app_typography.dart';
 import '../../services/notification_service.dart';
 import '../../widgets/common/velora_responsive_containers.dart';
@@ -34,6 +35,47 @@ class _StudentNotificationsScreenState
 
   String _selectedFilter = 'Semua';
   bool _earlyWarningDismissedRead = false;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _notificationsStream;
+
+  String get _ewsReadPrefKey {
+    final DateTime wita =
+        DateTime.now().toUtc().add(const Duration(hours: 8));
+    final String y = wita.year.toString().padLeft(4, '0');
+    final String m = wita.month.toString().padLeft(2, '0');
+    final String d = wita.day.toString().padLeft(2, '0');
+    return 'velora_ews_notif_read_${widget.uid}_$y$m$d';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _notificationsStream = FirebaseFirestore.instance
+        .collection('notifications')
+        .orderBy('createdAt', descending: true)
+        .limit(150)
+        .snapshots();
+    _loadEarlyWarningReadState();
+  }
+
+  Future<void> _loadEarlyWarningReadState() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final bool dismissed = prefs.getBool(_ewsReadPrefKey) ?? false;
+      if (dismissed && mounted) {
+        setState(() => _earlyWarningDismissedRead = true);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _markEarlyWarningRead() async {
+    if (!_earlyWarningDismissedRead && mounted) {
+      setState(() => _earlyWarningDismissedRead = true);
+    }
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_ewsReadPrefKey, true);
+    } catch (_) {}
+  }
 
   bool get _hasEarlyWarning =>
       widget.totalCompletedSessions >= 1 && widget.persentaseKehadiran < 75.0;
@@ -46,8 +88,8 @@ class _StudentNotificationsScreenState
 
   String _formatRelativeTime(dynamic rawTs) {
     if (rawTs is! Timestamp) return 'Baru saja';
-    final DateTime dt = rawTs.toDate();
-    final Duration diff = DateTime.now().difference(dt);
+    final DateTime dtUtc = rawTs.toDate().toUtc();
+    final Duration diff = DateTime.now().toUtc().difference(dtUtc);
     if (diff.inMinutes >= 0 && diff.inMinutes < 1) return 'Baru saja';
     if (diff.inMinutes >= 1 && diff.inMinutes < 60) {
       return '${diff.inMinutes} menit lalu';
@@ -55,6 +97,7 @@ class _StudentNotificationsScreenState
     if (diff.inHours >= 1 && diff.inHours < 24) {
       return '${diff.inHours} jam lalu';
     }
+    final DateTime dt = dtUtc.add(const Duration(hours: 8));
     const List<String> months = [
       'Jan',
       'Feb',
@@ -79,11 +122,7 @@ class _StudentNotificationsScreenState
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('notifications')
-          .orderBy('createdAt', descending: true)
-          .limit(30)
-          .snapshots(),
+      stream: _notificationsStream,
       builder: (context, snapshot) {
         final List<QueryDocumentSnapshot<Map<String, dynamic>>> matchedDocs =
             (snapshot.data?.docs ?? const [])
@@ -159,7 +198,7 @@ class _StudentNotificationsScreenState
                     ? null
                     : () async {
                         if (_hasEarlyWarning && !_earlyWarningDismissedRead) {
-                          setState(() => _earlyWarningDismissedRead = true);
+                          await _markEarlyWarningRead();
                         }
                         if (unreadFirestoreDocIds.isNotEmpty) {
                           await NotificationService.markAllAsRead(
@@ -192,7 +231,7 @@ class _StudentNotificationsScreenState
                     ? null
                     : () async {
                         if (_hasEarlyWarning && !_earlyWarningDismissedRead) {
-                          setState(() => _earlyWarningDismissedRead = true);
+                          await _markEarlyWarningRead();
                         }
                         if (unreadFirestoreDocIds.isNotEmpty) {
                           await NotificationService.markAllAsRead(
@@ -365,10 +404,20 @@ class _StudentNotificationsScreenState
       iconData = Icons.play_circle_filled_rounded;
       iconColor = _brightBlue;
       iconBg = const Color(0xFFEAF2FF);
-    } else if (type == 'kendala_selesai') {
+    } else if (type == 'kendala_selesai' ||
+        type == 'leave_verification' ||
+        type == 'koreksi_kehadiran') {
       iconData = Icons.task_alt_rounded;
       iconColor = _greenSuccess;
       iconBg = const Color(0xFFDCFCE7);
+    } else if (type == 'pengumuman') {
+      iconData = Icons.campaign_rounded;
+      iconColor = _navyDark;
+      iconBg = const Color(0xFFE8EFFB);
+    } else if (type == 'gate_pass') {
+      iconData = Icons.badge_outlined;
+      iconColor = _brightBlue;
+      iconBg = const Color(0xFFEAF2FF);
     } else if (type == 'peringatan_kehadiran') {
       iconData = Icons.warning_amber_rounded;
       iconColor = _orangeWarning;
@@ -384,7 +433,7 @@ class _StudentNotificationsScreenState
           borderRadius: BorderRadius.circular(16),
           onTap: () async {
             if (isSynthetic) {
-              setState(() => _earlyWarningDismissedRead = true);
+              await _markEarlyWarningRead();
               return;
             }
             if (isUnread) {

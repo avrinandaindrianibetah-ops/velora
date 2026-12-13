@@ -122,7 +122,7 @@ class AdminUserFormSheet {
                         ),
                       ),
                       subtitle: Text(
-                        'Buat akun Admin, Guru, atau Siswa baru',
+                        'Buat akun Admin, Guru, Siswa, Orang Tua, atau Pimpinan',
                         style: AppTypography.supporting(fontSize: 12),
                       ),
                       trailing: const Icon(
@@ -633,7 +633,7 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
         final String role =
             (data['role'] ?? '').toString().toLowerCase().trim();
 
-        if (role == 'admin' || role == 'operator') {
+        if (_isStaffAutoIdRole(role)) {
           adminCount++;
           final String existingId =
               (data['nisn_nip'] ?? data['nis_nip'] ?? '').toString().trim();
@@ -728,9 +728,11 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
           _upsertSubjectItem(s);
         }
 
-        // Jika admin sudah memilih peran Admin saat query selesai, isi otomatis ID Admin
-        if (_selectedRole == 'admin' &&
-            (!_isEdit || _initialRole != 'admin' || _idCtrl.text.trim().isEmpty)) {
+        // Jika admin sudah memilih peran staf auto-ID saat query selesai, isi otomatis ID staf
+        if (_isStaffAutoIdRole(_selectedRole) &&
+            (!_isEdit ||
+                !_isStaffAutoIdRole(_initialRole) ||
+                _idCtrl.text.trim().isEmpty)) {
           _idCtrl.text = _nextAutoAdminId;
         }
       });
@@ -738,7 +740,7 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
       if (!mounted) return;
       setState(() {
         _isLoadingAdminId = false;
-        if (_selectedRole == 'admin' && _idCtrl.text.trim().isEmpty) {
+        if (_isStaffAutoIdRole(_selectedRole) && _idCtrl.text.trim().isEmpty) {
           _idCtrl.text = _nextAutoAdminId;
         }
       });
@@ -1248,8 +1250,8 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
   Future<void> _handleSubmit() async {
     FocusScope.of(context).unfocus();
 
-    // Pastikan ID Admin sudah terisi otomatis jika peran Admin dipilih
-    if (_selectedRole == 'admin' && _idCtrl.text.trim().isEmpty) {
+    // Pastikan ID staf sudah terisi otomatis jika peran Admin/Operator/Kepsek/Wakasek dipilih
+    if (_isStaffAutoIdRole(_selectedRole) && _idCtrl.text.trim().isEmpty) {
       if (_isLoadingAdminId) {
         await _loadFirestoreOptionsAndAdminId();
       }
@@ -1290,12 +1292,11 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
     setState(() => _isLoading = true);
 
     try {
-      final String idValue = _selectedRole == 'admin' &&
-              _idCtrl.text.trim().isEmpty
-          ? _nextAutoAdminId
-          : _idCtrl.text.trim();
-      final String actorName =
-          FirebaseAuth.instance.currentUser?.email?.split('@').first ?? 'Admin';
+      final String idValue =
+          _isStaffAutoIdRole(_selectedRole) && _idCtrl.text.trim().isEmpty
+              ? _nextAutoAdminId
+              : _idCtrl.text.trim();
+      final String actorName = await UserFieldHelper.fetchCurrentActorName();
 
       if (!_isEdit) {
         final String emailToCreate = _emailCtrl.text.trim().toLowerCase();
@@ -1314,6 +1315,8 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
           'role': _selectedRole,
           'nisn_nip': idValue,
           'nis_nip': idValue,
+          'status_akun': 'Aktif',
+          'status': 'Aktif',
         };
 
         if (_selectedRole == 'siswa') {
@@ -1397,6 +1400,8 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
           updatePayload['semester'] = _selectedSemester;
           updatePayload['status_akun'] = _selectedAccountStatus;
           updatePayload['status'] = _selectedAccountStatus;
+          updatePayload['status_akademik'] =
+              _selectedAccountStatus == 'Lulus' ? 'Lulus' : 'Aktif';
 
           if (_selectedAccountStatus != _initialAccountStatus) {
             updatePayload['status_updated_at'] = FieldValue.serverTimestamp();
@@ -1415,6 +1420,10 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
           if (linkedChildUid != null && linkedChildUid.isNotEmpty) {
             updatePayload['child_uid'] = linkedChildUid;
             updatePayload['siswa_id'] = linkedChildUid;
+          } else {
+            // Hapus tautan anak lama bila NISN anak diganti ke NISN yang belum terdaftar
+            updatePayload['child_uid'] = FieldValue.delete();
+            updatePayload['siswa_id'] = FieldValue.delete();
           }
         } else if (_selectedRole == 'guru') {
           final List<String> mapelList = _selectedMapel.toList()
@@ -1425,6 +1434,11 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
           updatePayload['mata_pelajaran'] = primaryMapel;
           updatePayload['mapel_ampu'] = mapelList;
           updatePayload['wali_kelas'] = _selectedWaliKelas;
+          updatePayload['status_akun'] = _selectedAccountStatus;
+          updatePayload['status'] = _selectedAccountStatus;
+        } else {
+          updatePayload['status_akun'] = _selectedAccountStatus;
+          updatePayload['status'] = _selectedAccountStatus;
         }
 
         await FirebaseFirestore.instance
@@ -1592,19 +1606,24 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
     final String initials = ProfileSharedWidgets.extractInitials(displayName);
     final String roleLabel = switch (_selectedRole) {
       'admin' => 'Administrator',
+      'operator' => 'Operator Sekolah',
+      'kepsek' => 'Kepala Sekolah',
+      'wakasek' => 'Wakil Kepala Sekolah',
       'guru' => 'Guru',
       'ortu' => 'Orang Tua / Wali',
       _ => 'Siswa',
     };
     final Velora3DIconTone roleTone = switch (_selectedRole) {
-      'admin' => Velora3DIconTone.primary,
+      'admin' || 'operator' || 'kepsek' || 'wakasek' => Velora3DIconTone.primary,
       'guru' => Velora3DIconTone.info,
       'ortu' => Velora3DIconTone.warning,
       _ => Velora3DIconTone.success,
     };
     final String policyNote = switch (_selectedRole) {
-      'admin' =>
+      'admin' || 'operator' =>
         'Memiliki akses penuh multiperangkat untuk mengelola pengguna, kelas, jadwal, perangkat, dan kebijakan sistem sekolah.',
+      'kepsek' || 'wakasek' =>
+        'Memiliki akses Ringkasan Pimpinan untuk memantau kehadiran harian, analitik tren, EWS, dan laporan bulanan resmi.',
       'guru' =>
         'Mendukung akses multiperangkat, kontrol buka/tutup sesi presensi, rekap kehadiran, dan pemantauan kelas perwalian.',
       'ortu' =>
@@ -1614,7 +1633,7 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
     };
     final String previewId = _idCtrl.text.trim().isNotEmpty
         ? _idCtrl.text.trim()
-        : (_selectedRole == 'admin' ? _nextAutoAdminId : 'Belum diisi');
+        : (_isStaffAutoIdRole(_selectedRole) ? _nextAutoAdminId : 'Belum diisi');
     final String previewEmail = _emailCtrl.text.trim().isNotEmpty
         ? _emailCtrl.text.trim()
         : 'Belum diisi';

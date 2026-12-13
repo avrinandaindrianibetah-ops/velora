@@ -36,6 +36,11 @@ class EmailValidationHelper {
     'ymail.com',
     'rocketmail.com',
     'mail.com',
+    'email.com',
+    'gmx.com',
+    'zmail.com',
+    'imail.com',
+    'mail.id',
     'outlook.com',
     'hotmail.com',
     'icloud.com',
@@ -211,7 +216,7 @@ class EmailValidationHelper {
         suggestedEmail: suggested,
         typoDomain: rawDomain,
         suggestedDomain: finalDomain,
-        message: 'Tanda koma terdeteksi pada domain. Maksud Anda $suggested?',
+        message: 'Apakah maksud Anda $suggested?',
       );
     }
 
@@ -227,8 +232,7 @@ class EmailValidationHelper {
         suggestedEmail: suggested,
         typoDomain: rawDomain,
         suggestedDomain: directMatch,
-        message:
-            'Terdeteksi kemungkinan salah ketik "@$rawDomain". Maksud Anda $suggested?',
+        message: 'Apakah maksud Anda $suggested?',
       );
     }
 
@@ -241,8 +245,7 @@ class EmailValidationHelper {
         suggestedEmail: suggested,
         typoDomain: rawDomain,
         suggestedDomain: fuzzyMatch,
-        message:
-            'Terdeteksi kemungkinan salah ketik "@$rawDomain". Maksud Anda $suggested?',
+        message: 'Apakah maksud Anda $suggested?',
       );
     }
 

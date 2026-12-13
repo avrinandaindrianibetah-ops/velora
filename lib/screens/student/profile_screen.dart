@@ -9,10 +9,7 @@ import '../../widgets/common/profile_shared_widgets.dart';
 import '../../widgets/common/velora_responsive_containers.dart';
 
 class ProfileScreen extends StatefulWidget {
-  final bool? isTeacher;
-  final bool? isAdmin;
-
-  const ProfileScreen({super.key, this.isTeacher, this.isAdmin});
+  const ProfileScreen({super.key});
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();

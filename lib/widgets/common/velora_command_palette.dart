@@ -68,7 +68,11 @@ class VeloraDirectoryUserResult {
   String get meta {
     if (role == 'siswa') {
       final List<String> parts = <String>[];
-      if (kelas.isNotEmpty) parts.add('Kelas $kelas');
+      if (kelas.isNotEmpty) {
+        parts.add(
+          kelas.toLowerCase().startsWith('kelas ') ? kelas : 'Kelas $kelas',
+        );
+      }
       if (identifier.isNotEmpty) parts.add('NISN $identifier');
       return parts.isEmpty ? 'Peserta Didik' : parts.join(' • ');
     }

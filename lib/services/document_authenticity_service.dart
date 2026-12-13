@@ -185,8 +185,19 @@ class DocumentAuthenticityService {
             document: IssuedDocumentStamp.fromDoc(doc),
           );
         }
+        return DocumentVerificationResult(
+          isValid: false,
+          message:
+              'Format QR valid, namun kode dokumen "${offline.document!.docCode}" tidak terdaftar atau telah dicabut dari registri server.',
+          document: offline.document,
+        );
       } catch (_) {}
-      return offline;
+      return DocumentVerificationResult(
+        isValid: true,
+        message:
+            'Tanda tangan kriptografi QR sah (verifikasi offline — server registri tidak terjangkau).',
+        document: offline.document,
+      );
     }
 
     // Pencarian kode dokumen manual di Firestore

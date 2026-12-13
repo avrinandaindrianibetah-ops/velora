@@ -742,7 +742,17 @@ class _MultiSubjectPickerModalState extends State<_MultiSubjectPickerModal> {
         final SubjectItem? saved =
             await widget.onAddNewSubject!(result.nama, result.kategori);
         if (saved != null) created = saved;
-      } catch (_) {}
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _isAddingSubject = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal menyimpan mata pelajaran baru: $e'),
+            backgroundColor: const Color(0xFFDC2626),
+          ),
+        );
+        return;
+      }
     }
 
     if (!mounted) return;

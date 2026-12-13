@@ -26,8 +26,32 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
   String _normalizeStatus(Map<String, dynamic> data) {
     final String raw =
         (data['status'] ?? 'Menunggu').toString().trim().toLowerCase();
-    if (raw == 'selesai') return 'Selesai';
+    if (raw == 'selesai' ||
+        raw == 'resolved' ||
+        raw == 'closed' ||
+        raw == 'ditutup') {
+      return 'Selesai';
+    }
     return 'Menunggu';
+  }
+
+  String _formatReporterRole(String rawRole) {
+    switch (rawRole.trim().toLowerCase()) {
+      case 'guru':
+        return 'Guru';
+      case 'ortu':
+        return 'Orang Tua';
+      case 'kepsek':
+        return 'Kepala Sekolah';
+      case 'wakasek':
+        return 'Wakasek';
+      case 'operator':
+        return 'Operator';
+      case 'admin':
+        return 'Admin';
+      default:
+        return 'Siswa';
+    }
   }
 
   DateTime _extractCreatedAt(Map<String, dynamic> data) {
@@ -38,7 +62,7 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
 
   String _formatDateTime(dynamic rawTs) {
     if (rawTs is! Timestamp) return 'Baru saja';
-    final DateTime dt = rawTs.toDate();
+    final DateTime dt = rawTs.toDate().toUtc().add(const Duration(hours: 8));
     const List<String> months = [
       'Jan',
       'Feb',
@@ -135,7 +159,8 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
         child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: FirebaseFirestore.instance
               .collection('issue_reports')
-              .limit(50)
+              .orderBy('createdAt', descending: true)
+              .limit(150)
               .snapshots(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting &&
@@ -285,7 +310,7 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
                                     .trim()
                                     .toLowerCase();
                                 final String roleLabel =
-                                    rawRole == 'guru' ? 'Guru' : 'Siswa';
+                                    _formatReporterRole(rawRole);
                                 final String identifier =
                                     (data['userIdentifier'] ??
                                             data['nisn_nip'] ??

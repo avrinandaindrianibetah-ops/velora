@@ -151,7 +151,7 @@ class _AdminSubstituteTeacherScreenState
         subject: (sch['mataPelajaran'] ?? sch['mata_pelajaran'] ?? sch['mapel'] ?? '-')
             .toString()
             .trim(),
-        timeRange: (sch['jam'] ?? '-').toString().trim(),
+        timeRange: _extractScheduleTimeRange(sch),
         room: (sch['ruangan'] ?? sch['ruang'] ?? '-').toString().trim(),
         originalTeacherUid: origUid,
         originalTeacherName: origName,
@@ -191,6 +191,18 @@ class _AdminSubstituteTeacherScreenState
     }
   }
 
+  String _extractScheduleTimeRange(Map<String, dynamic> s) {
+    final String direct = (s['waktu'] ?? s['jam'] ?? '').toString().trim();
+    if (direct.isNotEmpty && direct != '-') return direct;
+    final String start =
+        (s['jamMulai'] ?? s['jam_mulai'] ?? '').toString().trim();
+    final String end =
+        (s['jamSelesai'] ?? s['jam_selesai'] ?? '').toString().trim();
+    if (start.isNotEmpty && end.isNotEmpty) return '$start - $end';
+    if (start.isNotEmpty) return start;
+    return '-';
+  }
+
   Widget _buildFormCard() {
     final String dateStr = AcademicCalendarService.formatWitaDateKey(
       _selectedDate,
@@ -228,7 +240,7 @@ class _AdminSubstituteTeacherScreenState
                       ),
                     ),
                     Text(
-                      'Tidak mengubah 131 jadwal induk — berlaku khusus pada tanggal dipilih',
+                      'Tidak mengubah jadwal induk sekolah — berlaku khusus pada tanggal dipilih',
                       style: AppTypography.supporting(
                         fontSize: 12,
                         color: AppTypography.inkMuted,
@@ -262,6 +274,7 @@ class _AdminSubstituteTeacherScreenState
             ),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
+              key: ValueKey<String?>('sub_sched_$_selectedScheduleId'),
               initialValue: _selectedScheduleId,
               isExpanded: true,
               decoration: const InputDecoration(
@@ -274,8 +287,9 @@ class _AdminSubstituteTeacherScreenState
                         s['mapel'] ??
                         '-')
                     .toString();
+                final String timeLabel = _extractScheduleTimeRange(s);
                 final String label =
-                    '${s['hari'] ?? '-'} • ${s['kelas'] ?? '-'} • $mapel (${s['jam'] ?? '-'})';
+                    '${s['hari'] ?? '-'} • ${s['kelas'] ?? '-'} • $mapel ($timeLabel)';
                 return DropdownMenuItem<String>(
                   value: s['id'].toString(),
                   child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -285,6 +299,7 @@ class _AdminSubstituteTeacherScreenState
             ),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
+              key: ValueKey<String?>('sub_teacher_$_selectedSubTeacherUid'),
               initialValue: _selectedSubTeacherUid,
               isExpanded: true,
               decoration: const InputDecoration(
@@ -307,7 +322,7 @@ class _AdminSubstituteTeacherScreenState
               maxLines: 2,
               decoration: const InputDecoration(
                 labelText: 'Alasan Penugasan',
-                hintText: 'Contoh: Guru utama tugas dinas luar / izin sakit',
+                hintText: 'Tuliskan alasan penggantian guru secara singkat',
               ),
             ),
             VeloraFormActionFooter(
@@ -437,8 +452,51 @@ class _AdminSubstituteTeacherScreenState
                   ),
                   if (item.isActive)
                     TextButton(
-                      onPressed: () =>
-                          SubstituteTeacherService.cancelSubstitution(item.id),
+                      onPressed: () async {
+                        final bool? ok = await showDialog<bool>(
+                          context: context,
+                          builder: (BuildContext ctx) => AlertDialog(
+                            title: const Text('Batalkan Penugasan?'),
+                            content: Text(
+                              'Batalkan penugasan ${item.substituteTeacherName} untuk ${item.subject} (${item.className}) tanggal ${item.tanggalKey}?',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.of(ctx).pop(false),
+                                child: const Text('Kembali'),
+                              ),
+                              FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFFDC2626),
+                                ),
+                                onPressed: () => Navigator.of(ctx).pop(true),
+                                child: const Text('Ya, Batalkan'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (ok != true) return;
+                        try {
+                          await SubstituteTeacherService.cancelSubstitution(
+                            item.id,
+                          );
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Penugasan guru pengganti dibatalkan.'),
+                              backgroundColor: Color(0xFF059669),
+                            ),
+                          );
+                        } catch (e) {
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Gagal membatalkan penugasan: $e'),
+                              backgroundColor: const Color(0xFFDC2626),
+                            ),
+                          );
+                        }
+                      },
                       style: TextButton.styleFrom(
                         foregroundColor: const Color(0xFFDC2626),
                       ),

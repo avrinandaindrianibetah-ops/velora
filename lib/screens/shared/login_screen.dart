@@ -10,7 +10,6 @@ import '../../core/theme/app_typography.dart';
 import '../../core/utils/academic_year_helper.dart';
 import '../../core/utils/email_validation_helper.dart';
 import '../../core/utils/responsive_layout.dart';
-import '../../data/repositories/data_migration_service.dart';
 import '../../data/repositories/security_settings_service.dart';
 import '../../services/device_binding_service.dart';
 import '../../services/notification_service.dart';
@@ -41,6 +40,11 @@ class _LoginAccessResult {
 }
 
 class LoginScreen extends StatefulWidget {
+  /// Menahan `AuthGate` agar tidak langsung meng-unmount `LoginScreen` sebelum
+  /// verifikasi status akun & penguncian perangkat selesai diproses.
+  static final ValueNotifier<bool> isVerifyingLogin =
+      ValueNotifier<bool>(false);
+
   const LoginScreen({super.key});
 
   @override
@@ -179,6 +183,15 @@ class _LoginScreenState extends State<LoginScreen> {
     if (lower.contains('operator')) {
       return 'operator';
     }
+    if (lower.contains('wakasek')) {
+      return 'wakasek';
+    }
+    if (lower.contains('kepsek')) {
+      return 'kepsek';
+    }
+    if (lower.contains('ortu') || lower.contains('wali')) {
+      return 'ortu';
+    }
     if (lower.contains('guru') ||
         lower.contains('dosen') ||
         lower.contains('nip')) {
@@ -187,10 +200,7 @@ class _LoginScreenState extends State<LoginScreen> {
     return 'siswa';
   }
 
-  static const String _studentWebBlockedMessage =
-      'Akun Siswa tidak dapat diakses melalui browser. Silakan masuk menggunakan aplikasi mobile VELORA di ponsel Anda.';
-
-  /// Memverifikasi role, larangan akses Web bagi siswa, status akun, serta penguncian perangkat khusus siswa.
+  /// Memverifikasi role, status akun, serta penguncian perangkat khusus siswa.
   Future<_LoginAccessResult> _verifyRoleAndHardwareBinding(
     User user,
     String identifier,
@@ -245,24 +255,14 @@ class _LoginScreenState extends State<LoginScreen> {
         return const _LoginAccessResult.allow();
       }
 
-      // Role Siswa: Diizinkan via Web (setelah peringatan Android sebelumnya).
-      // Untuk platform yang tidak mendukung plugin device (Windows/Mac non-web), biarkan akses.
+      // Role Siswa: Diizinkan via perangkat seluler (Android/iOS) dan Web.
+      // Aplikasi desktop native (Windows/macOS/Linux non-web) diblokir karena tidak memiliki GPS/kamera presensi siswa.
       if (!DeviceBindingService.isMobilePlatform && !kIsWeb) {
         return const _LoginAccessResult.block(
           title: 'Perangkat Tidak Didukung',
           message:
-              'Akun Siswa hanya dapat digunakan melalui aplikasi seluler (Android atau iPhone) untuk validasi GPS dan kamera presensi.',
+              'Akun Siswa hanya dapat digunakan melalui aplikasi seluler (Android atau iPhone) atau browser Web untuk validasi presensi.',
           blockedIcon: Icons.smartphone_rounded,
-        );
-      }
-
-      // Cek status akun siswa: tolak jika berstatus Lulus
-      if (accountStatus == 'lulus') {
-        return const _LoginAccessResult.block(
-          title: 'Akses Akun Ditolak',
-          message:
-              'Akun Anda berstatus Lulus/Nonaktif dan tidak dapat mengakses aplikasi. Hubungi Admin jika ini kesalahan.',
-          blockedIcon: Icons.block_rounded,
         );
       }
 
@@ -362,15 +362,12 @@ class _LoginScreenState extends State<LoginScreen> {
       );
     } catch (e, st) {
       debugPrint('LOGIN VERIFY ERROR: $e\n$st');
-      // if (kIsWeb && _detectFallbackRole(identifier) == 'siswa') {
-      //   return const _LoginAccessResult.block(
-      //     title: 'Akses Browser Ditolak',
-      //     message: _studentWebBlockedMessage,
-      //     blockedIcon: Icons.smartphone_rounded,
-      //     showAsSnackBar: true,
-      //   );
-      // }
-      return const _LoginAccessResult.allow();
+      return const _LoginAccessResult.block(
+        title: 'Verifikasi Akun Gagal',
+        message:
+            'Tidak dapat memverifikasi status akun dan keamanan perangkat saat ini. Periksa koneksi internet Anda lalu coba masuk kembali.',
+        blockedIcon: Icons.wifi_off_rounded,
+      );
     }
   }
 
@@ -511,7 +508,10 @@ class _LoginScreenState extends State<LoginScreen> {
     if (inputUser.contains('@') ||
         inputUser.contains(',') ||
         RegExp(r'\s').hasMatch(inputUser)) {
-      final String? formatErr = EmailValidationHelper.validateFormat(inputUser);
+      final String? formatErr = EmailValidationHelper.validateFormat(
+        inputUser,
+        rejectDomainTypo: true,
+      );
       if (formatErr != null) {
         HapticFeedback.vibrate();
         setState(() {
@@ -547,6 +547,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ? inputUser.toLowerCase()
         : '${inputUser.toLowerCase()}@velora.sman2tondano.sch.id';
 
+    LoginScreen.isVerifyingLogin.value = true;
     try {
       final UserCredential credential =
           await FirebaseAuth.instance.signInWithEmailAndPassword(
@@ -582,7 +583,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 content: Text(
-                  accessResult.blockedMessage ?? _studentWebBlockedMessage,
+                  accessResult.blockedMessage ?? 'Akses Ditolak.',
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w600,
@@ -624,12 +625,6 @@ class _LoginScreenState extends State<LoginScreen> {
           } catch (e, st) {
             debugPrint('LOGIN ERROR: $e\n$st');
           }
-        }
-
-        try {
-          await DataMigrationService.runOnceIfNeeded();
-        } catch (e, st) {
-          debugPrint('LOGIN ERROR: $e\n$st');
         }
       }
     } on FirebaseAuthException catch (e, st) {
@@ -718,6 +713,7 @@ class _LoginScreenState extends State<LoginScreen> {
             'Terjadi kendala tak terduga saat memverifikasi akun. Periksa koneksi internet lalu coba lagi.';
       });
     } finally {
+      LoginScreen.isVerifyingLogin.value = false;
       if (mounted) {
         setState(() {
           _isLoading = false;

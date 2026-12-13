@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/responsive_layout.dart';
 import '../../core/utils/user_field_helper.dart';
+import '../../services/notification_service.dart';
 import '../../widgets/common/velora_desktop_components.dart';
 import '../../widgets/common/velora_responsive_containers.dart';
 
@@ -128,7 +129,8 @@ class _AdminLeaveApprovalScreenState extends State<AdminLeaveApprovalScreen> {
         child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: FirebaseFirestore.instance
               .collection('izin')
-              .limit(100)
+              .orderBy('createdAt', descending: true)
+              .limit(200)
               .snapshots(),
           builder: (context, snapshot) {
             if (snapshot.hasError) {
@@ -202,7 +204,9 @@ class _AdminLeaveApprovalScreenState extends State<AdminLeaveApprovalScreen> {
                   child: filtered.isEmpty
                       ? Center(
                           child: Text(
-                            'Tidak ada pengajuan $_selectedFilter.',
+                            _selectedFilter == 'Semua'
+                                ? 'Belum ada pengajuan izin atau sakit.'
+                                : 'Tidak ada pengajuan berstatus $_selectedFilter.',
                             style: AppTypography.supporting(
                               fontSize: 13.5,
                               color: AppTypography.inkMuted,
@@ -506,7 +510,7 @@ class _AdminLeaveApprovalDetailPageState
           UserFieldHelper.extractDisplayName(widget.data, fallback: 'Siswa');
       final String kelas = (widget.data['kelas'] ?? '').toString().trim();
       final String jenis =
-          (widget.data['status'] ?? widget.data['jenis'] ?? 'Izin')
+          (widget.data['jenis'] ?? widget.data['status'] ?? 'Izin')
               .toString()
               .trim();
       final String leaveDateKey =
@@ -529,35 +533,44 @@ class _AdminLeaveApprovalDetailPageState
         SetOptions(merge: true),
       );
 
-      // 2. Sinkronkan attendance_records dengan set(merge: true) agar izin kiriman Orang Tua tidak pernah crash not-found
+      // 2. Sinkronkan attendance_records: bila Ditolak jangan biarkan berstatus Izin/Sakit sah
       final DocumentReference<Map<String, dynamic>> attRef =
           db.collection('attendance_records').doc('izin_${widget.docId}');
-      batch.set(
-        attRef,
-        <String, dynamic>{
-          if (uid.isNotEmpty) ...<String, dynamic>{
-            'uid': uid,
-            'userId': uid,
-            'siswa_id': uid,
+      if (newStatus == 'Ditolak') {
+        batch.delete(attRef);
+      } else {
+        batch.set(
+          attRef,
+          <String, dynamic>{
+            if (uid.isNotEmpty) ...<String, dynamic>{
+              'uid': uid,
+              'userId': uid,
+              'siswa_id': uid,
+            },
+            'nama': studentName,
+            'nama_lengkap': studentName,
+            if (kelas.isNotEmpty) 'kelas': kelas,
+            'status': jenis,
+            'mataPelajaran': (widget.data['mataPelajaran'] ??
+                    widget.data['mata_pelajaran'] ??
+                    'Seharian (Semua Mapel)')
+                .toString(),
+            'pengajuan_harian': widget.data['pengajuan_harian'] == true,
+            'pengajuan_izin': true,
+            if (leaveDateKey.isNotEmpty) 'tanggalKey': leaveDateKey,
+            'izin_doc_id': widget.docId,
+            'status_pengajuan': newStatus,
+            'statusVerifikasi': newStatus,
+            'status_verifikasi': newStatus,
+            'reviewedBy': actorName,
+            'reviewedAt': FieldValue.serverTimestamp(),
+            'waktu_absen': widget.data['waktu_absen'] ??
+                widget.data['createdAt'] ??
+                FieldValue.serverTimestamp(),
           },
-          'nama': studentName,
-          'nama_lengkap': studentName,
-          if (kelas.isNotEmpty) 'kelas': kelas,
-          'status': jenis,
-          'mataPelajaran': (widget.data['mataPelajaran'] ??
-                  widget.data['mata_pelajaran'] ??
-                  'Seharian (Semua Mapel)')
-              .toString(),
-          if (leaveDateKey.isNotEmpty) 'tanggalKey': leaveDateKey,
-          'izin_doc_id': widget.docId,
-          'status_pengajuan': newStatus,
-          'statusVerifikasi': newStatus,
-          'status_verifikasi': newStatus,
-          'reviewedBy': actorName,
-          'reviewedAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
+          SetOptions(merge: true),
+        );
+      }
 
       await batch.commit();
 
@@ -575,19 +588,23 @@ class _AdminLeaveApprovalDetailPageState
               await presensiRef.get();
           final Map<String, dynamic>? pData = pSnap.data();
           if (pSnap.exists && pData?['pengajuan_izin'] == true) {
-            await presensiRef.set(
-              <String, dynamic>{
-                'status_pengajuan': newStatus,
-                'statusVerifikasi': newStatus,
-                'status_verifikasi': newStatus,
-              },
-              SetOptions(merge: true),
-            );
+            if (newStatus == 'Ditolak') {
+              await presensiRef.delete();
+            } else {
+              await presensiRef.set(
+                <String, dynamic>{
+                  'status_pengajuan': newStatus,
+                  'statusVerifikasi': newStatus,
+                  'status_verifikasi': newStatus,
+                },
+                SetOptions(merge: true),
+              );
+            }
           }
         }
       }
 
-      // 4. Catat log audit & kirim notifikasi balik ke Siswa dan Orang Tua
+      // 4. Catat log audit & kirim notifikasi kanonik (+ push FCM) balik ke Siswa dan Orang Tua
       await db.collection('audit_logs').add(<String, dynamic>{
         'action': '$newStatus pengajuan $jenis $studentName',
         'actor_name': actorName,
@@ -597,32 +614,35 @@ class _AdminLeaveApprovalDetailPageState
       });
 
       if (uid.isNotEmpty) {
-        await db.collection('notifications').add(<String, dynamic>{
-          'target_uid': uid,
-          'targetUid': uid,
-          'target_role': 'siswa',
-          'title': 'Pengajuan $jenis $newStatus',
-          'body':
+        await NotificationService.sendDirectUserNotification(
+          targetUserId: uid,
+          targetRole: 'siswa',
+          type: 'leave_verification',
+          title: 'Pengajuan $jenis $newStatus',
+          body:
               'Pengajuan $jenis tanggal ${leaveDateKey.isEmpty ? 'hari ini' : leaveDateKey} telah $newStatus oleh $actorName.',
-          'type': 'leave_verification',
-          'isRead': false,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
+          extraData: <String, String>{
+            'leaveId': widget.docId,
+            'status': newStatus,
+          },
+        );
       }
       final String parentUid =
           (widget.data['parent_uid'] ?? '').toString().trim();
-      if (parentUid.isNotEmpty) {
-        await db.collection('notifications').add(<String, dynamic>{
-          'target_uid': parentUid,
-          'targetUid': parentUid,
-          'target_role': 'ortu',
-          'title': 'Pengajuan $jenis Anak $newStatus',
-          'body':
+      if (parentUid.isNotEmpty || uid.isNotEmpty) {
+        await NotificationService.sendDirectUserNotification(
+          targetUserId: parentUid,
+          targetRole: 'ortu',
+          targetStudentId: uid,
+          type: 'leave_verification',
+          title: 'Pengajuan $jenis Anak $newStatus',
+          body:
               'Pengajuan $jenis untuk $studentName telah $newStatus oleh $actorName.',
-          'type': 'leave_verification',
-          'isRead': false,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
+          extraData: <String, String>{
+            'leaveId': widget.docId,
+            'status': newStatus,
+          },
+        );
       }
 
       if (mounted) {
@@ -656,7 +676,22 @@ class _AdminLeaveApprovalDetailPageState
     final String kelas = (data['kelas'] ?? '-').toString();
     final String nisn = (data['nisn'] ?? data['nis_nip'] ?? '-').toString();
     final String alasan = (data['alasan'] ?? data['keterangan'] ?? '-').toString();
-    final String status = (data['status_pengajuan'] ?? data['statusVerifikasi'] ?? 'Menunggu').toString();
+    final String rawStatus = (data['status_verifikasi'] ??
+            data['status_pengajuan'] ??
+            data['statusVerifikasi'] ??
+            'Menunggu')
+        .toString()
+        .trim()
+        .toLowerCase();
+    final String status =
+        (rawStatus == 'disetujui' || rawStatus == 'approved')
+            ? 'Disetujui'
+            : (rawStatus == 'ditolak' || rawStatus == 'rejected')
+                ? 'Ditolak'
+                : 'Menunggu';
+    final String kelasDisplay = kelas.toLowerCase().startsWith('kelas ')
+        ? kelas
+        : 'Kelas $kelas';
     
     final String b64 = (data['lampiran_base64'] ?? data['foto_base64'] ?? '').toString();
     final Uint8List? imageBytes = _tryDecodeBase64(b64);
@@ -682,7 +717,7 @@ class _AdminLeaveApprovalDetailPageState
           ),
           const SizedBox(height: 4),
           Text(
-            'Kelas $kelas • NISN $nisn',
+            '$kelasDisplay • NISN $nisn',
             style: AppTypography.supporting(
               fontSize: 13.5,
               color: AppTypography.inkMuted,

@@ -19,8 +19,16 @@ class AuditLogService {
   AuditLogService._();
 
   static const String _collectionName = 'audit_logs';
+  static const String _trailCollectionName = 'audit_trail';
   static const int _maxBatchOps = 400;
   static const Duration _retentionWindow = Duration(days: 30);
+
+  static DateTime? _extractRecordTime(Map<String, dynamic> data) {
+    final dynamic rawTs = data['timestamp'] ?? data['waktu'] ?? data['createdAt'];
+    if (rawTs is Timestamp) return rawTs.toDate();
+    if (rawTs is DateTime) return rawTs;
+    return null;
+  }
 
   static String _mapErrorMessage(Object error) {
     if (error is AuditLogServiceException) return error.message;
@@ -100,27 +108,33 @@ class AuditLogService {
     await flush();
   }
 
-  /// Menghitung jumlah catatan yang lebih lama dari 30 hari (`timestamp < now - 30 hari`)
-  /// dan jumlah seluruh catatan pada koleksi `audit_logs`.
+  /// Menghitung jumlah catatan yang lebih lama dari 30 hari (`timestamp/waktu < now - 30 hari`)
+  /// dan jumlah seluruh catatan pada koleksi `audit_logs` + `audit_trail`.
   static Future<AuditLogRetentionSummary> getAuditLogRetentionSummary() async {
     try {
       final FirebaseFirestore db = FirebaseFirestore.instance;
       final DateTime cutoff = DateTime.now().subtract(_retentionWindow);
 
-      final QuerySnapshot<Map<String, dynamic>> snap = await db
-          .collection(_collectionName)
-          .get()
-          .timeout(const Duration(seconds: 10));
+      final List<QuerySnapshot<Map<String, dynamic>>> snaps =
+          await Future.wait<QuerySnapshot<Map<String, dynamic>>>([
+        db
+            .collection(_collectionName)
+            .get()
+            .timeout(const Duration(seconds: 10)),
+        db
+            .collection(_trailCollectionName)
+            .get()
+            .timeout(const Duration(seconds: 10)),
+      ]);
+
+      final List<QueryDocumentSnapshot<Map<String, dynamic>>> allDocs = [
+        ...snaps[0].docs,
+        ...snaps[1].docs,
+      ];
 
       int olderCount = 0;
-      for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in snap.docs) {
-        final dynamic rawTs = doc.data()['timestamp'];
-        DateTime? dt;
-        if (rawTs is Timestamp) {
-          dt = rawTs.toDate();
-        } else if (rawTs is DateTime) {
-          dt = rawTs;
-        }
+      for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in allDocs) {
+        final DateTime? dt = _extractRecordTime(doc.data());
         if (dt != null && dt.isBefore(cutoff)) {
           olderCount++;
         }
@@ -128,27 +142,41 @@ class AuditLogService {
 
       return AuditLogRetentionSummary(
         olderThan30DaysCount: olderCount,
-        totalCount: snap.docs.length,
+        totalCount: allDocs.length,
       );
     } catch (e) {
       throw AuditLogServiceException(_mapErrorMessage(e));
     }
   }
 
-  /// Menghapus seluruh dokumen `audit_logs` dengan `timestamp` lebih lama dari 30 hari
+  /// Menghapus seluruh dokumen `audit_logs` dan `audit_trail` lebih lama dari 30 hari
   /// menggunakan `WriteBatch` (maks 400 operasi/batch) dan menulis 1 entri meta-audit baru.
   static Future<AuditLogCleanupResult> pruneAuditLogsOlderThan30Days() async {
     try {
       final FirebaseFirestore db = FirebaseFirestore.instance;
       final DateTime cutoff = DateTime.now().subtract(_retentionWindow);
+      final Timestamp cutoffTs = Timestamp.fromDate(cutoff);
 
-      final QuerySnapshot<Map<String, dynamic>> snap = await db
-          .collection(_collectionName)
-          .where('timestamp', isLessThan: Timestamp.fromDate(cutoff))
-          .get()
-          .timeout(const Duration(seconds: 12));
+      final List<QuerySnapshot<Map<String, dynamic>>> snaps =
+          await Future.wait<QuerySnapshot<Map<String, dynamic>>>([
+        db
+            .collection(_collectionName)
+            .where('timestamp', isLessThan: cutoffTs)
+            .get()
+            .timeout(const Duration(seconds: 12)),
+        db
+            .collection(_trailCollectionName)
+            .where('waktu', isLessThan: cutoffTs)
+            .get()
+            .timeout(const Duration(seconds: 12)),
+      ]);
 
-      final int deletedCount = snap.docs.length;
+      final List<QueryDocumentSnapshot<Map<String, dynamic>>> staleDocs = [
+        ...snaps[0].docs,
+        ...snaps[1].docs,
+      ];
+
+      final int deletedCount = staleDocs.length;
       if (deletedCount == 0) {
         return const AuditLogCleanupResult(
           deletedCount: 0,
@@ -156,7 +184,7 @@ class AuditLogService {
         );
       }
 
-      await _deleteDocsInBatches(db, snap.docs);
+      await _deleteDocsInBatches(db, staleDocs);
 
       final ({String uid, String name}) actor =
           await _resolveCurrentAdminActor();
@@ -182,18 +210,30 @@ class AuditLogService {
     }
   }
 
-  /// Menghapus seluruh dokumen pada koleksi `audit_logs` menggunakan `WriteBatch`
+  /// Menghapus seluruh dokumen pada koleksi `audit_logs` dan `audit_trail` menggunakan `WriteBatch`
   /// (maks 400 operasi/batch) lalu menulis 1 entri meta-audit awal demi akuntabilitas.
   static Future<AuditLogCleanupResult> clearAllAuditLogs() async {
     try {
       final FirebaseFirestore db = FirebaseFirestore.instance;
 
-      final QuerySnapshot<Map<String, dynamic>> snap = await db
-          .collection(_collectionName)
-          .get()
-          .timeout(const Duration(seconds: 12));
+      final List<QuerySnapshot<Map<String, dynamic>>> snaps =
+          await Future.wait<QuerySnapshot<Map<String, dynamic>>>([
+        db
+            .collection(_collectionName)
+            .get()
+            .timeout(const Duration(seconds: 12)),
+        db
+            .collection(_trailCollectionName)
+            .get()
+            .timeout(const Duration(seconds: 12)),
+      ]);
 
-      final int deletedCount = snap.docs.length;
+      final List<QueryDocumentSnapshot<Map<String, dynamic>>> allDocs = [
+        ...snaps[0].docs,
+        ...snaps[1].docs,
+      ];
+
+      final int deletedCount = allDocs.length;
       if (deletedCount == 0) {
         return const AuditLogCleanupResult(
           deletedCount: 0,
@@ -201,7 +241,7 @@ class AuditLogService {
         );
       }
 
-      await _deleteDocsInBatches(db, snap.docs);
+      await _deleteDocsInBatches(db, allDocs);
 
       final ({String uid, String name}) actor =
           await _resolveCurrentAdminActor();

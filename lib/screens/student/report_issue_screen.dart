@@ -61,9 +61,40 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
   String _resolvedIdNumber = '';
   String _resolvedExtraInfo = '';
 
-  bool get _isGuru => widget.role.toLowerCase().trim() == 'guru';
-  String get _normalizedRole => _isGuru ? 'guru' : 'siswa';
-  String get _roleLabel => _isGuru ? 'Guru' : 'Siswa';
+  String get _normalizedRole {
+    final String r = widget.role.toLowerCase().trim();
+    if (r == 'guru' ||
+        r == 'ortu' ||
+        r == 'admin' ||
+        r == 'operator' ||
+        r == 'kepsek' ||
+        r == 'wakasek') {
+      return r;
+    }
+    return 'siswa';
+  }
+
+  bool get _isGuru => _normalizedRole == 'guru';
+
+  String get _roleLabel {
+    switch (_normalizedRole) {
+      case 'guru':
+        return 'Guru';
+      case 'ortu':
+        return 'Orang Tua';
+      case 'admin':
+        return 'Administrator';
+      case 'operator':
+        return 'Operator';
+      case 'kepsek':
+        return 'Kepala Sekolah';
+      case 'wakasek':
+        return 'Wakil Kepala Sekolah';
+      default:
+        return 'Siswa';
+    }
+  }
+
   List<String> get _categories => _isGuru ? _guruCategories : _siswaCategories;
 
   @override
@@ -357,7 +388,6 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
       stream: FirebaseFirestore.instance
           .collection('issue_reports')
           .where('userId', isEqualTo: effectiveUid)
-          .limit(30)
           .snapshots(),
       builder: (context, snapshot) {
         final List<QueryDocumentSnapshot<Map<String, dynamic>>> docs =

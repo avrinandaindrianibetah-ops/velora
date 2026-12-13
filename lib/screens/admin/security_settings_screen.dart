@@ -74,7 +74,7 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
       _maxGpsAccuracyMeters =
           (loaded.maxGpsAccuracyMeters / 5.0).round() * 5.0;
       if (_maxGpsAccuracyMeters < 10.0) _maxGpsAccuracyMeters = 10.0;
-      if (_maxGpsAccuracyMeters > 50.0) _maxGpsAccuracyMeters = 50.0;
+      if (_maxGpsAccuracyMeters > 150.0) _maxGpsAccuracyMeters = 150.0;
       _blockMockLocation = loaded.blockMockLocation;
       _enableLateTracking = loaded.enableLateTracking;
       _lateToleranceMinutes = ((loaded.lateToleranceMinutes / 5).round() * 5)
@@ -814,8 +814,8 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
             child: Slider(
               value: _maxGpsAccuracyMeters,
               min: 10.0,
-              max: 50.0,
-              divisions: 8,
+              max: 150.0,
+              divisions: 28,
               label: '${_maxGpsAccuracyMeters.round()} m',
               onChanged: _isSaving
                   ? null
@@ -846,7 +846,7 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                   ),
                 ),
                 Text(
-                  '50 m (Longgar)',
+                  '150 m (Longgar)',
                   style: TextStyle(
                     fontSize: 11,
                     color: Color(0xFF64748B),

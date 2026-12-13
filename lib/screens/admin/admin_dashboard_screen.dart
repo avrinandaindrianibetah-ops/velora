@@ -969,7 +969,12 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
       onError: (_) {},
     );
 
-    _leaveSub = _db.collection('izin').limit(200).snapshots().listen(
+    _leaveSub = _db
+        .collection('izin')
+        .orderBy('createdAt', descending: true)
+        .limit(300)
+        .snapshots()
+        .listen(
       (QuerySnapshot<Map<String, dynamic>> snap) {
         if (!mounted) return;
         final DateTime now = DateTime.now();
@@ -1035,7 +1040,12 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
       onError: (_) {},
     );
 
-    _issuesSub = _db.collection('issue_reports').limit(100).snapshots().listen(
+    _issuesSub = _db
+        .collection('issue_reports')
+        .orderBy('createdAt', descending: true)
+        .limit(150)
+        .snapshots()
+        .listen(
       (QuerySnapshot<Map<String, dynamic>> snap) {
         if (!mounted) return;
         final int pending = _computePendingIssues(snap.docs);
@@ -1278,6 +1288,16 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
     }) {
       final String role = (data['role'] ?? '').toString().trim().toLowerCase();
       if (role == 'guru' || role == 'admin') return;
+      final String verifLower = (data['status_verifikasi'] ??
+              data['statusVerifikasi'] ??
+              data['status_pengajuan'] ??
+              '')
+          .toString()
+          .trim()
+          .toLowerCase();
+      if (verifLower == 'ditolak' || (fromLeave && verifLower == 'menunggu')) {
+        return;
+      }
       if (!_isDocFromToday(data, now)) return;
 
       if (fromLeave && seenLeaveIds.contains(docId)) return;
@@ -2835,7 +2855,7 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
     final String guruVal = _hasLoadedUsers ? '$_activeGuruCount' : '-';
     final String sesiVal =
         _hasLoadedSessions ? '$_todayActiveSessionsCount' : '-';
-    final String kelasVal = _hasLoadedClasses ? '$_activeClassesCount' : '7';
+    final String kelasVal = _hasLoadedClasses ? '$_activeClassesCount' : '-';
 
     return Column(
       children: [

@@ -33,11 +33,15 @@ class _SchoolEventsScreenState extends State<SchoolEventsScreen> {
   bool _isSaving = false;
   bool _isProcessingScan = false;
   String? _lastFeedback;
+  String _lastScannedRaw = '';
+  DateTime? _lastScannedAt;
   String _actorName = 'Pembina Kegiatan';
+  late final Stream<List<SchoolEventSession>> _eventsStream;
 
   @override
   void initState() {
     super.initState();
+    _eventsStream = SchoolEventAttendanceService.streamAllEvents();
     UserFieldHelper.fetchCurrentActorName().then((String name) {
       if (mounted) setState(() => _actorName = name);
     });
@@ -144,18 +148,40 @@ class _SchoolEventsScreenState extends State<SchoolEventsScreen> {
           backgroundColor: Color(0xFF059669),
         ),
       );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal membuat sesi kegiatan: $e'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
   }
 
-  Future<void> _handleScan(String eventId, String rawQr) async {
-    if (_isProcessingScan) return;
+  Future<void> _handleScan(
+    String eventId,
+    String rawQr, {
+    bool fromCamera = false,
+  }) async {
+    final String cleanRaw = rawQr.trim();
+    if (_isProcessingScan || cleanRaw.isEmpty) return;
+    if (fromCamera &&
+        cleanRaw == _lastScannedRaw &&
+        _lastScannedAt != null &&
+        DateTime.now().difference(_lastScannedAt!) <
+            const Duration(milliseconds: 2500)) {
+      return;
+    }
+    _lastScannedRaw = cleanRaw;
+    _lastScannedAt = DateTime.now();
     setState(() => _isProcessingScan = true);
     try {
       final res = await SchoolEventAttendanceService.checkInViaStudentIdQr(
         eventId: eventId,
-        rawQrPayload: rawQr,
+        rawQrPayload: cleanRaw,
       );
       if (!mounted) return;
       _manualQrCtrl.clear();
@@ -165,6 +191,14 @@ class _SchoolEventsScreenState extends State<SchoolEventsScreen> {
           content: Text(res.message),
           backgroundColor:
               res.added ? const Color(0xFF059669) : const Color(0xFFB45309),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mencatat kehadiran QR: $e'),
+          backgroundColor: const Color(0xFFDC2626),
         ),
       );
     } finally {
@@ -184,7 +218,7 @@ class _SchoolEventsScreenState extends State<SchoolEventsScreen> {
             'Pindai QR Kartu Pelajar Digital secara cepat untuk kegiatan non-KBM',
       ),
       body: StreamBuilder<List<SchoolEventSession>>(
-        stream: SchoolEventAttendanceService.streamAllEvents(),
+        stream: _eventsStream,
         builder: (
           BuildContext context,
           AsyncSnapshot<List<SchoolEventSession>> snap,
@@ -234,7 +268,7 @@ class _SchoolEventsScreenState extends State<SchoolEventsScreen> {
                   controller: _titleCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Nama Kegiatan',
-                    hintText: 'Contoh: Upacara Bendera Senin / Latihan Pramuka',
+                    hintText: 'Masukkan nama kegiatan sekolah / ekstrakurikuler',
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -275,49 +309,84 @@ class _SchoolEventsScreenState extends State<SchoolEventsScreen> {
                     style: AppTypography.cardTitle(fontSize: 14, color: _navy),
                   ),
                   const SizedBox(height: 8),
-                  if (_showCamera) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: SizedBox(
-                        height: 220,
-                        child: MobileScanner(
-                          onDetect: (BarcodeCapture cap) {
-                            for (final Barcode b in cap.barcodes) {
-                              final String? raw = b.rawValue;
-                              if (raw != null && raw.startsWith('VLRID1|')) {
-                                _handleScan(activeEvent.id, raw);
-                                break;
-                              }
-                            }
-                          },
+                  if (!activeEvent.isOpen)
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFCBD5E1)),
+                      ),
+                      child: Text(
+                        'Sesi kegiatan ini sedang ditutup. Buka kembali sesi pada daftar di samping untuk memindai QR peserta.',
+                        style: AppTypography.supporting(
+                          fontSize: 12.5,
+                          color: AppTypography.inkSecondary,
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    OutlinedButton(
-                      onPressed: () => setState(() => _showCamera = false),
-                      child: const Text('Tutup Kamera'),
-                    ),
-                  ] else
-                    OutlinedButton.icon(
-                      onPressed: () => setState(() => _showCamera = true),
-                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                      label: const Text('Scan QR Kartu Pelajar (Beruntun)'),
-                    ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _manualQrCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Atau Tempel Token QR Kartu Pelajar',
-                      hintText: 'VLRID1|...',
-                      suffixIcon: IconButton(
-                        onPressed: () =>
-                            _handleScan(activeEvent.id, _manualQrCtrl.text),
-                        icon: const Icon(Icons.send_rounded, color: _navy),
+                    )
+                  else ...[
+                    if (_showCamera) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: SizedBox(
+                          height: 220,
+                          child: MobileScanner(
+                            errorBuilder: (ctx, error) => Container(
+                              color: const Color(0xFF0F172A),
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.all(16),
+                              child: const Text(
+                                'Kamera tidak tersedia atau izin ditolak. Gunakan kolom token manual di bawah.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ),
+                            onDetect: (BarcodeCapture cap) {
+                              for (final Barcode b in cap.barcodes) {
+                                final String? raw = b.rawValue;
+                                if (raw != null && raw.startsWith('VLRID1|')) {
+                                  _handleScan(
+                                    activeEvent.id,
+                                    raw,
+                                    fromCamera: true,
+                                  );
+                                  break;
+                                }
+                              }
+                            },
+                          ),
+                        ),
                       ),
+                      const SizedBox(height: 8),
+                      OutlinedButton(
+                        onPressed: () => setState(() => _showCamera = false),
+                        child: const Text('Tutup Kamera'),
+                      ),
+                    ] else
+                      OutlinedButton.icon(
+                        onPressed: () => setState(() => _showCamera = true),
+                        icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                        label: const Text('Scan QR Kartu Pelajar (Beruntun)'),
+                      ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _manualQrCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'Atau Tempel Token QR Kartu Pelajar',
+                        hintText: 'VLRID1|...',
+                        suffixIcon: IconButton(
+                          onPressed: () =>
+                              _handleScan(activeEvent.id, _manualQrCtrl.text),
+                          icon: const Icon(Icons.send_rounded, color: _navy),
+                        ),
+                      ),
+                      onSubmitted: (val) => _handleScan(activeEvent.id, val),
                     ),
-                    onSubmitted: (val) => _handleScan(activeEvent.id, val),
-                  ),
+                  ],
                   if (_lastFeedback != null) ...[
                     const SizedBox(height: 10),
                     Text(
@@ -333,111 +402,139 @@ class _SchoolEventsScreenState extends State<SchoolEventsScreen> {
             ),
           );
 
-          final Widget eventsListCard = DesktopDataTableCard(
-            emptyTitle: 'Belum ada sesi kegiatan non-KBM',
-            emptySubtitle:
-                'Buat sesi Upacara Bendera, Pramuka, atau Ekstrakurikuler di samping.',
-            emptyIcon: Icons.flag_outlined,
-            columns: const [
-              DesktopTableColumn(label: 'Kegiatan & Lokasi', flex: 3),
-              DesktopTableColumn(label: 'Tanggal', fixedWidth: 96),
-              DesktopTableColumn(label: 'Peserta', fixedWidth: 94),
-              DesktopTableColumn(
-                label: 'Status & Aksi',
-                fixedWidth: 190,
-                alignment: Alignment.centerRight,
-              ),
-            ],
-            rows: events.map((ev) {
-              final bool isSelected = activeEvent?.id == ev.id;
-              return DesktopTableRowData(
-                onTap: () => setState(() => _activeScanEventId = ev.id),
-                cells: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '${ev.title}${isSelected ? ' (Dipilih)' : ''}',
-                        style: AppTypography.cardTitle(
-                          fontSize: 13.5,
-                          color: isSelected ? const Color(0xFF1D4ED8) : _navy,
-                        ),
-                      ),
-                      Text(
-                        '${ev.category} • ${ev.location}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.supporting(
-                          fontSize: 12,
-                          color: AppTypography.inkMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Text(ev.tanggalKey, style: AppTypography.supporting(fontSize: 12)),
-                  InkWell(
-                    onTap: () => _showAttendeesDialog(ev),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Text(
-                        '${ev.attendees.length} siswa',
-                        style: AppTypography.dataValue(
-                          fontSize: 13,
-                          color: const Color(0xFF1D4ED8),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      DesktopStatusDot(
-                        label: ev.isOpen ? 'Dibuka' : 'Ditutup',
-                        color: ev.isOpen
-                            ? const Color(0xFF10B981)
-                            : const Color(0xFF94A3B8),
-                      ),
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          minimumSize: Size.zero,
-                          foregroundColor: ev.isOpen
-                              ? const Color(0xFFDC2626)
-                              : const Color(0xFF059669),
-                        ),
-                        onPressed: () async {
-                          final ScaffoldMessengerState messenger =
-                              ScaffoldMessenger.of(context);
-                          await SchoolEventAttendanceService.toggleEventOpen(
-                            ev.id,
-                            !ev.isOpen,
-                          );
-                          if (!mounted) return;
-                          messenger.showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                ev.isOpen
-                                    ? 'Sesi "${ev.title}" ditutup.'
-                                    : 'Sesi "${ev.title}" dibuka kembali.',
-                              ),
-                            ),
-                          );
-                        },
-                        child: Text(ev.isOpen ? 'Tutup' : 'Buka'),
-                      ),
-                    ],
+          final Widget eventsListCard = LayoutBuilder(
+            builder: (BuildContext ctx, BoxConstraints constraints) {
+              final Widget table = DesktopDataTableCard(
+                emptyTitle: 'Belum ada sesi kegiatan non-KBM',
+                emptySubtitle:
+                    'Buat sesi Upacara Bendera, Pramuka, atau Ekstrakurikuler di samping.',
+                emptyIcon: Icons.flag_outlined,
+                columns: const [
+                  DesktopTableColumn(label: 'Kegiatan & Lokasi', flex: 3),
+                  DesktopTableColumn(label: 'Tanggal', fixedWidth: 96),
+                  DesktopTableColumn(label: 'Peserta', fixedWidth: 94),
+                  DesktopTableColumn(
+                    label: 'Status & Aksi',
+                    fixedWidth: 190,
+                    alignment: Alignment.centerRight,
                   ),
                 ],
+                rows: events.map((ev) {
+                  final bool isSelected = activeEvent?.id == ev.id;
+                  return DesktopTableRowData(
+                    onTap: () => setState(() => _activeScanEventId = ev.id),
+                    cells: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '${ev.title}${isSelected ? ' (Dipilih)' : ''}',
+                            style: AppTypography.cardTitle(
+                              fontSize: 13.5,
+                              color:
+                                  isSelected ? const Color(0xFF1D4ED8) : _navy,
+                            ),
+                          ),
+                          Text(
+                            '${ev.category} • ${ev.location}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.supporting(
+                              fontSize: 12,
+                              color: AppTypography.inkMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        ev.tanggalKey,
+                        style: AppTypography.supporting(fontSize: 12),
+                      ),
+                      InkWell(
+                        onTap: () => _showAttendeesDialog(ev),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Text(
+                            '${ev.attendees.length} siswa',
+                            style: AppTypography.dataValue(
+                              fontSize: 13,
+                              color: const Color(0xFF1D4ED8),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          DesktopStatusDot(
+                            label: ev.isOpen ? 'Dibuka' : 'Ditutup',
+                            color: ev.isOpen
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFF94A3B8),
+                          ),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              minimumSize: Size.zero,
+                              foregroundColor: ev.isOpen
+                                  ? const Color(0xFFDC2626)
+                                  : const Color(0xFF059669),
+                            ),
+                            onPressed: () async {
+                              final ScaffoldMessengerState messenger =
+                                  ScaffoldMessenger.of(context);
+                              try {
+                                await SchoolEventAttendanceService
+                                    .toggleEventOpen(ev.id, !ev.isOpen);
+                                if (!mounted) return;
+                                if (ev.isOpen && activeEvent?.id == ev.id) {
+                                  setState(() => _showCamera = false);
+                                }
+                                messenger.showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      ev.isOpen
+                                          ? 'Sesi "${ev.title}" ditutup.'
+                                          : 'Sesi "${ev.title}" dibuka kembali.',
+                                    ),
+                                  ),
+                                );
+                              } catch (e) {
+                                if (!mounted) return;
+                                messenger.showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Gagal mengubah status sesi: $e',
+                                    ),
+                                    backgroundColor: const Color(0xFFDC2626),
+                                  ),
+                                );
+                              }
+                            },
+                            child: Text(ev.isOpen ? 'Tutup' : 'Buka'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  );
+                }).toList(),
               );
-            }).toList(),
+              if (constraints.maxWidth < 680) {
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(width: 680, child: table),
+                );
+              }
+              return table;
+            },
           );
 
           return SingleChildScrollView(

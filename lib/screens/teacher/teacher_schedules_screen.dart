@@ -254,10 +254,13 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
               'Kamis': 0,
               'Jumat': 0,
             };
+            String normalizeDayKey(String raw) =>
+                raw.trim().toLowerCase().replaceAll("'", '');
+
             for (final item in levelFilteredSchedules) {
-              final String h = (item['hari'] ?? '').toString().trim();
+              final String h = normalizeDayKey((item['hari'] ?? '').toString());
               for (final day in _dayFilters.skip(1)) {
-                if (h.toLowerCase() == day.toLowerCase()) {
+                if (h == normalizeDayKey(day)) {
                   countByDay[day] = (countByDay[day] ?? 0) + 1;
                 }
               }
@@ -268,8 +271,8 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                     ? levelFilteredSchedules
                     : levelFilteredSchedules.where((item) {
                         final String h =
-                            (item['hari'] ?? '').toString().trim().toLowerCase();
-                        return h == _selectedDay.toLowerCase();
+                            normalizeDayKey((item['hari'] ?? '').toString());
+                        return h == normalizeDayKey(_selectedDay);
                       }).toList();
 
             final double hPad = ResponsiveLayout.horizontalPadding(context);
@@ -309,9 +312,10 @@ class _TeacherSchedulesScreenState extends State<TeacherSchedulesScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  effectiveLevel == ClassLevelFilter.all
+                                  (effectiveLevel == ClassLevelFilter.all &&
+                                          _selectedDay == 'Semua')
                                       ? 'Total ${allTeacherSchedules.length} Jadwal Mengajar'
-                                      : '${filteredSchedules.length} Jadwal • ${ClassLevelFilterHelper.labelFor(effectiveLevel)}',
+                                      : '${filteredSchedules.length} Jadwal${_selectedDay != 'Semua' ? ' • $_selectedDay' : ''}${effectiveLevel != ClassLevelFilter.all ? ' • ${ClassLevelFilterHelper.labelFor(effectiveLevel)}' : ''}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: AppTypography.primaryInfo(

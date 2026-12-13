@@ -371,7 +371,10 @@ class ClassLevelSegmentedFilter extends StatelessWidget {
                 onTap: !enabled
                     ? null
                     : () {
-                        if (effectiveSelected == level) return;
+                        if (effectiveSelected == level &&
+                            selectedLevel == level) {
+                          return;
+                        }
                         HapticFeedback.selectionClick();
                         onChanged(level);
                       },

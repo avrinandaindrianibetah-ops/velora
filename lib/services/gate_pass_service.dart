@@ -260,7 +260,18 @@ class GatePassService {
       }, SetOptions(merge: true));
     }
 
-    // Notifikasi real-time kepada Orang Tua bahwa izin keluar/dispensasi disetujui
+    // Notifikasi real-time kepada Siswa & Orang Tua bahwa izin keluar/dispensasi disetujui
+    if (pass.studentUid.trim().isNotEmpty) {
+      await NotificationService.sendDirectUserNotification(
+        targetUserId: pass.studentUid.trim(),
+        targetRole: 'siswa',
+        type: 'gate_pass',
+        title: 'Digital Gate Pass Disetujui',
+        body:
+            'Permohonan ${pass.category} disetujui oleh $approverName. Tunjukkan QR Gate Pass di pos gerbang.',
+        extraData: <String, String>{'passId': pass.id},
+      );
+    }
     await NotificationService.sendParentAttendanceNotification(
       studentUid: pass.studentUid,
       studentName: pass.studentName,
@@ -289,17 +300,15 @@ class GatePassService {
     }, SetOptions(merge: true));
 
     if (studentUid.trim().isNotEmpty) {
-      await FirebaseFirestore.instance.collection('notifications').add({
-        'target_uid': studentUid.trim(),
-        'targetUid': studentUid.trim(),
-        'target_role': 'siswa',
-        'title': 'Permohonan Izin Keluar Ditolak',
-        'body':
+      await NotificationService.sendDirectUserNotification(
+        targetUserId: studentUid.trim(),
+        targetRole: 'siswa',
+        type: 'gate_pass',
+        title: 'Permohonan Izin Keluar Ditolak',
+        body:
             'Permohonan ${category.isEmpty ? 'Izin Keluar' : category} tidak disetujui oleh $actorName.',
-        'type': 'gate_pass',
-        'isRead': false,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+        extraData: <String, String>{'passId': passId},
+      );
     }
   }
 

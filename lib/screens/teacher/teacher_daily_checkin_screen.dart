@@ -75,6 +75,16 @@ class _TeacherDailyCheckInScreenState extends State<TeacherDailyCheckInScreen> {
           timeLimit: Duration(seconds: 8),
         ),
       );
+      if (pos.isMocked) {
+        if (!mounted) return;
+        setState(() {
+          _distanceMeters = null;
+          _isInsideSchoolRadius = false;
+          _gpsInfo =
+              'Lokasi palsu (Fake GPS) terdeteksi. Nonaktifkan aplikasi lokasi palsu untuk Check-In hadir.';
+        });
+        return;
+      }
       final double dist = Geolocator.distanceBetween(
         pos.latitude,
         pos.longitude,
@@ -105,9 +115,7 @@ class _TeacherDailyCheckInScreenState extends State<TeacherDailyCheckInScreen> {
   Future<void> _handleCheckInOut({required bool isOut}) async {
     if (_uid.isEmpty) return;
     if (!isOut) {
-      if (_distanceMeters == null) {
-        await _checkGps();
-      }
+      await _checkGps();
       if (!_isInsideSchoolRadius || _distanceMeters == null) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -220,10 +228,12 @@ class _TeacherDailyCheckInScreenState extends State<TeacherDailyCheckInScreen> {
         ) {
           final TeacherDailyAttendanceRecord? rec = snap.data;
           final bool checkedIn = rec?.hasCheckedIn == true && rec?.checkInWita != '-';
+          final String lowerStatus = (rec?.status ?? '').trim().toLowerCase();
           final bool hasDutyLeave = rec != null &&
-              (rec.status == 'Dinas Luar' ||
-                  rec.status == 'Izin' ||
-                  rec.status == 'Sakit');
+              (lowerStatus == TeacherDutyStatus.officialDuty.toLowerCase() ||
+                  lowerStatus == TeacherDutyStatus.leave.toLowerCase() ||
+                  lowerStatus == 'izin' ||
+                  lowerStatus == 'sakit');
           final bool checkedOut = rec?.hasCheckedOut == true;
 
           final Widget checkInCard = Container(
@@ -276,12 +286,27 @@ class _TeacherDailyCheckInScreenState extends State<TeacherDailyCheckInScreen> {
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: const Color(0xFFE2E8F0)),
                   ),
-                  child: Text(
-                    _gpsInfo,
-                    style: AppTypography.supporting(
-                      fontSize: 12.5,
-                      color: AppTypography.inkBody,
-                    ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _gpsInfo,
+                          style: AppTypography.supporting(
+                            fontSize: 12.5,
+                            color: AppTypography.inkBody,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Perbarui Lokasi GPS',
+                        onPressed: _isBusy ? null : _checkGps,
+                        icon: const Icon(
+                          Icons.my_location_rounded,
+                          size: 19,
+                          color: _navy,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -378,12 +403,15 @@ class _TeacherDailyCheckInScreenState extends State<TeacherDailyCheckInScreen> {
                   maxLines: 3,
                   decoration: const InputDecoration(
                     labelText: 'Keterangan / Nomor Surat Tugas',
-                    hintText: 'Contoh: Rapat MGMP Provinsi di Manado / Izin Sakit',
+                    hintText: 'Tuliskan keperluan dinas luar atau keterangan izin',
                   ),
                 ),
                 VeloraFormActionFooter(
+                  helperNote: checkedIn
+                      ? 'Anda sudah Check-In hadir hari ini sehingga tidak perlu melapor Dinas Luar/Izin.'
+                      : null,
                   primaryAction: FilledButton.icon(
-                    onPressed: _isBusy ? null : _submitDutyLeave,
+                    onPressed: (_isBusy || checkedIn) ? null : _submitDutyLeave,
                     style: FilledButton.styleFrom(
                       backgroundColor: const Color(0xFF1D4ED8),
                       padding: const EdgeInsets.symmetric(

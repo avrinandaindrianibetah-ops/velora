@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/academic_year_helper.dart';
 
 /// Layar pembuka minimalis **Horizontal Brand Lockup Reveal** untuk VELORA
 /// (`SMA Negeri 2 Tondano`) di atas kanvas putih bersih `#FFFFFF`.
@@ -273,7 +274,7 @@ class _VeloraSplashScreenState extends State<VeloraSplashScreen>
                             )
                           else
                             Text(
-                              '2026/2027',
+                              AcademicYearHelper.getCurrentAcademicYear(),
                               maxLines: 1,
                               style: AppTypography.supporting(
                                 fontSize: 11.5,

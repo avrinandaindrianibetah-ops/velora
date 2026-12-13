@@ -113,8 +113,12 @@ class StudentAttendanceHistoryHelper {
         raw['waktu_koreksi'] ??
         raw['createdAt'] ??
         raw['created_at'];
-    if (ts is Timestamp) return ts.toDate();
-    if (ts is DateTime) return ts;
+    if (ts is Timestamp) {
+      return ts.toDate().toUtc().add(const Duration(hours: 8));
+    }
+    if (ts is DateTime) {
+      return ts.toUtc().add(const Duration(hours: 8));
+    }
     final String key = (raw['tanggalKey'] ?? '').toString().trim();
     final DateTime? parsedKey = _parseDateKey(key);
     if (parsedKey != null) return parsedKey;
@@ -129,7 +133,7 @@ class StudentAttendanceHistoryHelper {
         raw['createdAt'] ??
         raw['created_at'];
     if (ts is Timestamp) {
-      final DateTime dt = ts.toDate();
+      final DateTime dt = ts.toDate().toUtc().add(const Duration(hours: 8));
       final String h = dt.hour.toString().padLeft(2, '0');
       final String m = dt.minute.toString().padLeft(2, '0');
       return '$h:$m WITA';
@@ -204,7 +208,25 @@ class StudentAttendanceHistoryHelper {
         continue;
       }
 
+      final String verifAtt = (raw['status_verifikasi'] ??
+              raw['statusVerifikasi'] ??
+              raw['status_pengajuan'] ??
+              '')
+          .toString()
+          .trim()
+          .toLowerCase();
+      if (verifAtt == 'ditolak') continue;
+
       final bool isDailyLeave = raw['pengajuan_harian'] == true;
+      final String leaveVerif = (raw['status'] ??
+              raw['status_verifikasi'] ??
+              raw['statusVerifikasi'] ??
+              '')
+          .toString()
+          .trim()
+          .toLowerCase();
+      if (leaveVerif == 'ditolak') continue;
+
       final String docKelas =
           (raw['kelas'] ?? raw['kelasNormalized'] ?? '').toString().trim();
       if (normClass.isNotEmpty &&
@@ -263,7 +285,9 @@ class StudentAttendanceHistoryHelper {
           .toString()
           .trim();
 
-      final bool isLate = raw['is_late'] == true || raw['terlambat'] == true;
+      final bool isLate = raw['is_late'] == true ||
+          raw['isLate'] == true ||
+          raw['terlambat'] == true;
       final int lateMinutes = raw['terlambat_menit'] is num
           ? (raw['terlambat_menit'] as num).round()
           : int.tryParse((raw['terlambat_menit'] ?? '0').toString()) ?? 0;
@@ -300,6 +324,15 @@ class StudentAttendanceHistoryHelper {
       )) {
         continue;
       }
+
+      final String leaveVerif = (raw['status'] ??
+              raw['status_verifikasi'] ??
+              raw['statusVerifikasi'] ??
+              '')
+          .toString()
+          .trim()
+          .toLowerCase();
+      if (leaveVerif == 'ditolak') continue;
 
       final String docKelas =
           (raw['kelas'] ?? raw['kelasNormalized'] ?? '').toString().trim();
@@ -473,16 +506,38 @@ class StudentAttendanceHistorySheet extends StatelessWidget {
       body: ResponsivePageContainer(
         type: ResponsivePageWidth.form,
         child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance
-              .collection('attendance_records')
-              .limit(250)
-              .snapshots(),
+          stream: studentUid.trim().isNotEmpty
+              ? FirebaseFirestore.instance
+                  .collection('attendance_records')
+                  .where(
+                    Filter.or(
+                      Filter('siswa_id', isEqualTo: studentUid.trim()),
+                      Filter('userId', isEqualTo: studentUid.trim()),
+                      Filter('uid', isEqualTo: studentUid.trim()),
+                    ),
+                  )
+                  .snapshots()
+              : FirebaseFirestore.instance
+                  .collection('attendance_records')
+                  .where('nisn', isEqualTo: studentNisn.trim())
+                  .snapshots(),
           builder: (context, attSnap) {
             return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: FirebaseFirestore.instance
-                  .collection('izin')
-                  .limit(150)
-                  .snapshots(),
+              stream: studentUid.trim().isNotEmpty
+                  ? FirebaseFirestore.instance
+                      .collection('izin')
+                      .where(
+                        Filter.or(
+                          Filter('siswa_id', isEqualTo: studentUid.trim()),
+                          Filter('userId', isEqualTo: studentUid.trim()),
+                          Filter('uid', isEqualTo: studentUid.trim()),
+                        ),
+                      )
+                      .snapshots()
+                  : FirebaseFirestore.instance
+                      .collection('izin')
+                      .where('nisn', isEqualTo: studentNisn.trim())
+                      .snapshots(),
               builder: (context, leaveSnap) {
                 if ((attSnap.connectionState == ConnectionState.waiting &&
                         !attSnap.hasData) ||

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'academic_calendar_service.dart';
+import 'notification_service.dart';
 
 class DisputeStatus {
   DisputeStatus._();
@@ -170,9 +171,16 @@ class AttendanceDisputeService {
                 .trim();
       } else if (dispute.studentUid.trim().isNotEmpty) {
         // Fallback: cari dokumen attendance_records milik siswa berdasarkan tanggal & mata pelajaran
+        final String targetUid = dispute.studentUid.trim();
         final QuerySnapshot<Map<String, dynamic>> candidateSnap = await db
             .collection('attendance_records')
-            .where('uid', isEqualTo: dispute.studentUid.trim())
+            .where(
+              Filter.or(
+                Filter('uid', isEqualTo: targetUid),
+                Filter('siswa_id', isEqualTo: targetUid),
+                Filter('userId', isEqualTo: targetUid),
+              ),
+            )
             .get();
         final String targetSubject = dispute.subject.trim().toLowerCase();
         for (final QueryDocumentSnapshot<Map<String, dynamic>> doc
@@ -205,7 +213,9 @@ class AttendanceDisputeService {
           <String, dynamic>{
             'status': dispute.requestedStatus,
             'isLate': false,
+            'is_late': false,
             'terlambat': false,
+            'terlambat_menit': 0,
             'corrected_from_dispute': dispute.id,
             'corrected_by': reviewerName.trim(),
             'catatan_guru': reviewerNote.trim().isNotEmpty
@@ -234,6 +244,9 @@ class AttendanceDisputeService {
             'tanggalKey': dispute.tanggalKey,
             'status': dispute.requestedStatus,
             'isLate': false,
+            'is_late': false,
+            'terlambat': false,
+            'terlambat_menit': 0,
             'corrected_from_dispute': dispute.id,
             'corrected_by': reviewerName.trim(),
             'catatan_guru': 'Koreksi kehadiran disetujui oleh $reviewerName',
@@ -255,6 +268,9 @@ class AttendanceDisputeService {
           <String, dynamic>{
             'status': dispute.requestedStatus,
             'isLate': false,
+            'is_late': false,
+            'terlambat': false,
+            'terlambat_menit': 0,
             'corrected_by': reviewerName.trim(),
           },
           SetOptions(merge: true),
@@ -265,20 +281,21 @@ class AttendanceDisputeService {
     await batch.commit();
 
     if (dispute.studentUid.trim().isNotEmpty) {
-      await db.collection('notifications').add(<String, dynamic>{
-        'target_uid': dispute.studentUid.trim(),
-        'targetUid': dispute.studentUid.trim(),
-        'target_role': 'siswa',
-        'title': approve
+      await NotificationService.sendDirectUserNotification(
+        targetUserId: dispute.studentUid.trim(),
+        targetRole: 'siswa',
+        type: 'koreksi_kehadiran',
+        title: approve
             ? 'Koreksi Kehadiran Disetujui'
             : 'Koreksi Kehadiran Ditolak',
-        'body': approve
+        body: approve
             ? 'Status ${dispute.subject} (${dispute.tanggalKey}) diperbarui menjadi ${dispute.requestedStatus} oleh $reviewerName.'
             : 'Pengajuan koreksi ${dispute.subject} (${dispute.tanggalKey}) ditolak oleh $reviewerName.',
-        'type': 'attendance_dispute',
-        'isRead': false,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+        extraData: <String, String>{
+          'disputeId': dispute.id,
+          'status': dispute.requestedStatus,
+        },
+      );
     }
 
     await db.collection('audit_logs').add(<String, dynamic>{

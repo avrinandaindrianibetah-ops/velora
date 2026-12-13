@@ -171,7 +171,7 @@ class SecuritySettings {
     final double accuracy = _parseDouble(
       data['maxGpsAccuracyMeters'],
       defaults.maxGpsAccuracyMeters,
-    ).clamp(10.0, 100.0);
+    ).clamp(10.0, 150.0);
     final bool blockMock = _parseBool(
       data['blockMockLocation'],
       defaults.blockMockLocation,
@@ -244,7 +244,7 @@ class SecuritySettings {
       'deviceBindingEnabled': deviceBindingEnabled,
       'maxStudentDevices': maxStudentDevices.clamp(1, 2),
       'schoolRadiusMeters': schoolRadiusMeters.clamp(50.0, 500.0),
-      'maxGpsAccuracyMeters': maxGpsAccuracyMeters.clamp(10.0, 100.0),
+      'maxGpsAccuracyMeters': maxGpsAccuracyMeters.clamp(10.0, 150.0),
       'blockMockLocation': blockMockLocation,
       'schoolLat': schoolLat,
       'schoolLng': schoolLng,

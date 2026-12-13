@@ -63,6 +63,7 @@ class _AdminAttendanceMonitorScreenState
   static const List<String> _statusFilterChips = <String>[
     'Semua',
     'Hadir',
+    'Terlambat',
     'Izin',
     'Sakit',
     'Alpa',
@@ -180,7 +181,8 @@ class _AdminAttendanceMonitorScreenState
 
     _attendanceSub = _db
         .collection('attendance_records')
-        .limit(500)
+        .orderBy('waktu_absen', descending: true)
+        .limit(1000)
         .snapshots()
         .listen(
       (QuerySnapshot<Map<String, dynamic>> snap) {
@@ -195,7 +197,12 @@ class _AdminAttendanceMonitorScreenState
       },
     );
 
-    _leaveSub = _db.collection('izin').limit(300).snapshots().listen(
+    _leaveSub = _db
+        .collection('izin')
+        .orderBy('createdAt', descending: true)
+        .limit(500)
+        .snapshots()
+        .listen(
       (QuerySnapshot<Map<String, dynamic>> snap) {
         if (!mounted) return;
         setState(() {
@@ -545,9 +552,24 @@ class _AdminAttendanceMonitorScreenState
         if (ClassService.normalizeClassName(kelas) != normTargetClass) return;
       }
 
-      final String status = StudentAttendanceHistoryHelper.normalizeStatus(
-        (merged['status'] ?? merged['jenis'] ?? 'Hadir').toString(),
-      );
+      final String rawVerifCheck = (merged['status_verifikasi'] ??
+              merged['statusVerifikasi'] ??
+              merged['status_pengajuan'] ??
+              '')
+          .toString()
+          .trim()
+          .toLowerCase();
+      if (rawVerifCheck == 'ditolak') return;
+
+      final String rawStatusStr =
+          (merged['status'] ?? merged['jenis'] ?? 'Hadir').toString();
+      final bool isLateFlag = merged['is_late'] == true ||
+          merged['isLate'] == true ||
+          merged['terlambat'] == true;
+      final String baseStatus =
+          StudentAttendanceHistoryHelper.normalizeStatus(rawStatusStr);
+      final String status =
+          (baseStatus == 'Hadir' && isLateFlag) ? 'Terlambat' : baseStatus;
       final bool isDailyLeave = merged['pengajuan_harian'] == true ||
           (fromLeaveCollection &&
               (merged['mataPelajaran'] ?? merged['mapel'] ?? '')
@@ -761,6 +783,8 @@ class _AdminAttendanceMonitorScreenState
     switch (status) {
       case 'Hadir':
         return (bg: _greenBg, text: _greenText);
+      case 'Terlambat':
+        return (bg: _amberBg, text: _amberText);
       case 'Izin':
         return (bg: _blueBg, text: _blueText);
       case 'Sakit':
@@ -817,8 +841,24 @@ class _AdminAttendanceMonitorScreenState
     final String dateLabel =
         StudentAttendanceHistoryHelper.formatDateIndonesia(_selectedDate);
 
-    final List<_DailyAttendanceRecord> dailyRecords = _buildDailyRecords();
-    final List<_StudentEwsRow> ewsRecords = _buildEwsRows();
+    final String qDaily = _dailySearchQuery.trim().toLowerCase();
+    final List<_DailyAttendanceRecord> dailyRecords = _buildDailyRecords()
+        .where((_DailyAttendanceRecord r) {
+      if (!_matchesActiveStatusFilter(r)) return false;
+      if (qDaily.isEmpty) return true;
+      return r.studentName.toLowerCase().contains(qDaily) ||
+          r.nisn.toLowerCase().contains(qDaily) ||
+          r.kelas.toLowerCase().contains(qDaily) ||
+          r.mapel.toLowerCase().contains(qDaily);
+    }).toList();
+    final String qEws = _ewsSearchQuery.trim().toLowerCase();
+    final List<_StudentEwsRow> ewsRecords = _buildEwsRows()
+        .where((_StudentEwsRow r) {
+      if (qEws.isEmpty) return true;
+      return r.nama.toLowerCase().contains(qEws) ||
+          r.nisn.toLowerCase().contains(qEws) ||
+          r.kelas.toLowerCase().contains(qEws);
+    }).toList();
 
     final List<AttendanceDetailReportRow> detailRows = dailyRecords
         .map(

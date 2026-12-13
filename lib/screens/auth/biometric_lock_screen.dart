@@ -17,18 +17,58 @@ class BiometricLockScreen extends StatefulWidget {
   State<BiometricLockScreen> createState() => _BiometricLockScreenState();
 }
 
-class _BiometricLockScreenState extends State<BiometricLockScreen> {
+class _BiometricLockScreenState extends State<BiometricLockScreen>
+    with WidgetsBindingObserver {
   static const Color _navyPrimary = Color(0xFF0B1F4B);
+  static const Duration _relockGracePeriod = Duration(seconds: 20);
 
   bool _isAuthenticated = false;
   bool _isChecking = true;
   bool _isAuthenticating = false;
+  DateTime? _pausedAt;
   String? _statusMessage;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _checkBiometric();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      if (_isAuthenticated && !_isAuthenticating) {
+        _pausedAt = DateTime.now();
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      final DateTime? pausedAt = _pausedAt;
+      _pausedAt = null;
+      if (pausedAt != null &&
+          _isAuthenticated &&
+          !_isAuthenticating &&
+          DateTime.now().difference(pausedAt) >= _relockGracePeriod) {
+        _relockIfEnabled();
+      }
+    }
+  }
+
+  Future<void> _relockIfEnabled() async {
+    final bool available = await BiometricService.isBiometricAvailable();
+    final bool enabled =
+        available ? await BiometricService.isBiometricEnabled() : false;
+    if (!enabled || !mounted) return;
+    setState(() {
+      _isAuthenticated = false;
+      _statusMessage = null;
+    });
+    await _authenticate();
   }
 
   Future<void> _checkBiometric() async {

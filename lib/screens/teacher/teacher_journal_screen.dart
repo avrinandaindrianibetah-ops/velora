@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/academic_year_helper.dart';
 import '../../core/utils/responsive_layout.dart';
 import '../../data/repositories/class_service.dart';
 import '../../services/academic_calendar_service.dart';
@@ -96,7 +97,7 @@ Future<bool> showTeachingJournalDialog({
                       controller: materiCtrl,
                       decoration: const InputDecoration(
                         labelText: 'Materi Pokok / Kompetensi Dasar *',
-                        hintText: 'Contoh: Trigonometri — Aturan Sinus & Cosinus',
+                        hintText: 'Tuliskan pokok bahasan pertemuan ini',
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -105,7 +106,7 @@ Future<bool> showTeachingJournalDialog({
                       maxLines: 3,
                       decoration: const InputDecoration(
                         labelText: 'Ringkasan Kegiatan Pembelajaran',
-                        hintText: 'Diskusi kelompok, latihan soal halaman 42-44',
+                        hintText: 'Metode pembelajaran, latihan, atau tugas kelas',
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -114,7 +115,7 @@ Future<bool> showTeachingJournalDialog({
                       maxLines: 2,
                       decoration: const InputDecoration(
                         labelText: 'Catatan Kejadian Kelas (Opsional)',
-                        hintText: 'Contoh: Seluruh siswa kondusif; 2 siswa remedial',
+                        hintText: 'Kendala kelas, keaktifan, atau tindak lanjut',
                       ),
                     ),
                   ],
@@ -236,6 +237,15 @@ class _TeacherJournalScreenState extends State<TeacherJournalScreen> {
   int _pertemuanKe = 1;
   bool _isSaving = false;
   bool _isExporting = false;
+  late final Stream<List<TeachingJournalEntry>> _journalsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _journalsStream = widget.adminViewAll
+        ? TeachingJournalService.streamAllJournals()
+        : TeachingJournalService.streamTeacherJournals(_resolvedTeacherUid);
+  }
 
   @override
   void dispose() {
@@ -298,7 +308,7 @@ class _TeacherJournalScreenState extends State<TeacherJournalScreen> {
       _materiCtrl.clear();
       _ringkasanCtrl.clear();
       _catatanCtrl.clear();
-      setState(() => _pertemuanKe = (_pertemuanKe + 1).clamp(1, 50));
+      setState(() => _pertemuanKe = (_pertemuanKe + 1).clamp(1, 32));
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Jurnal Mengajar berhasil disimpan.'),
@@ -336,7 +346,8 @@ class _TeacherJournalScreenState extends State<TeacherJournalScreen> {
         teacherName: widget.adminViewAll
             ? 'Seluruh Guru SMA Negeri 2 Tondano'
             : _resolvedTeacherName,
-        periodLabel: 'Tahun Ajaran 2026/2027',
+        periodLabel:
+            'Tahun Ajaran ${AcademicYearHelper.getCurrentAcademicYear()}',
       );
       if (!mounted) return;
       await ReportExportService.shareBinaryReport(
@@ -422,7 +433,8 @@ class _TeacherJournalScreenState extends State<TeacherJournalScreen> {
               },
             ),
             right: DropdownButtonFormField<int>(
-              initialValue: _pertemuanKe,
+              key: ValueKey<int>(_pertemuanKe),
+              initialValue: _pertemuanKe.clamp(1, 32),
               decoration: const InputDecoration(
                 labelText: 'Pertemuan Ke',
                 prefixIcon: Icon(Icons.tag_rounded),
@@ -444,7 +456,7 @@ class _TeacherJournalScreenState extends State<TeacherJournalScreen> {
             controller: _subjectCtrl,
             decoration: const InputDecoration(
               labelText: 'Mata Pelajaran',
-              hintText: 'Contoh: Matematika / Bahasa Indonesia',
+              hintText: 'Masukkan nama mata pelajaran',
               prefixIcon: Icon(Icons.menu_book_outlined),
             ),
           ),
@@ -506,12 +518,9 @@ class _TeacherJournalScreenState extends State<TeacherJournalScreen> {
   @override
   Widget build(BuildContext context) {
     final bool isDesktop = ResponsiveLayout.isDesktop(context);
-    final Stream<List<TeachingJournalEntry>> stream = widget.adminViewAll
-        ? TeachingJournalService.streamAllJournals()
-        : TeachingJournalService.streamTeacherJournals(_resolvedTeacherUid);
 
     return StreamBuilder<List<TeachingJournalEntry>>(
-      stream: stream,
+      stream: _journalsStream,
       builder: (
         BuildContext context,
         AsyncSnapshot<List<TeachingJournalEntry>> snap,
@@ -638,7 +647,49 @@ class _TeacherJournalScreenState extends State<TeacherJournalScreen> {
                     ),
                     IconButton(
                       tooltip: 'Hapus Jurnal',
-                      onPressed: () => TeachingJournalService.deleteJournal(j.id),
+                      onPressed: () async {
+                        final bool? ok = await showDialog<bool>(
+                          context: context,
+                          builder: (BuildContext ctx) => AlertDialog(
+                            title: const Text('Hapus Jurnal Mengajar?'),
+                            content: Text(
+                              'Jurnal ${j.subject} (${j.className} • P-${j.pertemuanKe}) akan dihapus permanen.',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.of(ctx).pop(false),
+                                child: const Text('Batal'),
+                              ),
+                              FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFFDC2626),
+                                ),
+                                onPressed: () => Navigator.of(ctx).pop(true),
+                                child: const Text('Hapus'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (ok != true) return;
+                        try {
+                          await TeachingJournalService.deleteJournal(j.id);
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Jurnal Mengajar berhasil dihapus.'),
+                              backgroundColor: Color(0xFF059669),
+                            ),
+                          );
+                        } catch (e) {
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Gagal menghapus jurnal: $e'),
+                              backgroundColor: const Color(0xFFDC2626),
+                            ),
+                          );
+                        }
+                      },
                       icon: const Icon(
                         Icons.delete_outline_rounded,
                         size: 18,

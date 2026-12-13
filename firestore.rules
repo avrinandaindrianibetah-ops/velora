@@ -13,9 +13,16 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid));
     }
 
+    function isActiveUser() {
+      return isSignedIn() && userDoc().exists &&
+        !(userDoc().data.get('status_akun', 'Aktif') in ['Nonaktif', 'nonaktif', 'Lulus', 'lulus']) &&
+        !(userDoc().data.get('status_akademik', 'Aktif') in ['Nonaktif', 'nonaktif', 'Lulus', 'lulus']) &&
+        !(userDoc().data.get('status', 'Aktif') in ['Nonaktif', 'nonaktif', 'Lulus', 'lulus']);
+    }
+
     function userRole() {
-      return isSignedIn() && userDoc().exists
-        ? userDoc().data.role
+      return isActiveUser()
+        ? userDoc().data.get('role', '')
         : '';
     }
 
@@ -40,123 +47,163 @@ service cloud.firestore {
     }
 
     function isOwnUser(uid) {
-      return isSignedIn() && request.auth.uid == uid;
+      return isActiveUser() && request.auth.uid == uid;
     }
 
     function isLinkedChild(studentUid) {
-      return isParent() && userDoc().exists && (
-        userDoc().data.child_uid == studentUid ||
-        userDoc().data.siswa_id == studentUid
+      return isParent() && studentUid != '' && (
+        userDoc().data.get('child_uid', '') == studentUid ||
+        userDoc().data.get('siswa_id', '') == studentUid
       );
     }
 
-    // 1. Pengguna (Admin penuh; Staf baca; Pengguna baca/update profil non-role sendiri)
+    function fieldUnchanged(field) {
+      return !(field in request.resource.data) ||
+        request.resource.data.get(field, null) == resource.data.get(field, null);
+    }
+
+    function canSetEmptyLinkField(field) {
+      return fieldUnchanged(field) ||
+        (isParent() && resource.data.get(field, '') == '');
+    }
+
+    // 1. Pengguna (Admin penuh; pengguna aktif dapat membaca & memperbarui data non-sensitif miliknya)
     match /users/{uid} {
-      allow read: if isSignedIn();
+      // Pengguna tetap diizinkan membaca dokumen dirinya sendiri saat AuthGate memeriksa status Nonaktif/Lulus
+      allow read: if isActiveUser() || (isSignedIn() && request.auth.uid == uid);
       allow create: if isAdmin();
       allow delete: if isAdmin();
       allow update: if isAdmin() || (
         isOwnUser(uid) &&
-        (!('role' in request.resource.data) || request.resource.data.role == resource.data.role)
+        fieldUnchanged('role') &&
+        fieldUnchanged('status_akun') &&
+        fieldUnchanged('status_akademik') &&
+        fieldUnchanged('status') &&
+        fieldUnchanged('kelas') &&
+        fieldUnchanged('nisn_nip') &&
+        fieldUnchanged('nisn') &&
+        fieldUnchanged('nip') &&
+        fieldUnchanged('nisn_anak') &&
+        fieldUnchanged('wali_kelas') &&
+        canSetEmptyLinkField('child_uid') &&
+        canSetEmptyLinkField('siswa_id')
       );
 
       // Subkoleksi kompatibilitas perangkat terdaftar
       match /registeredDevices/{deviceId} {
-        allow read, write: if isAdmin() || isOwnUser(uid);
+        allow read: if isAdmin() || isOwnUser(uid);
+        allow write: if isAdmin();
       }
     }
 
     // 2. Master Kelas, Mata Pelajaran, Jadwal & Metadata Sistem
     match /classes/{classId} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isAdmin();
     }
 
     match /subjects/{subjectId} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isAdmin();
     }
 
     match /schedules/{scheduleId} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isAdmin();
     }
 
     match /system_metadata/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isAdmin();
     }
 
     match /devices/{deviceId} {
-      allow read: if isSignedIn();
-      allow write: if isAdmin() || (
-        isSignedIn() && (
-          request.resource.data.uid == request.auth.uid ||
-          request.resource.data.userId == request.auth.uid
+      allow read: if isActiveUser();
+      allow create, update: if isAdmin() || (
+        isActiveUser() && (
+          request.resource.data.get('uid', '') == request.auth.uid ||
+          request.resource.data.get('userId', '') == request.auth.uid
         )
       );
+      allow delete: if isAdmin();
     }
 
     // 3. Pengaturan Keamanan & Geofence
     match /settings/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isAdmin();
     }
 
-    // 4. Sesi Presensi KBM (Guru & Admin buka/tutup sesi; siswa baca & tulis subkoleksi presensi sendiri)
+    // 4. Sesi Presensi KBM (Guru & Admin buka/tutup sesi; siswa tulis presensi miliknya sendiri)
     match /sessions/{sessionId} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isAdmin() || isTeacher();
 
       match /presensi/{studentId} {
-        allow read: if isSignedIn();
-        allow create, update: if isAdmin() || isTeacher() || isOwnUser(studentId);
+        allow read: if isActiveUser();
+        allow create: if isAdmin() || isTeacher() || (
+          isOwnUser(studentId) &&
+          request.resource.data.get('status', '') in ['Hadir', 'Izin', 'Sakit']
+        );
+        allow update: if isAdmin() || isTeacher() || (
+          isOwnUser(studentId) &&
+          resource.data.get('status', '') != 'Alpa' &&
+          request.resource.data.get('status', '') in ['Hadir', 'Izin', 'Sakit']
+        );
         allow delete: if isAdmin();
       }
     }
 
-    // Alias attendance_sessions jika digunakan
-    match /attendance_sessions/{sessionId} {
-      allow read: if isSignedIn();
-      allow write: if isAdmin() || isTeacher();
-    }
-
-    // 5. Rekam Kehadiran KBM Siswa (siswa & orang tua buat/sinkronkan milik sendiri; Guru & Admin koreksi penuh)
+    // 5. Rekam Kehadiran KBM Siswa (siswa & orang tua buat milik sendiri; Guru & Admin koreksi penuh)
     match /attendance_records/{recordId} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow create: if isAdmin() || isTeacher() || (
-        isSignedIn() && (
-          request.resource.data.uid == request.auth.uid ||
-          request.resource.data.userId == request.auth.uid ||
-          request.resource.data.siswa_id == request.auth.uid ||
-          isLinkedChild(request.resource.data.siswa_id) ||
-          isLinkedChild(request.resource.data.uid)
+        isActiveUser() && (
+          request.resource.data.get('uid', '') == request.auth.uid ||
+          request.resource.data.get('userId', '') == request.auth.uid ||
+          request.resource.data.get('siswa_id', '') == request.auth.uid ||
+          isLinkedChild(request.resource.data.get('siswa_id', '')) ||
+          isLinkedChild(request.resource.data.get('uid', ''))
+        ) && (
+          request.resource.data.get('status', '') in ['Hadir', 'Izin', 'Sakit']
         )
       );
       allow update: if isAdmin() || isTeacher() || (
-        isSignedIn() && (
-          resource.data.uid == request.auth.uid ||
-          resource.data.userId == request.auth.uid ||
-          resource.data.siswa_id == request.auth.uid
+        isActiveUser() && (
+          resource.data.get('uid', '') == request.auth.uid ||
+          resource.data.get('userId', '') == request.auth.uid ||
+          resource.data.get('siswa_id', '') == request.auth.uid
         ) && (
-          request.resource.data.uid == request.auth.uid ||
-          request.resource.data.userId == request.auth.uid ||
-          request.resource.data.siswa_id == request.auth.uid
-        )
+          request.resource.data.get('uid', '') == request.auth.uid ||
+          request.resource.data.get('userId', '') == request.auth.uid ||
+          request.resource.data.get('siswa_id', '') == request.auth.uid
+        ) &&
+        resource.data.get('status', '') != 'Alpa' &&
+        fieldUnchanged('status_verifikasi')
       );
       allow delete: if isAdmin() || isTeacher();
     }
 
-    // 6. Pengajuan Izin / Sakit (Siswa & Orang Tua anak terkait dapat membuat/memperbarui selama Menunggu; Admin/Guru verifikasi)
+    // 6. Pengajuan Izin / Sakit (Siswa & Orang Tua buat dengan status awal Menunggu; Admin/Guru verifikasi)
     match /izin/{leaveId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn();
+      allow read: if isActiveUser();
+      allow create: if isAdmin() || isTeacher() || (
+        isActiveUser() &&
+        request.resource.data.get('status_verifikasi', 'Menunggu') == 'Menunggu' &&
+        request.resource.data.get('status_pengajuan', 'Menunggu') == 'Menunggu' && (
+          request.resource.data.get('uid', '') == request.auth.uid ||
+          request.resource.data.get('siswa_id', '') == request.auth.uid ||
+          request.resource.data.get('parent_uid', '') == request.auth.uid ||
+          isLinkedChild(request.resource.data.get('siswa_id', ''))
+        )
+      );
       allow update: if isAdmin() || isTeacher() || (
-        isSignedIn() &&
-        resource.data.status_verifikasi == 'Menunggu' && (
-          resource.data.uid == request.auth.uid ||
-          resource.data.siswa_id == request.auth.uid ||
-          resource.data.parent_uid == request.auth.uid
+        isActiveUser() &&
+        resource.data.get('status_verifikasi', resource.data.get('status_pengajuan', '')) == 'Menunggu' &&
+        request.resource.data.get('status_verifikasi', 'Menunggu') == 'Menunggu' && (
+          resource.data.get('uid', '') == request.auth.uid ||
+          resource.data.get('siswa_id', '') == request.auth.uid ||
+          resource.data.get('parent_uid', '') == request.auth.uid
         )
       );
       allow delete: if isAdmin() || isTeacher();
@@ -164,25 +211,34 @@ service cloud.firestore {
 
     // 7. Pengumuman, Notifikasi, Antrean Push FCM & Laporan Kendala
     match /announcements/{docId} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isAdmin() || isTeacher();
     }
 
     match /notifications/{docId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn();
-      allow update: if isSignedIn();
+      allow read: if isActiveUser();
+      allow create: if isActiveUser();
+      allow update: if isAdmin() || isTeacher() || (
+        isActiveUser() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy', 'isRead'])
+      );
       allow delete: if isAdmin();
     }
 
     match /fcm_queue/{docId} {
-      allow create: if isSignedIn();
+      allow create: if isActiveUser();
       allow read, update, delete: if isAdmin();
     }
 
     match /issue_reports/{docId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn();
+      allow read: if isStaff() || (
+        isActiveUser() && (
+          resource.data.get('uid', '') == request.auth.uid ||
+          resource.data.get('user_id', '') == request.auth.uid ||
+          resource.data.get('pelapor_uid', '') == request.auth.uid
+        )
+      );
+      allow create: if isActiveUser();
       allow update, delete: if isAdmin();
     }
 
@@ -208,7 +264,7 @@ service cloud.firestore {
 
     // 9. Kalender Akademik & Hari Libur
     match /academic_calendar/{eventId} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isAdmin();
     }
 
@@ -216,7 +272,7 @@ service cloud.firestore {
     match /teaching_journals/{journalId} {
       allow read: if isStaff();
       allow create, update: if isAdmin() || isTeacher();
-      allow delete: if isAdmin() || (isTeacher() && resource.data.teacher_uid == request.auth.uid);
+      allow delete: if isAdmin() || (isTeacher() && resource.data.get('teacher_uid', '') == request.auth.uid);
     }
 
     // 11. Kasus Tindak Lanjut Pembinaan EWS
@@ -225,22 +281,22 @@ service cloud.firestore {
       allow write: if isAdmin() || isTeacher();
     }
 
-    match /ews_followups/{docId} {
-      allow read: if isStaff();
-      allow write: if isAdmin() || isTeacher();
-    }
-
     // 12. Penugasan Guru Pengganti Sementara
     match /schedule_substitutions/{subId} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isAdmin();
     }
 
     // 13. Presensi Gerbang Sekolah 2-Lapis
     match /gate_attendance/{docId} {
-      allow read: if isSignedIn();
-      allow create, update: if isAdmin() || isTeacher() || (
-        isSignedIn() && request.resource.data.student_uid == request.auth.uid
+      allow read: if isActiveUser();
+      allow create: if isAdmin() || isTeacher() || (
+        isActiveUser() && request.resource.data.get('student_uid', '') == request.auth.uid
+      );
+      allow update: if isAdmin() || isTeacher() || (
+        isActiveUser() &&
+        resource.data.get('student_uid', '') == request.auth.uid &&
+        request.resource.data.get('student_uid', '') == request.auth.uid
       );
       allow delete: if isAdmin();
     }
@@ -257,43 +313,57 @@ service cloud.firestore {
     // 15. Presensi Harian & Dinas Luar Guru/Tendik
     match /teacher_daily_attendance/{docId} {
       allow read: if isStaff();
-      allow create, update: if isAdmin() || (
-        isTeacher() && request.resource.data.teacher_uid == request.auth.uid
+      allow create: if isAdmin() || (
+        isTeacher() && request.resource.data.get('teacher_uid', '') == request.auth.uid
+      );
+      allow update: if isAdmin() || (
+        isTeacher() &&
+        resource.data.get('teacher_uid', '') == request.auth.uid &&
+        request.resource.data.get('teacher_uid', '') == request.auth.uid
       );
       allow delete: if isAdmin();
     }
 
-    match /teacher_attendance/{docId} {
-      allow read: if isStaff();
-      allow create: if isAdmin() || isTeacher();
-      allow update, delete: if isAdmin();
-    }
-
     // 16. Izin Keluar Sementara / Digital Gate Pass
     match /gate_passes/{passId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn();
+      allow read: if isStaff() || (
+        isActiveUser() && (
+          resource.data.get('student_uid', '') == request.auth.uid ||
+          isLinkedChild(resource.data.get('student_uid', ''))
+        )
+      );
+      allow create: if isAdmin() || isTeacher() || (
+        isActiveUser() &&
+        request.resource.data.get('status', 'Menunggu') == 'Menunggu' && (
+          request.resource.data.get('student_uid', '') == request.auth.uid ||
+          isLinkedChild(request.resource.data.get('student_uid', ''))
+        )
+      );
       allow update, delete: if isAdmin() || isTeacher();
     }
 
     // 17. Pengajuan Koreksi / Sanggahan Kehadiran Siswa
     match /attendance_disputes/{disputeId} {
       allow read: if isStaff() || (
-        isSignedIn() && (
-          resource.data.student_uid == request.auth.uid ||
-          isLinkedChild(resource.data.student_uid)
+        isActiveUser() && (
+          resource.data.get('student_uid', '') == request.auth.uid ||
+          isLinkedChild(resource.data.get('student_uid', ''))
         )
       );
-      allow create: if isSignedIn();
+      allow create: if isAdmin() || isTeacher() || (
+        isActiveUser() &&
+        request.resource.data.get('status', 'Menunggu') == 'Menunggu' &&
+        request.resource.data.get('student_uid', '') == request.auth.uid
+      );
       allow update, delete: if isAdmin() || isTeacher();
     }
 
     // 18. Buku Poin Tata Tertib, Pelanggaran & Prestasi Siswa
     match /discipline_records/{recId} {
       allow read: if isStaff() || (
-        isSignedIn() && (
-          resource.data.student_uid == request.auth.uid ||
-          isLinkedChild(resource.data.student_uid)
+        isActiveUser() && (
+          resource.data.get('student_uid', '') == request.auth.uid ||
+          isLinkedChild(resource.data.get('student_uid', ''))
         )
       );
       allow create, update, delete: if isAdmin() || isTeacher();
@@ -301,28 +371,33 @@ service cloud.firestore {
 
     // 19. Presensi Kegiatan Non-KBM, Upacara & Ekstrakurikuler
     match /school_events/{eventId} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow write: if isAdmin() || isTeacher();
     }
 
     // 20. Pesan Resmi Terarsip Wali Kelas <-> Orang Tua
     match /school_parent_messages/{msgId} {
       allow read: if isStaff() || (
-        isSignedIn() && (
-          resource.data.parent_uid == request.auth.uid ||
-          isLinkedChild(resource.data.student_uid)
+        isActiveUser() && (
+          resource.data.get('parent_uid', '') == request.auth.uid ||
+          isLinkedChild(resource.data.get('student_uid', ''))
         )
       );
-      allow create: if isSignedIn();
+      allow create: if isStaff() || (
+        isParent() &&
+        request.resource.data.get('sender_uid', '') == request.auth.uid &&
+        request.resource.data.get('sender_role', '') == 'ortu' &&
+        isLinkedChild(request.resource.data.get('student_uid', ''))
+      );
       allow update: if isAdmin() || isTeacher() || (
-        isSignedIn() && resource.data.sender_uid == request.auth.uid
+        isActiveUser() && resource.data.get('sender_uid', '') == request.auth.uid
       );
       allow delete: if isAdmin();
     }
 
     // 21. Registri Verifikasi Keaslian Dokumen PDF Resmi
     match /issued_documents/{docCode} {
-      allow read: if isSignedIn();
+      allow read: if isActiveUser();
       allow create: if isStaff();
       allow update, delete: if isAdmin();
     }

@@ -5,9 +5,12 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/academic_year_helper.dart';
 import '../../core/utils/responsive_layout.dart';
+import '../../core/utils/user_field_helper.dart';
 import '../../data/repositories/class_service.dart';
 import '../../services/academic_calendar_service.dart';
+import '../../services/fcm_service.dart';
 import '../../services/gate_attendance_service.dart';
+import '../../services/notification_service.dart';
 import '../../services/report_export_service.dart';
 import '../../widgets/common/velora_3d_icon.dart';
 import '../../widgets/common/velora_desktop_components.dart';
@@ -63,7 +66,11 @@ class _ExecutiveDashboardScreenState extends State<ExecutiveDashboardScreen> {
       final List<QuerySnapshot<Map<String, dynamic>>> snaps = await Future.wait([
         db.collection('users').get(),
         db.collection('attendance_records').get(),
-        db.collection('sessions').where('isActive', isEqualTo: true).get(),
+        db
+            .collection('sessions')
+            .where('isActive', isEqualTo: true)
+            .where('tanggalKey', isEqualTo: todayKey)
+            .get(),
         db
             .collection(GateAttendanceService.collectionName)
             .where('tanggal_key', isEqualTo: todayKey)
@@ -76,12 +83,15 @@ class _ExecutiveDashboardScreenState extends State<ExecutiveDashboardScreen> {
         for (final String c in ClassService.standardClassNames) c: 0,
       };
 
+      final Set<String> activeStudentUids = <String>{};
       for (final QueryDocumentSnapshot<Map<String, dynamic>> doc
           in snaps[0].docs) {
         final Map<String, dynamic> d = doc.data();
+        if (!UserFieldHelper.isActiveAccount(d)) continue;
         final String role = (d['role'] ?? '').toString().trim().toLowerCase();
         if (role == 'siswa') {
           students++;
+          activeStudentUids.add(doc.id);
           final String? std =
               ClassService.normalizeToStandardClassName((d['kelas'] ?? '').toString());
           if (std != null) {
@@ -105,6 +115,27 @@ class _ExecutiveDashboardScreenState extends State<ExecutiveDashboardScreen> {
       for (final QueryDocumentSnapshot<Map<String, dynamic>> doc
           in snaps[1].docs) {
         final Map<String, dynamic> d = doc.data();
+        final String recRole = (d['role'] ?? '').toString().trim().toLowerCase();
+        if (recRole == 'guru' || recRole == 'admin') continue;
+        final String verifLower = (d['status_verifikasi'] ??
+                d['statusVerifikasi'] ??
+                d['status_pengajuan'] ??
+                '')
+            .toString()
+            .trim()
+            .toLowerCase();
+        if (verifLower == 'ditolak' || verifLower == 'menunggu') continue;
+
+        final String uid =
+            (d['siswa_id'] ?? d['uid'] ?? d['userId'] ?? d['student_uid'] ?? '')
+                .toString()
+                .trim();
+        if (activeStudentUids.isNotEmpty &&
+            uid.isNotEmpty &&
+            !activeStudentUids.contains(uid)) {
+          continue;
+        }
+
         final String status =
             (d['status'] ?? 'Hadir').toString().trim().toLowerCase();
         final bool isHadir = status == 'hadir' || status == 'terlambat';
@@ -124,7 +155,6 @@ class _ExecutiveDashboardScreenState extends State<ExecutiveDashboardScreen> {
           );
         }
 
-        final String uid = (d['uid'] ?? d['student_uid'] ?? '').toString().trim();
         if (uid.isNotEmpty) {
           final cur = studentAgg[uid] ?? (hadir: 0, total: 0, alpa: 0);
           studentAgg[uid] = (
@@ -268,6 +298,14 @@ class _ExecutiveDashboardScreenState extends State<ExecutiveDashboardScreen> {
       ),
     );
     if (confirmed == true) {
+      final String? uid = FirebaseAuth.instance.currentUser?.uid;
+      try {
+        NotificationService.stopListening();
+      } catch (_) {}
+      try {
+        await FcmService.clearOnLogout(uid: uid);
+      } catch (_) {}
+      NotificationService.scaffoldMessengerKey.currentState?.clearSnackBars();
       // Cukup signOut agar AuthGate tetap utuh dan otomatis mengembalikan ke LoginScreen
       await FirebaseAuth.instance.signOut();
     }
@@ -412,7 +450,7 @@ class _ExecutiveDashboardScreenState extends State<ExecutiveDashboardScreen> {
                             iconTone: _ewsCount > 0
                                 ? Velora3DIconTone.danger
                                 : Velora3DIconTone.success,
-                            subtitle: 'Kehadiran < 85% atau Alpa >= 2',
+                            subtitle: 'Kehadiran < 75% atau Alpa >= 2',
                           ),
                         ],
                       ),

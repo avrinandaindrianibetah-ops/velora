@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:excel/excel.dart' as xl;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import '../core/utils/academic_year_helper.dart';
 import '../core/utils/email_validation_helper.dart';
 import '../core/utils/user_field_helper.dart';
 import '../data/repositories/class_service.dart';
@@ -93,13 +94,14 @@ class BulkUserImportService {
       cell.cellStyle = headerStyle;
     }
 
+    final String activeYear = AcademicYearHelper.getCurrentAcademicYear();
     final List<List<String>> sampleRows = <List<String>>[
       <String>[
         'Andika Pratama Sondakh',
         '0091234567',
         'andika.sondakh@sman2tondano.sch.id',
         'Kelas X',
-        '2026/2027',
+        activeYear,
         'Ganjil',
       ],
       <String>[
@@ -107,7 +109,7 @@ class BulkUserImportService {
         '0097654321',
         'gracia.runtuwene@sman2tondano.sch.id',
         'Kelas XI-A',
-        '2026/2027',
+        activeYear,
         'Ganjil',
       ],
     ];
@@ -126,13 +128,14 @@ class BulkUserImportService {
 
   /// Menghasilkan template CSV standar siap unduh.
   static String generateCsvTemplateString() {
+    final String activeYear = AcademicYearHelper.getCurrentAcademicYear();
     final StringBuffer sb = StringBuffer();
     sb.writeln(templateHeaders.join(','));
     sb.writeln(
-      'Andika Pratama Sondakh,0091234567,andika.sondakh@sman2tondano.sch.id,Kelas X,2026/2027,Ganjil',
+      'Andika Pratama Sondakh,0091234567,andika.sondakh@sman2tondano.sch.id,Kelas X,$activeYear,Ganjil',
     );
     sb.writeln(
-      'Gracia Evelyn Runtuwene,0097654321,gracia.runtuwene@sman2tondano.sch.id,Kelas XI-A,2026/2027,Ganjil',
+      'Gracia Evelyn Runtuwene,0097654321,gracia.runtuwene@sman2tondano.sch.id,Kelas XI-A,$activeYear,Ganjil',
     );
     return sb.toString();
   }
@@ -272,8 +275,9 @@ class BulkUserImportService {
       final String nisn = cellAt(1).replaceAll(RegExp(r'[^0-9]'), '');
       final String email = cellAt(2).toLowerCase();
       final String rawKelas = cellAt(3);
-      final String tahunAjaran =
-          cellAt(4).isNotEmpty ? cellAt(4) : '2026/2027';
+      final String tahunAjaran = cellAt(4).isNotEmpty
+          ? cellAt(4)
+          : AcademicYearHelper.getCurrentAcademicYear();
       final String semester = cellAt(5).isNotEmpty ? cellAt(5) : 'Ganjil';
 
       final List<String> errors = <String>[];

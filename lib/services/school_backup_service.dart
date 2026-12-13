@@ -31,6 +31,7 @@ class SchoolBackupService {
   static const List<String> masterCollections = <String>[
     'users',
     'classes',
+    'subjects',
     'schedules',
     'academic_calendar',
     'settings',

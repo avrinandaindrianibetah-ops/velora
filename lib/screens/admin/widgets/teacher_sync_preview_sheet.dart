@@ -792,7 +792,7 @@ class _TeacherSyncPreviewSheetState extends State<TeacherSyncPreviewSheet> {
                                   ),
                                 ),
                                 child: Text(
-                                  'Daftar Guru Baru (${_preview.newTeachers.length} akun • sandi awal Velora2026!)',
+                                  'Daftar Guru Baru (${_preview.newTeachers.length} akun • sandi awal ${TeacherScheduleSyncService.defaultInitialPassword})',
                                   style: AppTypography.subtitle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
@@ -1068,7 +1068,7 @@ class _TeacherSyncPreviewSheetState extends State<TeacherSyncPreviewSheet> {
                                     _overwriteExisting
                                         ? (_preview.willFixReassignedCount > 0
                                             ? 'Menyelaraskan ${_preview.totalSchedulesToWrite} sesi (termasuk ${_preview.willFixReassignedCount} sesi terisi lama) agar 100% sesuai jadwal resmi.'
-                                            : 'Memastikan seluruh 131 sesi resmi 100% sesuai pemetaan dua file jadwal.')
+                                            : 'Memastikan seluruh sesi jadwal sekolah 100% selaras dengan data resmi.')
                                         : (_preview.skippedExistingCount > 0
                                             ? 'Hanya menautkan jadwal kosong; ${_preview.skippedExistingCount} sesi yang sudah terisi dipertahankan.'
                                             : 'Hanya menautkan jadwal yang belum memiliki guru.'),

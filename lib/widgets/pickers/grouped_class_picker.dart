@@ -959,7 +959,9 @@ class _MultiGroupedClassPickerSheetState
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                         child: Text(
-                          'Reset',
+                          _activeLevel == ClassLevelFilter.all
+                              ? 'Hapus Semua'
+                              : 'Hapus Tingkat Ini',
                           style: AppTypography.button(
                             fontSize: 12,
                             color: AppTypography.inkMuted,
@@ -1040,7 +1042,7 @@ class _MultiGroupedClassPickerSheetState
                           ),
                         ),
                         child: Text(
-                          'Reset',
+                          'Reset Semua',
                           style: AppTypography.headingStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -1192,8 +1194,7 @@ class _MultiGroupedClassPickerSheetState
                     maxLines: 1,
                     style: AppTypography.bodyStyle(
                       fontSize: 12.5,
-                      fontWeight:
-                          isSelected ? FontWeight.w600 : FontWeight.w600,
+                      fontWeight: FontWeight.w600,
                       color: isSelected ? Colors.white : _navyPrimary,
                       height: 1.2,
                     ),

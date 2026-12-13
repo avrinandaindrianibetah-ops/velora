@@ -104,13 +104,7 @@ class _AdminAnnouncementsScreenState extends State<AdminAnnouncementsScreen> {
             label: const Text('Buat Siaran'),
           ),
         ],
-        mobileActions: [
-          IconButton(
-            tooltip: 'Buat Siaran',
-            icon: const Icon(Icons.add_rounded, color: Colors.white),
-            onPressed: _openCreateScreen,
-          ),
-        ],
+        mobileActions: const <Widget>[],
       ),
       floatingActionButton: ResponsiveLayout.isMobile(context)
           ? FloatingActionButton.extended(
@@ -195,6 +189,9 @@ class _AdminAnnouncementsScreenState extends State<AdminAnnouncementsScreen> {
     } else if (targetRole == 'guru') {
       targetColor = const Color(0xFFB45309);
       targetLabel = 'Guru';
+    } else if (targetRole == 'ortu') {
+      targetColor = const Color(0xFF7C3AED);
+      targetLabel = 'Orang Tua';
     }
 
     return Container(
@@ -291,6 +288,13 @@ class _CreateAnnouncementScreenState extends State<_CreateAnnouncementScreen> {
   String _selectedTarget = 'semua';
   bool _isSubmitting = false;
 
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _messageCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _submit() async {
     if (_titleCtrl.text.trim().isEmpty || _messageCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -371,6 +375,7 @@ class _CreateAnnouncementScreenState extends State<_CreateAnnouncementScreen> {
     final String targetDisplay = switch (_selectedTarget) {
       'siswa' => 'Siswa',
       'guru' => 'Guru',
+      'ortu' => 'Orang Tua',
       _ => 'Semua Pengguna',
     };
 
@@ -418,7 +423,7 @@ class _CreateAnnouncementScreenState extends State<_CreateAnnouncementScreen> {
             controller: _titleCtrl,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              hintText: 'Cth: Informasi Jadwal Ujian Semester...',
+              hintText: 'Masukkan judul pengumuman sekolah',
               filled: true,
               fillColor: const Color(0xFFF8FAFC),
               border: OutlineInputBorder(

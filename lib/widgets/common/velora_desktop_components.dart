@@ -535,7 +535,18 @@ class DesktopStatusDot extends StatelessWidget {
         textColor: const Color(0xFF92400E),
       );
     }
-    if (s == 'izin' || s == 'sakit' || s == 'izin/sakit') {
+    if (s.contains('dinas luar') || s == 'dinas_luar') {
+      return DesktopStatusDot(
+        label: status,
+        color: const Color(0xFF0284C7),
+        textColor: const Color(0xFF075985),
+      );
+    }
+    if (s == 'izin' ||
+        s == 'sakit' ||
+        s == 'izin/sakit' ||
+        s.contains('izin') ||
+        s.contains('sakit')) {
       return DesktopStatusDot(
         label: status,
         color: const Color(0xFF2563EB),

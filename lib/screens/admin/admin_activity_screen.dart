@@ -323,15 +323,15 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
     return 'Kelola Data';
   }
 
-  bool _matchesSelectedFilter(_AuditEntry entry) {
-    if (_selectedFilter == 'Semua') return true;
-    if (entry.primaryCategory == _selectedFilter) return true;
+  bool _matchesFilter(_AuditEntry entry, String filter) {
+    if (filter == 'Semua') return true;
+    if (entry.primaryCategory == filter) return true;
 
     final String rawCat = entry.rawCategory.toLowerCase().trim();
     final String badge = entry.badge.toLowerCase().trim();
     final String act = entry.action.toLowerCase().trim();
 
-    switch (_selectedFilter) {
+    switch (filter) {
       case 'Sesi':
         return rawCat == 'sesi' ||
             badge == 'sesi' ||
@@ -364,6 +364,9 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
         return true;
     }
   }
+
+  bool _matchesSelectedFilter(_AuditEntry entry) =>
+      _matchesFilter(entry, _selectedFilter);
 
   _ActivityStyle _resolveStyle({
     required String action,
@@ -831,7 +834,7 @@ class _AdminActivityScreenState extends State<AdminActivityScreen> {
                           count: f == 'Semua'
                               ? allEntries.length
                               : allEntries
-                                  .where((e) => e.primaryCategory == f)
+                                  .where((e) => _matchesFilter(e, f))
                                   .length,
                         ),
                       )

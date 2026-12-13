@@ -5,6 +5,8 @@ import '../../core/theme/app_typography.dart';
 import '../../screens/shared/change_password_screen.dart';
 import '../../screens/shared/settings_menu_screen.dart';
 import '../../services/biometric_service.dart';
+import '../../services/fcm_service.dart';
+import '../../services/notification_service.dart';
 
 class ProfileSharedWidgets {
   ProfileSharedWidgets._();
@@ -584,6 +586,14 @@ class ProfileSharedWidgets {
       ),
     );
     if (confirmed == true) {
+      final String? uid = FirebaseAuth.instance.currentUser?.uid;
+      try {
+        NotificationService.stopListening();
+      } catch (_) {}
+      try {
+        await FcmService.clearOnLogout(uid: uid);
+      } catch (_) {}
+      NotificationService.scaffoldMessengerKey.currentState?.clearSnackBars();
       await FirebaseAuth.instance.signOut();
       if (context.mounted) {
         Navigator.of(context, rootNavigator: true)

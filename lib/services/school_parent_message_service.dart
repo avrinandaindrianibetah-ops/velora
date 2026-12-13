@@ -88,29 +88,38 @@ class SchoolParentMessageService {
       'created_at': FieldValue.serverTimestamp(),
     });
 
-    // Dorong notifikasi sesuai arah percakapan (Sekolah -> Ortu atau Ortu -> Staf)
+    // Dorong notifikasi kanonik sesuai arah percakapan (Sekolah -> Ortu atau Ortu -> Staf)
+    final String preview = cleanBody.length > 90
+        ? '${cleanBody.substring(0, 87)}...'
+        : cleanBody;
     if (senderRole.toLowerCase() != 'ortu') {
-      await NotificationService.sendParentAttendanceNotification(
-        studentUid: studentUid,
-        studentName: studentName,
-        kelas: studentClass,
-        mataPelajaran: 'Pesan Resmi Sekolah ($senderName)',
-        status: cleanBody.length > 90
-            ? '${cleanBody.substring(0, 87)}...'
-            : cleanBody,
+      await NotificationService.sendDirectUserNotification(
+        targetUserId: parentUid.trim(),
+        targetRole: 'ortu',
+        targetStudentId: studentUid.trim(),
+        type: 'school_message',
+        title: 'Pesan Baru dari $senderName',
+        body: preview,
+        extraData: <String, String>{
+          'studentUid': studentUid.trim(),
+          'studentName': studentName.trim(),
+          'kelas': studentClass.trim(),
+        },
       );
     } else {
-      await FirebaseFirestore.instance.collection('notifications').add({
-        'target_role': 'admin',
-        'student_uid': studentUid.trim(),
-        'title': 'Pesan Baru dari Orang Tua $studentName',
-        'body': cleanBody.length > 90
-            ? '${cleanBody.substring(0, 87)}...'
-            : cleanBody,
-        'type': 'parent_message',
-        'isRead': false,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+      await NotificationService.sendDirectUserNotification(
+        targetUserId: '',
+        targetRole: 'admin',
+        targetStudentId: studentUid.trim(),
+        type: 'parent_message',
+        title: 'Pesan Baru dari Orang Tua $studentName',
+        body: preview,
+        extraData: <String, String>{
+          'studentUid': studentUid.trim(),
+          'studentName': studentName.trim(),
+          'kelas': studentClass.trim(),
+        },
+      );
     }
   }
 

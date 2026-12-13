@@ -77,13 +77,22 @@ class NotificationService {
     required String uid,
     required String studentKelas,
   }) {
-    final String targetUserId = (data['targetUserId'] ?? '').toString().trim();
+    final String targetUserId = (data['targetUserId'] ??
+            data['targetUid'] ??
+            data['target_uid'] ??
+            '')
+        .toString()
+        .trim();
+    final String targetRole =
+        (data['targetRole'] ?? data['target_role'] ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
     if (targetUserId.isNotEmpty) {
+      if (targetRole.isNotEmpty && targetRole != 'siswa') return false;
       return targetUserId == uid;
     }
 
-    final String targetRole =
-        (data['targetRole'] ?? '').toString().trim().toLowerCase();
     final String type = (data['type'] ?? '').toString().trim().toLowerCase();
 
     if (type == 'pengumuman' &&
@@ -109,13 +118,23 @@ class NotificationService {
     required String parentUid,
     required String childUid,
   }) {
-    final String targetUserId = (data['targetUserId'] ?? '').toString().trim();
+    final String targetUserId = (data['targetUserId'] ??
+            data['targetUid'] ??
+            data['target_uid'] ??
+            '')
+        .toString()
+        .trim();
+    final String targetRole =
+        (data['targetRole'] ?? data['target_role'] ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
     if (targetUserId.isNotEmpty) {
-      return targetUserId == parentUid;
+      if (targetRole.isNotEmpty && targetRole != 'ortu') return false;
+      return targetUserId == parentUid ||
+          (childUid.trim().isNotEmpty && targetUserId == childUid.trim());
     }
 
-    final String targetRole =
-        (data['targetRole'] ?? '').toString().trim().toLowerCase();
     final String type = (data['type'] ?? '').toString().trim().toLowerCase();
 
     if (type == 'pengumuman' &&
@@ -126,7 +145,7 @@ class NotificationService {
     if (targetRole != 'ortu') return false;
 
     final String targetStudentId =
-        (data['targetStudentId'] ?? '').toString().trim();
+        (data['targetStudentId'] ?? data['student_uid'] ?? '').toString().trim();
     return childUid.trim().isNotEmpty && targetStudentId == childUid.trim();
   }
 
@@ -297,6 +316,51 @@ class NotificationService {
     } catch (_) {
       // Tidak menghalangi proses pembukaan sesi jika notifikasi gagal ditulis
     }
+  }
+
+  /// Mengirim notifikasi personal standar (skema kanonik `targetUserId`, `targetRole`,
+  /// `readBy`) sekaligus menjadwalkan push notification ke `fcm_queue`.
+  static Future<void> sendDirectUserNotification({
+    required String targetUserId,
+    required String targetRole,
+    required String type,
+    required String title,
+    required String body,
+    String? targetStudentId,
+    Map<String, String> extraData = const <String, String>{},
+  }) async {
+    final String cleanUid = targetUserId.trim();
+    final String cleanStudentId = (targetStudentId ?? '').trim();
+    final String cleanRole = targetRole.trim().toLowerCase();
+    if (cleanUid.isEmpty && cleanStudentId.isEmpty) return;
+    if (body.trim().isEmpty) return;
+
+    final String? topic = (cleanRole == 'ortu' && cleanStudentId.isNotEmpty)
+        ? studentTopic(cleanStudentId)
+        : (cleanUid.isEmpty && cleanRole.isNotEmpty ? roleTopic(cleanRole) : null);
+
+    try {
+      await FirebaseFirestore.instance.collection('notifications').add(<String, dynamic>{
+        'type': type.trim(),
+        'title': title.trim(),
+        'body': body.trim(),
+        if (cleanUid.isNotEmpty) 'targetUserId': cleanUid,
+        'targetRole': cleanRole.isEmpty ? 'siswa' : cleanRole,
+        if (cleanStudentId.isNotEmpty) 'targetStudentId': cleanStudentId,
+        if (topic != null) 'fcmTopic': topic,
+        'readBy': <String>[],
+        'createdAt': FieldValue.serverTimestamp(),
+        ...extraData,
+      });
+      await _enqueueFcmDispatch(
+        targetUserId: cleanUid.isNotEmpty ? cleanUid : null,
+        topic: cleanUid.isEmpty ? topic : null,
+        title: title.trim(),
+        body: body.trim(),
+        type: type.trim(),
+        extraData: extraData,
+      );
+    } catch (_) {}
   }
 
   static Future<void> sendIssueResolvedNotification({

@@ -196,10 +196,17 @@ class _DashboardScreenState extends State<DashboardScreen>
         await LocalQueueService.syncAllPending();
       }
 
+      final String currentUid = FirebaseAuth.instance.currentUser?.uid ?? '';
       final List<Map<String, dynamic>> rows =
           await LocalQueueService.getPendingData();
       final List<Map<String, dynamic>> normalized = <Map<String, dynamic>>[];
       for (final Map<String, dynamic> row in rows) {
+        final String rowUid = (row['student_uid'] ?? '').toString().trim();
+        if (currentUid.isNotEmpty &&
+            rowUid.isNotEmpty &&
+            rowUid != currentUid) {
+          continue;
+        }
         final String sid = (row['session_id'] ?? '').toString().trim();
         final String tsRaw = (row['timestamp'] ?? '').toString().trim();
         final DateTime parsed = DateTime.tryParse(tsRaw) ?? DateTime.now();
@@ -244,6 +251,12 @@ class _DashboardScreenState extends State<DashboardScreen>
       final List<Map<String, dynamic>> pendingQrRows =
           await LocalQueueService.getPendingQrAttendances();
       for (final Map<String, dynamic> row in pendingQrRows) {
+        final String rowUid = (row['student_uid'] ?? '').toString().trim();
+        if (currentUid.isNotEmpty &&
+            rowUid.isNotEmpty &&
+            rowUid != currentUid) {
+          continue;
+        }
         final String sid = (row['session_id'] ?? '').toString().trim();
         final String tsRaw = (row['recorded_at'] ?? '').toString().trim();
         final DateTime parsed = DateTime.tryParse(tsRaw) ?? DateTime.now();
@@ -377,17 +390,6 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Future<void> _refreshGpsStatus() async {
-    // Blokir GPS untuk web dihapus agar web juga bisa membaca lokasi
-    // if (!DeviceBindingService.isMobilePlatform) {
-    //   if (mounted) {
-    //     setState(() {
-    //       _isCheckingGps = false;
-    //       _gpsReady = false;
-    //     });
-    //   }
-    //   return;
-    // }
-
     if (mounted) {
       setState(() {
         _isCheckingGps = true;
@@ -1832,7 +1834,6 @@ class _DashboardScreenState extends State<DashboardScreen>
               ? FirebaseFirestore.instance
                   .collection('attendance_records')
                   .where('siswa_id', isEqualTo: currentUid)
-                  .limit(250)
                   .snapshots()
               : null,
           builder: (context, attendanceSnapshot) {
@@ -1842,6 +1843,15 @@ class _DashboardScreenState extends State<DashboardScreen>
                 attendanceSnapshot.data!.docs.isNotEmpty) {
               for (final doc in attendanceSnapshot.data!.docs) {
                 final Map<String, dynamic> raw = doc.data();
+                final String verifLower = (raw['status_verifikasi'] ??
+                        raw['statusVerifikasi'] ??
+                        raw['status_pengajuan'] ??
+                        '')
+                    .toString()
+                    .trim()
+                    .toLowerCase();
+                // Jangan hitung pengajuan izin/sakit yang ditolak sebagai kehadiran sah
+                if (verifLower == 'ditolak') continue;
                 final bool isDailyLeave = raw['pengajuan_harian'] == true;
                 final String tanggalKey =
                     (raw['tanggalKey'] ?? '').toString().trim();
@@ -1894,6 +1904,20 @@ class _DashboardScreenState extends State<DashboardScreen>
                   'tanggalKey': tanggalKey,
                   'mapel': rawMapel.isNotEmpty ? rawMapel : 'Mata Pelajaran',
                   'status': normalizedStatus,
+                  'isLate': raw['is_late'] == true ||
+                      raw['isLate'] == true ||
+                      raw['terlambat'] == true ||
+                      (raw['status'] ?? '').toString().trim().toLowerCase() ==
+                          'terlambat',
+                  'is_late': raw['is_late'] == true ||
+                      raw['isLate'] == true ||
+                      raw['terlambat'] == true,
+                  'terlambat': raw['is_late'] == true ||
+                      raw['isLate'] == true ||
+                      raw['terlambat'] == true,
+                  'terlambat_menit': raw['terlambat_menit'] is num
+                      ? (raw['terlambat_menit'] as num).toInt()
+                      : 0,
                   'waktuText': isDailyLeave && tanggalLabel.isNotEmpty
                       ? '$tanggalLabel • Satu Hari Penuh'
                       : (isLeaveRequest && tanggalLabel.isNotEmpty
@@ -2562,7 +2586,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                                     scheduledWeekdays: scheduledWeekdays,
                                   )
                                 : _currentIndex == 3
-                                    ? const ProfileScreen(isTeacher: false)
+                                    ? const ProfileScreen()
                                     : ResponsivePageContainer(
                                         type: isDesktop
                                             ? ResponsivePageWidth.wide
@@ -3841,7 +3865,10 @@ class _DashboardScreenState extends State<DashboardScreen>
                                         '$izinCount izin • $sakitCount sakit',
                                     onTap: () {
                                       setState(
-                                        () => _selectedRiwayatFilter = 'Izin',
+                                        () => _selectedRiwayatFilter =
+                                            (izinCount == 0 && sakitCount > 0)
+                                                ? 'Sakit'
+                                                : 'Izin',
                                       );
                                       _openTab(2);
                                     },
@@ -6067,18 +6094,22 @@ class _DashboardScreenState extends State<DashboardScreen>
       stream: FirebaseFirestore.instance
           .collection('announcements')
           .orderBy('createdAt', descending: true)
-          .limit(3)
+          .limit(25)
           .snapshots(),
       builder: (context, snapshot) {
         if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
           return const SizedBox.shrink();
         }
 
-        final docs = snapshot.data!.docs.where((doc) {
-          final data = doc.data();
-          final target = data['target_role']?.toString().toLowerCase() ?? 'semua';
-          return target == 'semua' || target == 'siswa';
-        }).toList();
+        final docs = snapshot.data!.docs
+            .where((doc) {
+              final data = doc.data();
+              final target =
+                  data['target_role']?.toString().toLowerCase() ?? 'semua';
+              return target == 'semua' || target == 'siswa';
+            })
+            .take(3)
+            .toList();
 
         if (docs.isEmpty) return const SizedBox.shrink();
 
@@ -6445,36 +6476,6 @@ class _DashboardScreenState extends State<DashboardScreen>
                             _isRiwayatFabExtended = true;
                           });
                         },
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: navyDark,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                    ),
-                    onPressed: () => _showAjukanIzinSheet(
-                      uid: uid,
-                      namaLengkap: namaLengkap,
-                      nisnSiswa: nisnSiswa,
-                      kelasSiswa: kelasSiswa,
-                      availableSubjects: availableSubjects,
-                      scheduledWeekdays: scheduledWeekdays,
-                    ),
-                    icon: const Icon(Icons.edit_note_rounded, size: 17),
-                    label: Text(
-                      'Ajukan Izin',
-                      style: AppTypography.button(
-                        fontSize: 12.5,
-                        color: Colors.white,
                       ),
                     ),
                   ),
@@ -7142,6 +7143,31 @@ class _StudentLeaveRequestPageState extends State<_StudentLeaveRequestPage> {
         );
         return;
       }
+      // Batasi ukuran lampiran gambar untuk Firestore (maks 450 KB agar tidak melewati batas 1 MiB)
+      if (preview != null && preview.length > 450 * 1024) {
+        NotificationService.scaffoldMessengerKey.currentState?.showSnackBar(
+          const SnackBar(
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: _redDanger,
+            content: Text(
+              'Ukuran foto lampiran terlalu besar (> 450 KB). Pilih foto dengan ukuran lebih kecil atau kompres terlebih dahulu.',
+            ),
+          ),
+        );
+        return;
+      }
+      if (ext == 'pdf') {
+        NotificationService.scaffoldMessengerKey.currentState?.showSnackBar(
+          const SnackBar(
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: Color(0xFFD97706),
+            content: Text(
+              'Saat ini pratinjau surat di Panel Admin mendukung gambar (JPG/PNG). Gunakan foto surat agar dapat langsung diverifikasi.',
+            ),
+          ),
+        );
+        return;
+      }
       setState(() {
         _attachmentName = file.name;
         _attachmentSizeBytes = fileSize;
@@ -7294,7 +7320,6 @@ class _StudentLeaveRequestPageState extends State<_StudentLeaveRequestPage> {
         'mapel': savedMapel,
         'alasan': alasanVal,
         'keterangan': alasanVal,
-        'catatan_guru': alasanVal,
         'userId': widget.uid,
         'siswa_id': widget.uid,
         'userName': widget.namaLengkap,
@@ -7337,7 +7362,9 @@ class _StudentLeaveRequestPageState extends State<_StudentLeaveRequestPage> {
       }).timeout(const Duration(seconds: 5));
 
       // 3. Jika pengajuan untuk hari ini, sinkronkan ke sesi kelas hari ini yang sudah dibuka Guru
-      final String todayKey = widget.formatDateKey(DateTime.now());
+      final String todayKey = widget.formatDateKey(
+        DateTime.now().toUtc().add(const Duration(hours: 8)),
+      );
       if (tanggalKey == todayKey && normalizedClass.isNotEmpty) {
         try {
           final QuerySnapshot<Map<String, dynamic>> sessionsSnap =
@@ -7364,12 +7391,21 @@ class _StudentLeaveRequestPageState extends State<_StudentLeaveRequestPage> {
               continue;
             }
 
-            await FirebaseFirestore.instance
-                .collection('sessions')
-                .doc(sDoc.id)
-                .collection('presensi')
-                .doc(widget.uid)
-                .set(
+            final DocumentReference<Map<String, dynamic>> presRef =
+                FirebaseFirestore.instance
+                    .collection('sessions')
+                    .doc(sDoc.id)
+                    .collection('presensi')
+                    .doc(widget.uid);
+            // Jangan menimpa status bila siswa sudah tercatat Hadir pada sesi ini
+            final DocumentSnapshot<Map<String, dynamic>> existingPres =
+                await presRef.get().timeout(const Duration(seconds: 3));
+            final String existingStatus =
+                (existingPres.data()?['status'] ?? '').toString().toLowerCase();
+            if (existingPres.exists && existingStatus == 'hadir') {
+              continue;
+            }
+            await presRef.set(
               {
                 ...leavePayload,
                 'uid': widget.uid,

@@ -42,7 +42,13 @@ class _SchoolParentInboxScreenState extends State<SchoolParentInboxScreen> {
   List<({String uid, String nama, String kelas})> _students =
       <({String uid, String nama, String kelas})>[];
 
-  bool get _isStaff => widget.senderRole.toLowerCase() != 'ortu';
+  bool get _isStaff => const <String>{
+        'admin',
+        'operator',
+        'guru',
+        'kepsek',
+        'wakasek',
+      }.contains(widget.senderRole.trim().toLowerCase());
 
   @override
   void initState() {
@@ -50,7 +56,7 @@ class _SchoolParentInboxScreenState extends State<SchoolParentInboxScreen> {
     _studentUid = widget.initialStudentUid;
     _studentName = widget.initialStudentName;
     _studentClass = widget.initialStudentClass;
-    if (_isStaff && _studentUid.isEmpty) {
+    if (_isStaff) {
       _loadStudents();
     }
   }
@@ -110,6 +116,14 @@ class _SchoolParentInboxScreenState extends State<SchoolParentInboxScreen> {
       );
       if (!mounted) return;
       _msgCtrl.clear();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mengirim pesan: $e'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _isSending = false);
     }
@@ -213,7 +227,10 @@ class _SchoolParentInboxScreenState extends State<SchoolParentInboxScreen> {
                   border: Border.all(color: const Color(0xFFE2E8F0)),
                 ),
                 child: DropdownButtonFormField<String>(
-                  initialValue: _studentUid.isEmpty ? null : _studentUid,
+                  key: ValueKey<String>('inbox_student_$_studentUid'),
+                  initialValue: _students.any((s) => s.uid == _studentUid)
+                      ? _studentUid
+                      : null,
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Pilih Peserta Didik (Orang Tua Terkait)',

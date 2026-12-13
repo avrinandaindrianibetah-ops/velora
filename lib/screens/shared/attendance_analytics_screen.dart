@@ -49,10 +49,25 @@ class _AttendanceAnalyticsScreenState extends State<AttendanceAnalyticsScreen> {
   int _trendDays = 7;
   String _selectedClass = 'Semua Kelas';
   bool _isExporting = false;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _studentsStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _attendanceStream;
+  late final Stream<Map<String, EwsCaseRecord>> _ewsCasesStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _studentsStream = FirebaseFirestore.instance
+        .collection('users')
+        .where('role', isEqualTo: 'siswa')
+        .snapshots();
+    _attendanceStream = FirebaseFirestore.instance
+        .collection('attendance_records')
+        .snapshots();
+    _ewsCasesStream = EwsCounselingService.streamAllCasesMap();
+  }
 
   List<String> get _classOptions {
-    final List<String> base = widget.allowedClasses != null &&
-            widget.allowedClasses!.isNotEmpty
+    final List<String> base = widget.allowedClasses != null
         ? widget.allowedClasses!
             .map((String c) => ClassService.normalizeToStandardClassName(c) ?? c)
             .toSet()
@@ -205,18 +220,13 @@ class _AttendanceAnalyticsScreenState extends State<AttendanceAnalyticsScreen> {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('users')
-          .where('role', isEqualTo: 'siswa')
-          .snapshots(),
+      stream: _studentsStream,
       builder: (context, studentSnap) {
         return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance
-              .collection('attendance_records')
-              .snapshots(),
+          stream: _attendanceStream,
           builder: (context, attSnap) {
             return StreamBuilder<Map<String, EwsCaseRecord>>(
-              stream: EwsCounselingService.streamAllCasesMap(),
+              stream: _ewsCasesStream,
               builder: (context, ewsCasesSnap) {
                 final bool isLoading =
                     (studentSnap.connectionState == ConnectionState.waiting &&
@@ -384,15 +394,20 @@ class _AttendanceAnalyticsScreenState extends State<AttendanceAnalyticsScreen> {
             ],
           ),
           const SizedBox(height: 10),
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              ...dayOptions.map((int days) {
-                final bool selected = _trendDays == days;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: dayOptions.map((int days) {
+                  final bool selected = _trendDays == days;
+                  return ChoiceChip(
                     label: Text(
-                      '$days Hari',
+                      'Tren $days Hari',
                       style: AppTypography.subtitle(
                         fontSize: 12,
                         color: selected ? Colors.white : _navyDark,
@@ -402,10 +417,9 @@ class _AttendanceAnalyticsScreenState extends State<AttendanceAnalyticsScreen> {
                     selectedColor: _navyDark,
                     backgroundColor: const Color(0xFFF1F5F9),
                     onSelected: (_) => setState(() => _trendDays = days),
-                  ),
-                );
-              }),
-              const Spacer(),
+                  );
+                }).toList(),
+              ),
               DropdownButtonHideUnderline(
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10),

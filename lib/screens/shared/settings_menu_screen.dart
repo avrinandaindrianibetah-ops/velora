@@ -30,8 +30,14 @@ class SettingsMenuScreen extends StatelessWidget {
     final String r = role.toLowerCase().trim();
     if (r == 'admin' || r == 'operator') return 'admin';
     if (r == 'guru') return 'guru';
-    if (r == 'ortu' || r == 'orang tua') return 'ortu';
-    if (r == 'kepsek' || r == 'kepala sekolah') return 'kepsek';
+    if (r == 'ortu' || r == 'orang tua' || r == 'wali') return 'ortu';
+    if (r == 'kepsek' ||
+        r == 'kepala sekolah' ||
+        r == 'wakasek' ||
+        r == 'wakil kepala sekolah' ||
+        r == 'pimpinan') {
+      return 'kepsek';
+    }
     return 'siswa';
   }
 
@@ -85,7 +91,9 @@ class SettingsMenuScreen extends StatelessWidget {
                 headerIcon: Icons.help_outline_rounded,
                 headerTitle: 'Bantuan & Informasi',
                 items: [
-                  if (activeRole == 'guru' || activeRole == 'siswa')
+                  if (activeRole == 'guru' ||
+                      activeRole == 'siswa' ||
+                      activeRole == 'ortu')
                     ProfileSharedWidgets.buildSettingsMenuRow(
                       icon: Icons.report_problem_outlined,
                       title: 'Lapor Kendala',

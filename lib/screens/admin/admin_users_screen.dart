@@ -85,13 +85,20 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     final String rawRole =
         (data['role'] ?? '').toString().toLowerCase().trim();
     if (rawRole == 'operator') return 'admin';
-    if (rawRole == 'siswa' || rawRole == 'guru' || rawRole == 'admin' || rawRole == 'ortu') {
+    if (rawRole == 'kepsek' || rawRole == 'wakasek') return 'pimpinan';
+    if (rawRole == 'siswa' ||
+        rawRole == 'guru' ||
+        rawRole == 'admin' ||
+        rawRole == 'ortu') {
       return rawRole;
     }
     return rawRole;
   }
 
   String _extractAccountStatusLower(Map<String, dynamic> data) {
+    final String akad =
+        (data['status_akademik'] ?? '').toString().toLowerCase().trim();
+    if (akad == 'lulus') return 'lulus';
     final String raw = (data['status_akun'] ?? data['status'] ?? 'Aktif')
         .toString()
         .toLowerCase()
@@ -330,6 +337,8 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
           int countSiswa = 0;
           int countGuru = 0;
           int countAdmin = 0;
+          int countOrtu = 0;
+          int countPimpinan = 0;
           final List<QueryDocumentSnapshot<Map<String, dynamic>>> nonaktifDocs =
               <QueryDocumentSnapshot<Map<String, dynamic>>>[];
           final List<String> studentClassSamples = <String>[];
@@ -367,14 +376,22 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
               countGuru++;
             } else if (role == 'admin') {
               countAdmin++;
+            } else if (role == 'ortu') {
+              countOrtu++;
+            } else if (role == 'pimpinan') {
+              countPimpinan++;
             }
 
-            if (statusLower == 'nonaktif' && doc.id != currentAdminUid) {
+            final bool matchesRoleForBulk = _selectedRole == 'Semua' ||
+                role == _selectedRole.toLowerCase();
+            if (statusLower == 'nonaktif' &&
+                doc.id != currentAdminUid &&
+                matchesRoleForBulk) {
               nonaktifDocs.add(doc);
             }
           }
 
-          final int countTotal = countSiswa + countGuru + countAdmin;
+          final int countTotal = allDocs.length;
           final int countNonaktif = nonaktifDocs.length;
 
           // Pipeline filter tunggal berbasis logika AND: Role + Status Akun + Tingkat (Siswa) + Search Query
@@ -397,13 +414,16 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                 role == _selectedRole.toLowerCase();
             if (!matchesRole) return false;
 
-            // 2. Filter Status Akun (Semua | Aktif | Nonaktif)
+            // 2. Filter Status Akun (Semua | Aktif | Nonaktif | Lulus)
             if (_selectedAccountStatus == 'Aktif' &&
                 (statusLower == 'nonaktif' || statusLower == 'lulus')) {
               return false;
             }
             if (_selectedAccountStatus == 'Nonaktif' &&
                 statusLower != 'nonaktif') {
+              return false;
+            }
+            if (_selectedAccountStatus == 'Lulus' && statusLower != 'lulus') {
               return false;
             }
 
@@ -447,7 +467,11 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                   ? countGuru
                   : _selectedRole == 'Admin'
                       ? countAdmin
-                      : countTotal;
+                      : _selectedRole == 'Ortu'
+                          ? countOrtu
+                          : _selectedRole == 'Pimpinan'
+                              ? countPimpinan
+                              : countTotal;
           final String rolePoolNoun = _selectedRole == 'Semua'
               ? 'pengguna'
               : _selectedRole.toLowerCase();
@@ -541,6 +565,18 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                           label: 'Admin',
                           count: countAdmin,
                         ),
+                        if (countOrtu > 0)
+                          DesktopFilterOption(
+                            value: 'Ortu',
+                            label: 'Ortu',
+                            count: countOrtu,
+                          ),
+                        if (countPimpinan > 0)
+                          DesktopFilterOption(
+                            value: 'Pimpinan',
+                            label: 'Pimpinan',
+                            count: countPimpinan,
+                          ),
                       ],
                       selectedValue: _selectedRole,
                       onSelected: _selectRole,
@@ -590,6 +626,10 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                                           ? 'Nonaktif ($countNonaktif)'
                                           : 'Nonaktif',
                                     ),
+                                  ),
+                                  const DropdownMenuItem<String>(
+                                    value: 'Lulus',
+                                    child: Text('Lulus'),
                                   ),
                                 ],
                                 onChanged: (String? v) {
@@ -815,7 +855,14 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      ...<String>['Semua', 'Siswa', 'Guru', 'Admin', 'Ortu'].map(
+                      ...<String>[
+                        'Semua',
+                        'Siswa',
+                        'Guru',
+                        'Admin',
+                        'Ortu',
+                        'Pimpinan',
+                      ].map(
                         (String roleLabel) {
                           final bool isSelected = _selectedRole == roleLabel;
                           return Padding(
@@ -1273,20 +1320,32 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                 .toString()
                 .trim();
 
+        final String rawRoleExact =
+            (data['role'] ?? '').toString().trim().toLowerCase();
         final String roleDisplay = role == 'guru'
             ? 'Guru'
             : role == 'siswa'
                 ? 'Siswa'
                 : role == 'ortu'
                     ? 'Wali'
-                    : 'Admin';
+                    : role == 'pimpinan'
+                        ? (rawRoleExact == 'wakasek' ? 'Wakasek' : 'Kepsek')
+                        : (rawRoleExact == 'operator' ? 'Operator' : 'Admin');
         final String classOrRoleDetail = role == 'guru'
             ? (waliKelas.isNotEmpty
                 ? 'Wali $waliKelas${mapel.isNotEmpty ? ' • $mapel' : ''}'
                 : (mapel.isNotEmpty ? mapel : 'Guru Pengampu'))
             : role == 'siswa'
                 ? (studentClass.isNotEmpty ? studentClass : '—')
-                : (role == 'ortu' ? 'Wali Siswa' : 'Administrator');
+                : role == 'ortu'
+                    ? 'Wali Siswa'
+                    : role == 'pimpinan'
+                        ? (rawRoleExact == 'wakasek'
+                            ? 'Wakil Kepala Sekolah'
+                            : 'Kepala Sekolah')
+                        : (rawRoleExact == 'operator'
+                            ? 'Operator Sekolah'
+                            : 'Administrator');
 
         final String lowerStatus = _extractAccountStatusLower(data);
         final DesktopStatusDot statusDot = lowerStatus == 'lulus'
@@ -1492,6 +1551,8 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     final String guruBaseInfo = mapel.isEmpty
         ? 'Guru Pengampu'
         : (mapel.toLowerCase().startsWith('guru') ? mapel : 'Guru $mapel');
+    final String rawRoleExactMobile =
+        (data['role'] ?? '').toString().trim().toLowerCase();
     final String subInfo = role == 'guru'
         ? (waliShort.isNotEmpty
             ? '$guruBaseInfo • Wali Kelas $waliShort'
@@ -1500,7 +1561,13 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
             ? (hasValidStudentClass ? rawStudentClass : 'Kelas belum diatur')
             : role == 'ortu'
                 ? 'Orang Tua / Wali'
-                : 'Administrator Sistem';
+                : role == 'pimpinan'
+                    ? (rawRoleExactMobile == 'wakasek'
+                        ? 'Wakil Kepala Sekolah'
+                        : 'Kepala Sekolah')
+                    : (rawRoleExactMobile == 'operator'
+                        ? 'Operator Sekolah'
+                        : 'Administrator Sistem');
 
     final String idPrefix = role == 'guru'
         ? 'NIP: '

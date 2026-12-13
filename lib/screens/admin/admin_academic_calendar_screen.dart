@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/academic_year_helper.dart';
 import '../../core/utils/responsive_layout.dart';
 import '../../core/utils/user_field_helper.dart';
 import '../../services/academic_calendar_service.dart';
@@ -151,6 +152,29 @@ class _AdminAcademicCalendarScreenState
   }
 
   Future<void> _seedDefaults() async {
+    final String activeYear = AcademicYearHelper.getCurrentAcademicYear();
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: const Text('Isi Kalender Standar Sekolah?'),
+        content: Text(
+          'Menambahkan daftar hari libur nasional dan agenda akademik standar untuk Tahun Ajaran $activeYear ke kalender sekolah.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: _navy),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Ya, Sinkronkan'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     setState(() => _isSeeding = true);
     try {
       final int count = await AcademicCalendarService.seedDefaultSchoolCalendar(
@@ -160,7 +184,7 @@ class _AdminAcademicCalendarScreenState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '$count agenda resmi & hari libur TA 2026/2027 berhasil disinkronkan.',
+            '$count agenda resmi & hari libur TA $activeYear berhasil disinkronkan.',
           ),
           backgroundColor: const Color(0xFF059669),
         ),
@@ -202,8 +226,25 @@ class _AdminAcademicCalendarScreenState
       ),
     );
     if (confirmed != true) return;
-    await AcademicCalendarService.deleteEvent(event.id);
-    if (_editingId == event.id) _resetForm();
+    try {
+      await AcademicCalendarService.deleteEvent(event.id);
+      if (!mounted) return;
+      if (_editingId == event.id) _resetForm();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Agenda kalender berhasil dihapus.'),
+          backgroundColor: Color(0xFF059669),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal menghapus agenda: $e'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
+    }
   }
 
   Color _categoryColor(AcademicEventCategory cat) {
@@ -278,12 +319,13 @@ class _AdminAcademicCalendarScreenState
             controller: _titleController,
             decoration: const InputDecoration(
               labelText: 'Nama Agenda / Hari Libur',
-              hintText: 'Contoh: Libur Hari Raya / PTS Ganjil',
+              hintText: 'Masukkan nama hari libur atau agenda akademik',
               prefixIcon: Icon(Icons.title_rounded),
             ),
           ),
           const SizedBox(height: 14),
           DropdownButtonFormField<AcademicEventCategory>(
+            key: ValueKey<String>('cal_cat_${_editingId ?? 'new'}_${_category.name}'),
             initialValue: _category,
             decoration: const InputDecoration(
               labelText: 'Kategori Agenda',
@@ -428,12 +470,15 @@ class _AdminAcademicCalendarScreenState
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.auto_fix_high_rounded, size: 17),
-            label: const Text('Isi Kalender Standar 2026/2027'),
+            label: Text(
+              'Isi Kalender Standar ${AcademicYearHelper.getCurrentAcademicYear()}',
+            ),
           ),
         ],
         mobileActions: [
           IconButton(
-            tooltip: 'Isi Kalender Standar 2026/2027',
+            tooltip:
+                'Isi Kalender Standar ${AcademicYearHelper.getCurrentAcademicYear()}',
             onPressed: _isSeeding ? null : _seedDefaults,
             icon: const Icon(Icons.auto_fix_high_rounded, color: Colors.white),
           ),
@@ -451,6 +496,9 @@ class _AdminAcademicCalendarScreenState
           final int examCount = allEvents
               .where((e) => e.category == AcademicEventCategory.exam)
               .length;
+          final int activityCount = allEvents
+              .where((e) => e.category == AcademicEventCategory.schoolActivity)
+              .length;
           final AcademicCalendarEvent? todayEvent =
               AcademicCalendarService.findEventForDate(
             AcademicCalendarService.nowWita(),
@@ -465,11 +513,16 @@ class _AdminAcademicCalendarScreenState
                 e.category != AcademicEventCategory.exam) {
               return false;
             }
-            if (_selectedFilter == 'kegiatan' && e.isHoliday) return false;
+            if (_selectedFilter == 'kegiatan' &&
+                e.category != AcademicEventCategory.schoolActivity) {
+              return false;
+            }
             if (q.isNotEmpty) {
               return e.title.toLowerCase().contains(q) ||
                   e.notes.toLowerCase().contains(q) ||
-                  e.startDateKey.contains(q);
+                  e.startDateKey.contains(q) ||
+                  e.endDateKey.contains(q) ||
+                  e.category.label.toLowerCase().contains(q);
             }
             return true;
           }).toList();
@@ -477,45 +530,99 @@ class _AdminAcademicCalendarScreenState
           final Widget listSection = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              DesktopFilterToolbar(
-                options: [
-                  DesktopFilterOption(
-                    value: 'semua',
-                    label: 'Semua',
-                    count: allEvents.length,
+              if (isDesktop)
+                DesktopFilterToolbar(
+                  options: [
+                    DesktopFilterOption(
+                      value: 'semua',
+                      label: 'Semua',
+                      count: allEvents.length,
+                    ),
+                    DesktopFilterOption(
+                      value: 'libur',
+                      label: 'Hari Libur',
+                      count: holidayCount,
+                    ),
+                    DesktopFilterOption(
+                      value: 'ujian',
+                      label: 'Ujian',
+                      count: examCount,
+                    ),
+                    DesktopFilterOption(
+                      value: 'kegiatan',
+                      label: 'Kegiatan',
+                      count: activityCount,
+                    ),
+                  ],
+                  selectedValue: _selectedFilter,
+                  onSelected: (v) => setState(() => _selectedFilter = v),
+                  searchController: _searchController,
+                  searchHint: 'Cari agenda atau tanggal...',
+                  onSearchChanged: (_) => setState(() {}),
+                  onClearSearch: () {
+                    _searchController.clear();
+                    setState(() {});
+                  },
+                )
+              else ...[
+                TextField(
+                  controller: _searchController,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    hintText: 'Cari agenda atau tanggal...',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    suffixIcon: _searchController.text.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() {});
+                            },
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: Colors.white,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(11),
+                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    ),
                   ),
-                  DesktopFilterOption(
-                    value: 'libur',
-                    label: 'Hari Libur',
-                    count: holidayCount,
+                ),
+                const SizedBox(height: 10),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final (String val, String lbl, int cnt) in <(String, String, int)>[
+                        ('semua', 'Semua', allEvents.length),
+                        ('libur', 'Hari Libur', holidayCount),
+                        ('ujian', 'Ujian', examCount),
+                        ('kegiatan', 'Kegiatan', activityCount),
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text('$lbl ($cnt)'),
+                            selected: _selectedFilter == val,
+                            showCheckmark: false,
+                            onSelected: (_) =>
+                                setState(() => _selectedFilter = val),
+                          ),
+                        ),
+                    ],
                   ),
-                  DesktopFilterOption(
-                    value: 'ujian',
-                    label: 'Ujian',
-                    count: examCount,
-                  ),
-                  DesktopFilterOption(
-                    value: 'kegiatan',
-                    label: 'Kegiatan',
-                    count: allEvents.length - holidayCount,
-                  ),
-                ],
-                selectedValue: _selectedFilter,
-                onSelected: (v) => setState(() => _selectedFilter = v),
-                searchController: _searchController,
-                searchHint: 'Cari agenda atau tanggal...',
-                onSearchChanged: (_) => setState(() {}),
-                onClearSearch: () {
-                  _searchController.clear();
-                  setState(() {});
-                },
-              ),
+                ),
+              ],
               const SizedBox(height: 14),
               if (isDesktop)
                 DesktopDataTableCard(
                   emptyTitle: 'Belum ada agenda pada kalender akademik',
                   emptySubtitle:
-                      'Tambahkan agenda melalui formulir di samping atau klik "Isi Kalender Standar 2026/2027".',
+                      'Tambahkan agenda melalui formulir di samping atau sinkronkan kalender standar.',
                   emptyIcon: Icons.calendar_month_rounded,
                   columns: const [
                     DesktopTableColumn(label: 'Agenda & Keterangan', flex: 3),
@@ -700,7 +807,8 @@ class _AdminAcademicCalendarScreenState
                           value: '${allEvents.length}',
                           icon: Icons.calendar_month_rounded,
                           iconTone: Velora3DIconTone.primary,
-                          subtitle: 'Tahun Ajaran 2026/2027',
+                          subtitle:
+                              'Tahun Ajaran ${AcademicYearHelper.getCurrentAcademicYear()}',
                         ),
                       ),
                       SizedBox(

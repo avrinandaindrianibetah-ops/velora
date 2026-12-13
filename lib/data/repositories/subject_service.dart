@@ -86,7 +86,7 @@ class SubjectService {
     );
   }
 
-  /// Perbarui data mata pelajaran.
+  /// Perbarui data mata pelajaran sekaligus menyinkronkan jadwal terkait jika nama berubah.
   static Future<void> updateSubject({
     required String docId,
     required String nama,
@@ -108,6 +108,12 @@ class SubjectService {
       throw Exception('Mata pelajaran "$cleanName" sudah terdaftar.');
     }
 
+    final DocumentSnapshot oldSnap = await _collection.doc(docId).get();
+    final Map<String, dynamic> oldData =
+        oldSnap.data() as Map<String, dynamic>? ?? <String, dynamic>{};
+    final String oldName =
+        (oldData['nama'] ?? oldData['nama_mapel'] ?? '').toString().trim();
+
     await _collection.doc(docId).update({
       'nama': cleanName,
       'nama_lower': normalized,
@@ -117,19 +123,89 @@ class SubjectService {
       'updated_at': FieldValue.serverTimestamp(),
     });
 
+    if (oldName.isNotEmpty && oldName != cleanName) {
+      final FirebaseFirestore db = FirebaseFirestore.instance;
+      final QuerySnapshot<Map<String, dynamic>> mapelSnap = await db
+          .collection('schedules')
+          .where('mapel', isEqualTo: oldName)
+          .get();
+      final QuerySnapshot<Map<String, dynamic>> subjectSnap = await db
+          .collection('schedules')
+          .where('subject', isEqualTo: oldName)
+          .get();
+      final Map<String, DocumentReference<Map<String, dynamic>>> toUpdate =
+          <String, DocumentReference<Map<String, dynamic>>>{};
+      for (final d in mapelSnap.docs) {
+        toUpdate[d.id] = d.reference;
+      }
+      for (final d in subjectSnap.docs) {
+        toUpdate[d.id] = d.reference;
+      }
+      if (toUpdate.isNotEmpty) {
+        WriteBatch batch = db.batch();
+        int ops = 0;
+        for (final ref in toUpdate.values) {
+          batch.update(ref, <String, dynamic>{
+            'mapel': cleanName,
+            'subject': cleanName,
+            'updated_at': FieldValue.serverTimestamp(),
+          });
+          ops++;
+          if (ops >= 400) {
+            await batch.commit();
+            batch = db.batch();
+            ops = 0;
+          }
+        }
+        if (ops > 0) await batch.commit();
+      }
+    }
+
     await _writeAuditLog(
       action: 'Memperbarui mata pelajaran $cleanName',
       badge: 'Ubah',
     );
   }
 
-  /// Hapus mata pelajaran dari koleksi Firestore.
+  /// Hapus mata pelajaran dari koleksi Firestore secara aman (dicegah jika masih dipakai jadwal).
   static Future<void> deleteSubject(String docId, {String nama = ''}) async {
+    String targetName = nama.trim();
+    if (targetName.isEmpty) {
+      final DocumentSnapshot snap = await _collection.doc(docId).get();
+      final Map<String, dynamic> data =
+          snap.data() as Map<String, dynamic>? ?? <String, dynamic>{};
+      targetName =
+          (data['nama'] ?? data['nama_mapel'] ?? '').toString().trim();
+    }
+
+    if (targetName.isNotEmpty) {
+      final FirebaseFirestore db = FirebaseFirestore.instance;
+      final QuerySnapshot<Map<String, dynamic>> usedByMapel = await db
+          .collection('schedules')
+          .where('mapel', isEqualTo: targetName)
+          .limit(1)
+          .get();
+      final QuerySnapshot<Map<String, dynamic>> usedBySubject =
+          usedByMapel.docs.isEmpty
+              ? await db
+                  .collection('schedules')
+                  .where('subject', isEqualTo: targetName)
+                  .limit(1)
+                  .get()
+              : usedByMapel;
+      if (usedBySubject.docs.isNotEmpty) {
+        throw Exception(
+          'Mata pelajaran "$targetName" masih digunakan di Jadwal Pelajaran. '
+          'Ubah atau hapus jadwal terkait terlebih dahulu.',
+        );
+      }
+    }
+
     await _collection.doc(docId).delete();
 
     await _writeAuditLog(
-      action: nama.trim().isNotEmpty
-          ? 'Menghapus mata pelajaran ${nama.trim()}'
+      action: targetName.isNotEmpty
+          ? 'Menghapus mata pelajaran $targetName'
           : 'Menghapus mata pelajaran',
       badge: 'Hapus',
     );
@@ -181,10 +257,6 @@ class SubjectService {
     await batch.commit();
     return missingSubjects.length;
   }
-
-  /// Alias kompatibel untuk mengisi mata pelajaran standar yang belum ada.
-  static Future<int> seedDefaultSubjectsIfEmpty() =>
-      ensureDefaultSubjectsExist();
 
   static Future<void> _writeAuditLog({
     required String action,

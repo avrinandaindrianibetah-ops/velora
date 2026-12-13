@@ -42,11 +42,20 @@ class _TeacherEmergencyQrScreenState extends State<TeacherEmergencyQrScreen> {
 
   late EmergencyQrToken _activeToken;
   Timer? _ticker;
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _presensiStream;
 
   @override
   void initState() {
     super.initState();
     _activeToken = _buildCurrentToken();
+    if (widget.isSessionOnline &&
+        !_activeToken.sessionId.startsWith('offline_qr_')) {
+      _presensiStream = FirebaseFirestore.instance
+          .collection('sessions')
+          .doc(_activeToken.sessionId)
+          .collection('presensi')
+          .snapshots();
+    }
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() {
@@ -194,15 +203,15 @@ class _TeacherEmergencyQrScreenState extends State<TeacherEmergencyQrScreen> {
     final Widget infoColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (isOnlineSession)
+        if (isOnlineSession && _presensiStream != null)
           StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: FirebaseFirestore.instance
-                .collection('sessions')
-                .doc(_activeToken.sessionId)
-                .collection('presensi')
-                .snapshots(),
+            stream: _presensiStream,
             builder: (context, snapshot) {
-              final int count = snapshot.data?.docs.length ?? 0;
+              final int count = (snapshot.data?.docs ?? const []).where((doc) {
+                final String st =
+                    (doc.data()['status'] ?? '').toString().trim().toLowerCase();
+                return st == 'hadir' || st == 'terlambat';
+              }).length;
               return Container(
                 margin: const EdgeInsets.only(bottom: 14),
                 padding: const EdgeInsets.symmetric(

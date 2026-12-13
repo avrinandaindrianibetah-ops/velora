@@ -508,7 +508,6 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
                             value: '$totalPerangkat',
                             icon: Icons.smartphone_rounded,
                             iconColor: const Color(0xFF1769D2),
-                            bgColor: const Color(0xFFEAF2FF),
                             isSelected: _selectedStatusFilter == 'Semua',
                             onTap: () =>
                                 setState(() => _selectedStatusFilter = 'Semua'),
@@ -521,7 +520,6 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
                             value: '$aktifDevicesCount',
                             icon: Icons.check_circle_rounded,
                             iconColor: const Color(0xFF19B77A),
-                            bgColor: const Color(0xFFE1F7EE),
                             isSelected: _selectedStatusFilter == 'Aktif',
                             onTap: () =>
                                 setState(() => _selectedStatusFilter = 'Aktif'),
@@ -534,7 +532,6 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
                             value: '$belumTertautCount',
                             icon: Icons.power_settings_new_rounded,
                             iconColor: const Color(0xFF64748B),
-                            bgColor: const Color(0xFFF1F5F9),
                             isSelected: _selectedStatusFilter == 'Tidak Aktif',
                             onTap: () => setState(
                               () => _selectedStatusFilter = 'Tidak Aktif',
@@ -1013,7 +1010,6 @@ class _AdminDevicesScreenState extends State<AdminDevicesScreen> {
     required String value,
     required IconData icon,
     required Color iconColor,
-    required Color bgColor,
     required bool isSelected,
     required VoidCallback onTap,
   }) {

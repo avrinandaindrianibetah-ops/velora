@@ -222,8 +222,14 @@ class AuthGate extends StatelessWidget {
     if (lower.contains('operator')) {
       return 'operator';
     }
-    if (lower.contains('kepsek') || lower.contains('wakasek')) {
+    if (lower.contains('wakasek')) {
+      return 'wakasek';
+    }
+    if (lower.contains('kepsek')) {
       return 'kepsek';
+    }
+    if (lower.contains('ortu') || lower.contains('wali')) {
+      return 'ortu';
     }
     if (lower.contains('guru') ||
         lower.contains('dosen') ||
@@ -235,25 +241,32 @@ class AuthGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<User?>(
-      stream: FirebaseAuth.instance.authStateChanges(),
-      initialData: initialUser,
-      builder: (context, authSnapshot) {
-        if (!hasResolvedInitialAuth &&
-            authSnapshot.connectionState == ConnectionState.waiting) {
-          return const Scaffold(
-            backgroundColor: Color(0xFF081636),
-            body: Center(
-              child: CircularProgressIndicator(color: Colors.white),
-            ),
-          );
-        }
+    return ValueListenableBuilder<bool>(
+      valueListenable: LoginScreen.isVerifyingLogin,
+      builder: (context, bool isVerifyingLogin, _) {
+        return StreamBuilder<User?>(
+          stream: FirebaseAuth.instance.authStateChanges(),
+          initialData: initialUser,
+          builder: (context, authSnapshot) {
+            if (!hasResolvedInitialAuth &&
+                authSnapshot.connectionState == ConnectionState.waiting) {
+              return const Scaffold(
+                backgroundColor: Color(0xFF081636),
+                body: Center(
+                  child: CircularProgressIndicator(color: Colors.white),
+                ),
+              );
+            }
 
-        final User? currentUser = authSnapshot.data;
-        if (currentUser == null) {
-          NotificationService.stopListening();
-          return const LoginScreen(key: ValueKey<String>('login_screen'));
-        }
+            final User? currentUser = authSnapshot.data;
+            // Tahan transisi ke Dashboard selama LoginScreen masih memverifikasi
+            // status akun & penguncian perangkat agar dialog penolakan tidak ter-unmount.
+            if (currentUser == null || isVerifyingLogin) {
+              if (currentUser == null) {
+                NotificationService.stopListening();
+              }
+              return const LoginScreen(key: ValueKey<String>('login_screen'));
+            }
 
         final DocumentSnapshot<Map<String, dynamic>>? seedUserDoc =
             (initialUserDoc != null && initialUserDoc!.id == currentUser.uid)
@@ -381,6 +394,8 @@ class AuthGate extends StatelessWidget {
                 key: ValueKey<String>('siswa_${currentUser.uid}'),
               ),
             );
+          },
+        );
           },
         );
       },

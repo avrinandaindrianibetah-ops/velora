@@ -501,8 +501,9 @@ class LocalQueueService {
               .set(payload, SetOptions(merge: true))
               .timeout(const Duration(seconds: 8));
 
-          if (!sessionId.startsWith('sesi_') &&
-              !sessionId.startsWith('offline_qr_')) {
+          // Hanya lewati subkoleksi sesi untuk ID sintetis `offline_qr_` yang tidak
+          // memiliki dokumen `sessions/{id}`; sesi reguler (`sesi_...`) wajib ditulis.
+          if (sessionId.isNotEmpty && !sessionId.startsWith('offline_qr_')) {
             await firestore
                 .collection('sessions')
                 .doc(sessionId)

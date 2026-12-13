@@ -297,14 +297,16 @@ class DeviceBindingService {
       }
 
       if (defaultTargetPlatform == TargetPlatform.iOS) {
+        final CurrentDeviceInfo? cached = await _readCachedDeviceInfo();
+        if (cached != null && cached.deviceId.startsWith('VELORA-IOS-')) {
+          return cached;
+        }
         String vendorId = '';
         String modelName = 'Perangkat iOS';
-        String sysVersion = '';
         try {
           final IosDeviceInfo iosInfo = await deviceInfo.iosInfo
               .timeout(const Duration(seconds: 3));
           vendorId = _sanitizeToken(iosInfo.identifierForVendor);
-          sysVersion = _sanitizeToken(iosInfo.systemVersion);
           final String cleanName = _sanitizeToken(iosInfo.name);
           final String cleanModel = _sanitizeToken(iosInfo.model);
           if (cleanName.isNotEmpty) {
@@ -315,7 +317,8 @@ class DeviceBindingService {
         } catch (_) {
           // Gunakan fallback aman berbasis installId
         }
-        final String seed = 'IOS|$vendorId|$modelName|$sysVersion|$installId';
+        // Tidak menyertakan systemVersion agar pembaruan minor iOS tidak mengubah ID perangkat.
+        final String seed = 'IOS|$vendorId|$modelName|$installId';
         final CurrentDeviceInfo info = CurrentDeviceInfo(
           deviceId: 'VELORA-IOS-${_stableHashHex(seed)}',
           deviceName: modelName,

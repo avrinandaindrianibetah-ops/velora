@@ -112,7 +112,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
       String foundStudentClass = '-';
       String foundStudentNisn = resolvedNisn;
 
-      // 1. Coba tautan langsung berdasarkan child_uid jika sudah tersimpan
+      // 1. Coba tautan langsung berdasarkan child_uid jika sudah tersimpan dan NISN masih cocok
       if (resolvedChildUid.isNotEmpty) {
         final DocumentSnapshot<Map<String, dynamic>> directChildDoc =
             await FirebaseFirestore.instance
@@ -123,7 +123,16 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
           final Map<String, dynamic> sData = directChildDoc.data()!;
           final String role =
               (sData['role'] ?? '').toString().trim().toLowerCase();
-          if (role.isEmpty || role == 'siswa') {
+          final String childNisn = _firstNonEmpty(<dynamic>[
+            sData['nisn_nip'],
+            sData['nis_nip'],
+            sData['nisn'],
+            sData['nis'],
+          ]);
+          final bool nisnStillMatches = resolvedNisn.isEmpty ||
+              childNisn.isEmpty ||
+              childNisn == resolvedNisn;
+          if ((role.isEmpty || role == 'siswa') && nisnStillMatches) {
             foundStudentId = directChildDoc.id;
             foundStudentName = _firstNonEmpty(<dynamic>[
               sData['nama_lengkap'],
@@ -135,12 +144,6 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                 ? (ClassService.normalizeToStandardClassName(rawClass) ??
                     rawClass)
                 : '-';
-            final String childNisn = _firstNonEmpty(<dynamic>[
-              sData['nisn_nip'],
-              sData['nis_nip'],
-              sData['nisn'],
-              sData['nis'],
-            ]);
             if (childNisn.isNotEmpty) {
               foundStudentNisn = childNisn;
             }
@@ -273,6 +276,25 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
             tooltip: 'Muat ulang data anak',
             icon: const Icon(Icons.refresh_rounded, color: Colors.white),
             onPressed: _loadParentAndStudentData,
+          )
+        else
+          IconButton(
+            tooltip: 'Pengaturan & Keluar Akun',
+            icon: const Icon(Icons.settings_outlined, color: Colors.white),
+            onPressed: () {
+              Navigator.of(context, rootNavigator: true).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SettingsMenuScreen(
+                    role: 'ortu',
+                    uid: _parentUid,
+                    nama: _parentName,
+                    extraInfo: _studentId.isNotEmpty
+                        ? 'Wali dari $_studentName ($_studentClass)'
+                        : 'Orang Tua / Wali',
+                  ),
+                ),
+              );
+            },
           ),
       ],
     );
@@ -748,7 +770,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Pengajuan ini otomatis ditandai "Terverifikasi Orang Tua ($_parentName)" untuk $_studentName ($_studentClass).',
+                      'Pengajuan atas nama $_studentName ($_studentClass) dari akun Orang Tua ($_parentName) akan dikirim ke sekolah untuk verifikasi.',
                       style: AppTypography.supporting(
                         fontSize: 12.5,
                         color: AppTypography.inkMuted,
@@ -773,8 +795,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                       maxLines: 3,
                       decoration: const InputDecoration(
                         labelText: 'Keterangan Orang Tua',
-                        hintText:
-                            'Contoh: Anak sedang demam tinggi dan beristirahat di rumah',
+                        hintText: 'Tuliskan alasan ketidakhadiran anak secara singkat',
                       ),
                     ),
                   ],
@@ -805,6 +826,37 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                                 AcademicCalendarService.todayWitaDateKey();
                             final FirebaseFirestore db =
                                 FirebaseFirestore.instance;
+                            // Cegah pengajuan ganda untuk tanggal yang sama bila masih Menunggu/Disetujui
+                            final QuerySnapshot<Map<String, dynamic>> existing =
+                                await db
+                                    .collection('izin')
+                                    .where('siswa_id', isEqualTo: _studentId)
+                                    .where('tanggalKey', isEqualTo: todayKey)
+                                    .get();
+                            final bool hasActiveLeaveToday = existing.docs.any((d) {
+                              final String verif = (d.data()['status_verifikasi'] ??
+                                      d.data()['statusVerifikasi'] ??
+                                      d.data()['status_pengajuan'] ??
+                                      'Menunggu')
+                                  .toString()
+                                  .trim()
+                                  .toLowerCase();
+                              return verif != 'ditolak';
+                            });
+                            if (hasActiveLeaveToday) {
+                              setLocal(() => isSaving = false);
+                              if (ctx.mounted) {
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Pengajuan izin/sakit untuk hari ini sudah tercatat dan sedang diproses.',
+                                    ),
+                                    backgroundColor: orangeWarning,
+                                  ),
+                                );
+                              }
+                              return;
+                            }
                             final DocumentReference<Map<String, dynamic>>
                                 izinRef = db.collection('izin').doc();
                             final DocumentReference<Map<String, dynamic>>
@@ -826,6 +878,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                               'jenis': jenis,
                               'mataPelajaran': 'Seharian (Semua Mapel)',
                               'pengajuan_harian': true,
+                              'pengajuan_izin': true,
                               'alasan': fullReason,
                               'submitted_by_parent': true,
                               'parent_uid': _parentUid,
@@ -847,6 +900,8 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                               'kelas': _studentClass,
                               'status': jenis,
                               'mataPelajaran': 'Seharian (Semua Mapel)',
+                              'pengajuan_harian': true,
+                              'pengajuan_izin': true,
                               'alasan': fullReason,
                               'submitted_by_parent': true,
                               'status_verifikasi': 'Menunggu',
@@ -864,7 +919,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
                                 content: Text(
-                                  'Pengajuan Izin/Sakit anak terkirim ke Wali Kelas & Admin.',
+                                  'Pengajuan Izin/Sakit anak terkirim untuk verifikasi Administrator sekolah.',
                                 ),
                                 backgroundColor: greenSuccess,
                               ),
@@ -905,7 +960,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
           icon: Icons.medical_information_outlined,
           tone: Velora3DIconTone.warning,
           title: 'Ajukan Izin / Sakit Anak',
-          subtitle: 'Langsung dari akun Orang Tua (Terverifikasi)',
+          subtitle: 'Kirim surat keterangan ketidakhadiran ke sekolah',
           compact: true,
           onTap: _showParentLeaveRequestDialog,
         ),
@@ -1384,6 +1439,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
     const List<String> filters = <String>[
       'Semua',
       'Hadir',
+      'Terlambat',
       'Izin',
       'Sakit',
       'Alpa',
@@ -1391,12 +1447,12 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
     final List<StudentAttendanceEntry> filtered =
         _selectedHistoryFilter == 'Semua'
             ? summary.entries
-            : summary.entries
-                .where(
-                  (StudentAttendanceEntry e) =>
-                      e.status == _selectedHistoryFilter,
-                )
-                .toList();
+            : summary.entries.where((StudentAttendanceEntry e) {
+                if (_selectedHistoryFilter == 'Terlambat') {
+                  return e.isLate || e.status == 'Terlambat';
+                }
+                return e.status == _selectedHistoryFilter;
+              }).toList();
 
     return ResponsivePageContainer(
       type: ResponsivePageWidth.wide,

@@ -33,21 +33,44 @@ class _EwsFollowUpScreenState extends State<EwsFollowUpScreen> {
   final TextEditingController _parentPhoneCtrl = TextEditingController();
   final TextEditingController _noteCtrl = TextEditingController();
 
+  static const List<String> _warningLevels = <String>[
+    'Pemantauan Rutin',
+    'SP 1 / Pembinaan Wali Kelas',
+    'SP 2 / Surat Panggilan Orang Tua',
+  ];
+
   late String _status;
   late String _warningLevel;
+  late final Stream<EwsCaseRecord?> _caseStream;
   bool _initializedFromRemote = false;
   bool _isSaving = false;
   bool _isExportingPdf = false;
   String _actorName = 'Wali Kelas / BK';
 
+  String _sanitizeWarningLevel(String raw) {
+    final String clean = raw.trim();
+    if (_warningLevels.contains(clean)) return clean;
+    final String lower = clean.toLowerCase();
+    if (lower.contains('sp 2') || lower.contains('panggilan')) {
+      return _warningLevels[2];
+    }
+    if (lower.contains('sp 1') || lower.contains('wali')) {
+      return _warningLevels[1];
+    }
+    return _warningLevels.first;
+  }
+
   @override
   void initState() {
     super.initState();
     _status = EwsFollowUpStatus.monitored;
-    _warningLevel = EwsCounselingService.recommendedWarningLevel(
-      attendancePercent: widget.student.attendancePercent,
-      alpaCount: widget.student.alpa,
+    _warningLevel = _sanitizeWarningLevel(
+      EwsCounselingService.recommendedWarningLevel(
+        attendancePercent: widget.student.attendancePercent,
+        alpaCount: widget.student.alpa,
+      ),
     );
+    _caseStream = EwsCounselingService.streamCase(widget.student.studentUid);
     UserFieldHelper.fetchCurrentActorName().then((String name) {
       if (mounted) setState(() => _actorName = name);
     });
@@ -70,7 +93,9 @@ class _EwsFollowUpScreenState extends State<EwsFollowUpScreen> {
         _status = EwsFollowUpStatus.all.contains(record.status)
             ? record.status
             : EwsFollowUpStatus.monitored;
-        if (record.warningLevel.isNotEmpty) _warningLevel = record.warningLevel;
+        if (record.warningLevel.isNotEmpty) {
+          _warningLevel = _sanitizeWarningLevel(record.warningLevel);
+        }
         if (_parentNameCtrl.text.isEmpty) {
           _parentNameCtrl.text = record.parentName;
         }
@@ -257,7 +282,7 @@ class _EwsFollowUpScreenState extends State<EwsFollowUpScreen> {
         ],
       ),
       body: StreamBuilder<EwsCaseRecord?>(
-        stream: EwsCounselingService.streamCase(s.studentUid),
+        stream: _caseStream,
         builder: (
           BuildContext context,
           AsyncSnapshot<EwsCaseRecord?> snap,
@@ -312,7 +337,10 @@ class _EwsFollowUpScreenState extends State<EwsFollowUpScreen> {
                 const SizedBox(height: 16),
                 VeloraFormFieldRow(
                   left: DropdownButtonFormField<String>(
-                    initialValue: _status,
+                    key: ValueKey<String>('ews_status_$_status'),
+                    initialValue: EwsFollowUpStatus.all.contains(_status)
+                        ? _status
+                        : EwsFollowUpStatus.monitored,
                     decoration: const InputDecoration(
                       labelText: 'Tahap Penanganan Kasus',
                       prefixIcon: Icon(Icons.flag_outlined),
@@ -330,16 +358,13 @@ class _EwsFollowUpScreenState extends State<EwsFollowUpScreen> {
                     },
                   ),
                   right: DropdownButtonFormField<String>(
-                    initialValue: _warningLevel,
+                    key: ValueKey<String>('ews_warn_$_warningLevel'),
+                    initialValue: _sanitizeWarningLevel(_warningLevel),
                     decoration: const InputDecoration(
                       labelText: 'Tingkat Pembinaan',
                       prefixIcon: Icon(Icons.gavel_rounded),
                     ),
-                    items: const <String>[
-                      'Pemantauan Rutin',
-                      'SP 1 / Pembinaan Wali Kelas',
-                      'SP 2 / Surat Panggilan Orang Tua',
-                    ]
+                    items: _warningLevels
                         .map(
                           (lv) => DropdownMenuItem<String>(
                             value: lv,

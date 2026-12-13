@@ -45,22 +45,58 @@ class _GatePassScreenState extends State<GatePassScreen> {
       alreadyWita: true,
     ),
   );
-  final TextEditingController _returnTimeCtrl = TextEditingController(
-    text: '12:00',
-  );
+  final TextEditingController _returnTimeCtrl = TextEditingController();
   final TextEditingController _qrVerifyCtrl = TextEditingController();
 
   String _category = GatePassService.categories.first;
+  String _staffStatusFilter = 'semua';
   bool _isEarlyDismissal = true;
   bool _isSubmitting = false;
+  String? _busyPassId;
   String _resolvedActorName = 'Petugas Sekolah';
+  late final Stream<List<GatePassRecord>> _passesStream;
 
   @override
   void initState() {
     super.initState();
+    final String uid = widget.studentUid.trim().isNotEmpty
+        ? widget.studentUid.trim()
+        : (FirebaseAuth.instance.currentUser?.uid ?? '');
+    _passesStream = widget.staffMode
+        ? GatePassService.streamAllGatePasses()
+        : GatePassService.streamForStudent(uid);
     UserFieldHelper.fetchCurrentActorName().then((String name) {
       if (mounted) setState(() => _resolvedActorName = name);
     });
+  }
+
+  Future<void> _runStaffAction({
+    required String passId,
+    required Future<void> Function() action,
+    required String successMessage,
+  }) async {
+    if (_busyPassId != null) return;
+    setState(() => _busyPassId = passId);
+    try {
+      await action();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(successMessage),
+          backgroundColor: const Color(0xFF059669),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal memproses Gate Pass: $e'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busyPassId = null);
+    }
   }
 
   @override
@@ -103,41 +139,51 @@ class _GatePassScreenState extends State<GatePassScreen> {
       );
       return;
     }
-    if (match.status == GatePassStatus.approved) {
-      await GatePassService.markGatePassScanned(
-        pass: match,
-        markReturned: false,
-        officerName: _actorName,
-      );
-      _qrVerifyCtrl.clear();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('QR Sah — ${match.studentName} dicatat keluar gerbang.'),
-          backgroundColor: const Color(0xFF059669),
-        ),
-      );
-    } else if (match.status == GatePassStatus.exited && !match.isEarlyDismissal) {
-      await GatePassService.markGatePassScanned(
-        pass: match,
-        markReturned: true,
-        officerName: _actorName,
-      );
-      _qrVerifyCtrl.clear();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('QR Sah — ${match.studentName} dicatat kembali ke sekolah.'),
-          backgroundColor: const Color(0xFF059669),
-        ),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'QR terverifikasi milik ${match.studentName} (Status saat ini: ${match.status}).',
+    try {
+      if (match.status == GatePassStatus.approved) {
+        await GatePassService.markGatePassScanned(
+          pass: match,
+          markReturned: false,
+          officerName: _actorName,
+        );
+        _qrVerifyCtrl.clear();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('QR Sah — ${match.studentName} dicatat keluar gerbang.'),
+            backgroundColor: const Color(0xFF059669),
           ),
-          backgroundColor: _navy,
+        );
+      } else if (match.status == GatePassStatus.exited && !match.isEarlyDismissal) {
+        await GatePassService.markGatePassScanned(
+          pass: match,
+          markReturned: true,
+          officerName: _actorName,
+        );
+        _qrVerifyCtrl.clear();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('QR Sah — ${match.studentName} dicatat kembali ke sekolah.'),
+            backgroundColor: const Color(0xFF059669),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'QR terverifikasi milik ${match.studentName} (Status saat ini: ${match.status}).',
+            ),
+            backgroundColor: _navy,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal memverifikasi QR Gate Pass: $e'),
+          backgroundColor: const Color(0xFFDC2626),
         ),
       );
     }
@@ -148,6 +194,15 @@ class _GatePassScreenState extends State<GatePassScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Jelaskan alasan izin keluar minimal 5 karakter.'),
+          backgroundColor: Color(0xFFB45309),
+        ),
+      );
+      return;
+    }
+    if (!_isEarlyDismissal && _returnTimeCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Isi estimasi jam kembali (WITA) untuk izin sementara.'),
           backgroundColor: Color(0xFFB45309),
         ),
       );
@@ -173,12 +228,21 @@ class _GatePassScreenState extends State<GatePassScreen> {
       );
       if (!mounted) return;
       _reasonCtrl.clear();
+      _returnTimeCtrl.clear();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
             'Permohonan Digital Gate Pass terkirim. Menunggu persetujuan Guru Piket / Wali Kelas.',
           ),
           backgroundColor: Color(0xFF059669),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mengirim permohonan Gate Pass: $e'),
+          backgroundColor: const Color(0xFFDC2626),
         ),
       );
     } finally {
@@ -325,8 +389,7 @@ class _GatePassScreenState extends State<GatePassScreen> {
             maxLines: 3,
             decoration: const InputDecoration(
               labelText: 'Keterangan Lengkap',
-              hintText:
-                  'Contoh: Demam di UKS dan dijemput orang tua / Mengikuti lomba OSN',
+              hintText: 'Tuliskan keperluan izin keluar atau penjemput secara jelas',
             ),
           ),
           VeloraFormActionFooter(
@@ -352,13 +415,6 @@ class _GatePassScreenState extends State<GatePassScreen> {
   @override
   Widget build(BuildContext context) {
     final bool isDesktop = ResponsiveLayout.isDesktop(context);
-    final String uid = widget.studentUid.trim().isNotEmpty
-        ? widget.studentUid.trim()
-        : (FirebaseAuth.instance.currentUser?.uid ?? '');
-
-    final Stream<List<GatePassRecord>> stream = widget.staffMode
-        ? GatePassService.streamAllGatePasses()
-        : GatePassService.streamForStudent(uid);
 
     return Scaffold(
       backgroundColor: _bg,
@@ -371,152 +427,212 @@ class _GatePassScreenState extends State<GatePassScreen> {
             : 'Dispensasi keluar sementara atau pulang awal terverifikasi Orang Tua',
       ),
       body: StreamBuilder<List<GatePassRecord>>(
-        stream: stream,
+        stream: _passesStream,
         builder: (
           BuildContext context,
           AsyncSnapshot<List<GatePassRecord>> snap,
         ) {
-          final List<GatePassRecord> items =
+          final List<GatePassRecord> allItems =
               snap.data ?? const <GatePassRecord>[];
+          final List<GatePassRecord> items = widget.staffMode
+              ? allItems.where((p) {
+                  if (_staffStatusFilter == 'menunggu') {
+                    return p.status == GatePassStatus.pending;
+                  }
+                  if (_staffStatusFilter == 'disetujui') {
+                    return p.status == GatePassStatus.approved;
+                  }
+                  if (_staffStatusFilter == 'keluar') {
+                    return p.status == GatePassStatus.exited;
+                  }
+                  if (_staffStatusFilter == 'selesai') {
+                    return p.status == GatePassStatus.returned ||
+                        p.status == GatePassStatus.rejected;
+                  }
+                  return true;
+                }).toList()
+              : allItems;
 
-          final Widget listTable = DesktopDataTableCard(
-            emptyTitle: 'Belum ada permohonan Digital Gate Pass',
-            emptySubtitle: widget.staffMode
-                ? 'Permohonan izin keluar sementara atau pulang awal dari siswa tampil di sini.'
-                : 'Ajukan izin keluar jika memiliki dispensasi lomba atau izin UKS.',
-            emptyIcon: Icons.directions_walk_rounded,
-            columns: [
-              const DesktopTableColumn(label: 'Siswa & Keperluan', flex: 3),
-              const DesktopTableColumn(label: 'Jam & Tanggal', flex: 2),
-              const DesktopTableColumn(label: 'Status', flex: 2),
-              DesktopTableColumn(
-                label: 'Aksi',
-                fixedWidth: widget.staffMode ? 190 : 120,
-                alignment: Alignment.centerRight,
-              ),
-            ],
-            rows: items.map((pass) {
-              return DesktopTableRowData(
-                cells: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '${pass.studentName} (${pass.studentClass})',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.cardTitle(
-                          fontSize: 13.5,
-                          color: AppTypography.inkHeading,
-                        ),
-                      ),
-                      Text(
-                        '${pass.category} • ${pass.reason}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.supporting(
-                          fontSize: 12,
-                          color: AppTypography.inkMuted,
-                        ),
-                      ),
-                    ],
+          final Widget listTable = LayoutBuilder(
+            builder: (BuildContext ctx, BoxConstraints constraints) {
+              final Widget table = DesktopDataTableCard(
+                emptyTitle: 'Belum ada permohonan Digital Gate Pass',
+                emptySubtitle: widget.staffMode
+                    ? 'Permohonan izin keluar sementara atau pulang awal dari siswa tampil di sini.'
+                    : 'Ajukan izin keluar jika memiliki dispensasi lomba atau izin UKS.',
+                emptyIcon: Icons.directions_walk_rounded,
+                columns: [
+                  const DesktopTableColumn(label: 'Siswa & Keperluan', flex: 3),
+                  const DesktopTableColumn(label: 'Jam & Tanggal', flex: 2),
+                  const DesktopTableColumn(label: 'Status', flex: 2),
+                  DesktopTableColumn(
+                    label: 'Aksi',
+                    fixedWidth: widget.staffMode ? 190 : 120,
+                    alignment: Alignment.centerRight,
                   ),
-                  Text(
-                    '${pass.tanggalKey}\n${pass.exitTimeTarget} → ${pass.returnTimeTarget}',
-                    style: AppTypography.supporting(
-                      fontSize: 12,
-                      color: AppTypography.inkBody,
-                    ),
-                  ),
-                  DesktopStatusDot(
-                    label: pass.status,
-                    color: _statusColor(pass.status),
-                  ),
-                  if (widget.staffMode)
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      alignment: WrapAlignment.end,
-                      children: [
-                        if (pass.status == GatePassStatus.pending) ...[
-                          FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: const Color(0xFF059669),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              minimumSize: Size.zero,
-                            ),
-                            onPressed: () => GatePassService.approveGatePass(
-                              pass: pass,
-                              approverName: _actorName,
-                            ),
-                            child: const Text('Setujui'),
-                          ),
-                          TextButton(
-                            onPressed: () => GatePassService.rejectGatePass(
-                              passId: pass.id,
-                              actorName: _actorName,
-                              studentUid: pass.studentUid,
-                              category: pass.category,
-                            ),
-                            style: TextButton.styleFrom(
-                              foregroundColor: const Color(0xFFDC2626),
-                              minimumSize: Size.zero,
-                            ),
-                            child: const Text('Tolak'),
-                          ),
-                        ] else if (pass.status == GatePassStatus.approved)
-                          OutlinedButton(
-                            onPressed: () =>
-                                GatePassService.markGatePassScanned(
-                              pass: pass,
-                              markReturned: false,
-                              officerName: _actorName,
-                            ),
-                            child: const Text('Catat Keluar'),
-                          )
-                        else if (pass.status == GatePassStatus.exited &&
-                            !pass.isEarlyDismissal)
-                          OutlinedButton(
-                            onPressed: () =>
-                                GatePassService.markGatePassScanned(
-                              pass: pass,
-                              markReturned: true,
-                              officerName: _actorName,
-                            ),
-                            child: const Text('Catat Kembali'),
-                          )
-                        else
+                ],
+                rows: items.map((pass) {
+                  final bool isBusy = _busyPassId == pass.id;
+                  return DesktopTableRowData(
+                    cells: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
                           Text(
-                            pass.verifiedExitWita.isNotEmpty
-                                ? 'Keluar ${pass.verifiedExitWita}'
-                                : '-',
+                            '${pass.studentName} (${pass.studentClass})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.cardTitle(
+                              fontSize: 13.5,
+                              color: AppTypography.inkHeading,
+                            ),
+                          ),
+                          Text(
+                            '${pass.category} • ${pass.reason}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: AppTypography.supporting(
-                              fontSize: 11.5,
+                              fontSize: 12,
                               color: AppTypography.inkMuted,
                             ),
                           ),
-                      ],
-                    )
-                  else if (pass.canShowQr && pass.qrPayload.isNotEmpty)
-                    OutlinedButton.icon(
-                      onPressed: () => _showQrModal(pass),
-                      icon: const Icon(Icons.qr_code_rounded, size: 16),
-                      label: const Text('QR Pass'),
-                    )
-                  else
-                    Text(
-                      '-',
-                      style: AppTypography.supporting(
-                        color: AppTypography.inkMuted,
+                        ],
                       ),
-                    ),
-                ],
+                      Text(
+                        '${pass.tanggalKey}\n${pass.exitTimeTarget} → ${pass.returnTimeTarget}',
+                        style: AppTypography.supporting(
+                          fontSize: 12,
+                          color: AppTypography.inkBody,
+                        ),
+                      ),
+                      DesktopStatusDot(
+                        label: pass.status,
+                        color: _statusColor(pass.status),
+                      ),
+                      if (widget.staffMode)
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          alignment: WrapAlignment.end,
+                          children: [
+                            if (pass.status == GatePassStatus.pending) ...[
+                              FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFF059669),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  minimumSize: Size.zero,
+                                ),
+                                onPressed: isBusy
+                                    ? null
+                                    : () => _runStaffAction(
+                                          passId: pass.id,
+                                          action: () =>
+                                              GatePassService.approveGatePass(
+                                            pass: pass,
+                                            approverName: _actorName,
+                                          ),
+                                          successMessage:
+                                              'Gate Pass ${pass.studentName} disetujui.',
+                                        ),
+                                child: const Text('Setujui'),
+                              ),
+                              TextButton(
+                                onPressed: isBusy
+                                    ? null
+                                    : () => _runStaffAction(
+                                          passId: pass.id,
+                                          action: () =>
+                                              GatePassService.rejectGatePass(
+                                            passId: pass.id,
+                                            actorName: _actorName,
+                                            studentUid: pass.studentUid,
+                                            category: pass.category,
+                                          ),
+                                          successMessage:
+                                              'Gate Pass ${pass.studentName} ditolak.',
+                                        ),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: const Color(0xFFDC2626),
+                                  minimumSize: Size.zero,
+                                ),
+                                child: const Text('Tolak'),
+                              ),
+                            ] else if (pass.status == GatePassStatus.approved)
+                              OutlinedButton(
+                                onPressed: isBusy
+                                    ? null
+                                    : () => _runStaffAction(
+                                          passId: pass.id,
+                                          action: () => GatePassService
+                                              .markGatePassScanned(
+                                            pass: pass,
+                                            markReturned: false,
+                                            officerName: _actorName,
+                                          ),
+                                          successMessage:
+                                              '${pass.studentName} dicatat keluar gerbang.',
+                                        ),
+                                child: const Text('Catat Keluar'),
+                              )
+                            else if (pass.status == GatePassStatus.exited &&
+                                !pass.isEarlyDismissal)
+                              OutlinedButton(
+                                onPressed: isBusy
+                                    ? null
+                                    : () => _runStaffAction(
+                                          passId: pass.id,
+                                          action: () => GatePassService
+                                              .markGatePassScanned(
+                                            pass: pass,
+                                            markReturned: true,
+                                            officerName: _actorName,
+                                          ),
+                                          successMessage:
+                                              '${pass.studentName} dicatat kembali ke sekolah.',
+                                        ),
+                                child: const Text('Catat Kembali'),
+                              )
+                            else
+                              Text(
+                                pass.verifiedExitWita.isNotEmpty
+                                    ? 'Keluar ${pass.verifiedExitWita}'
+                                    : '-',
+                                style: AppTypography.supporting(
+                                  fontSize: 11.5,
+                                  color: AppTypography.inkMuted,
+                                ),
+                              ),
+                          ],
+                        )
+                      else if (pass.canShowQr && pass.qrPayload.isNotEmpty)
+                        OutlinedButton.icon(
+                          onPressed: () => _showQrModal(pass),
+                          icon: const Icon(Icons.qr_code_rounded, size: 16),
+                          label: const Text('QR Pass'),
+                        )
+                      else
+                        Text(
+                          '-',
+                          style: AppTypography.supporting(
+                            color: AppTypography.inkMuted,
+                          ),
+                        ),
+                    ],
+                  );
+                }).toList(),
               );
-            }).toList(),
+              if (constraints.maxWidth < 720) {
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(width: 720, child: table),
+                );
+              }
+              return table;
+            },
           );
 
           return SingleChildScrollView(
@@ -531,7 +647,7 @@ class _GatePassScreenState extends State<GatePassScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Container(
-                          margin: const EdgeInsets.only(bottom: 14),
+                          margin: const EdgeInsets.only(bottom: 12),
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             color: Colors.white,
@@ -549,7 +665,7 @@ class _GatePassScreenState extends State<GatePassScreen> {
                                     hintText: 'Tempel atau pindai kode VLRGP1|...',
                                     prefixIcon: Icon(Icons.qr_code_scanner_rounded),
                                   ),
-                                  onSubmitted: (_) => _verifyQrCode(items),
+                                  onSubmitted: (_) => _verifyQrCode(allItems),
                                 ),
                               ),
                               const SizedBox(width: 10),
@@ -561,8 +677,55 @@ class _GatePassScreenState extends State<GatePassScreen> {
                                     vertical: 14,
                                   ),
                                 ),
-                                onPressed: () => _verifyQrCode(items),
+                                onPressed: () => _verifyQrCode(allItems),
                                 child: const Text('Verifikasi'),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              ChoiceChip(
+                                label: Text('Semua (${allItems.length})'),
+                                selected: _staffStatusFilter == 'semua',
+                                onSelected: (_) => setState(
+                                    () => _staffStatusFilter = 'semua'),
+                              ),
+                              ChoiceChip(
+                                label: Text(
+                                  'Menunggu (${allItems.where((p) => p.status == GatePassStatus.pending).length})',
+                                ),
+                                selected: _staffStatusFilter == 'menunggu',
+                                onSelected: (_) => setState(
+                                    () => _staffStatusFilter = 'menunggu'),
+                              ),
+                              ChoiceChip(
+                                label: Text(
+                                  'Disetujui (${allItems.where((p) => p.status == GatePassStatus.approved).length})',
+                                ),
+                                selected: _staffStatusFilter == 'disetujui',
+                                onSelected: (_) => setState(
+                                    () => _staffStatusFilter = 'disetujui'),
+                              ),
+                              ChoiceChip(
+                                label: Text(
+                                  'Keluar (${allItems.where((p) => p.status == GatePassStatus.exited).length})',
+                                ),
+                                selected: _staffStatusFilter == 'keluar',
+                                onSelected: (_) => setState(
+                                    () => _staffStatusFilter = 'keluar'),
+                              ),
+                              ChoiceChip(
+                                label: Text(
+                                  'Selesai/Ditolak (${allItems.where((p) => p.status == GatePassStatus.returned || p.status == GatePassStatus.rejected).length})',
+                                ),
+                                selected: _staffStatusFilter == 'selesai',
+                                onSelected: (_) => setState(
+                                    () => _staffStatusFilter = 'selesai'),
                               ),
                             ],
                           ),

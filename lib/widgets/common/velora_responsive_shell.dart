@@ -235,10 +235,23 @@ class _VeloraResponsiveShellState extends State<VeloraResponsiveShell> {
 
   void _openHelpGuide() {
     final String roleKey = widget.roleBadge.toLowerCase();
-    final String guideRole =
-        roleKey.contains('admin') || roleKey.contains('operator')
-            ? 'admin'
-            : (roleKey.contains('guru') ? 'guru' : 'siswa');
+    final String guideRole;
+    if (roleKey.contains('admin') || roleKey.contains('operator')) {
+      guideRole = 'admin';
+    } else if (roleKey.contains('kepsek') ||
+        roleKey.contains('kepala') ||
+        roleKey.contains('wakasek') ||
+        roleKey.contains('pimpinan')) {
+      guideRole = 'kepsek';
+    } else if (roleKey.contains('ortu') ||
+        roleKey.contains('orang tua') ||
+        roleKey.contains('wali murid')) {
+      guideRole = 'ortu';
+    } else if (roleKey.contains('guru')) {
+      guideRole = 'guru';
+    } else {
+      guideRole = 'siswa';
+    }
     Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
         builder: (_) => HelpGuideScreen(role: guideRole),
@@ -678,6 +691,8 @@ class _VeloraResponsiveShellState extends State<VeloraResponsiveShell> {
     final String rawSub = (widget.activePageSubtitle ?? '').trim();
     final bool showSubtitle =
         rawSub.isNotEmpty && rawSub.toLowerCase() != 'sma negeri 2 tondano';
+    final bool hasDrawer = widget.sidebarSections.isNotEmpty;
+    final String initials = ProfileSharedWidgets.extractInitials(widget.userName);
 
     return Container(
       height: 60,
@@ -720,7 +735,7 @@ class _VeloraResponsiveShellState extends State<VeloraResponsiveShell> {
           ),
           if (widget.commandItems.isNotEmpty ||
               widget.includeDirectorySearch) ...[
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             IconButton(
               tooltip: 'Cari menu & fitur (Ctrl+K)',
               onPressed: _openCommandPalette,
@@ -731,11 +746,60 @@ class _VeloraResponsiveShellState extends State<VeloraResponsiveShell> {
               ),
             ),
           ],
-          const SizedBox(width: 8),
+          if (hasDrawer) ...[
+            const SizedBox(width: 4),
+            _VeloraHeaderUtilityButton(
+              icon: Icons.apps_rounded,
+              tooltip: _isModuleDrawerOpen
+                  ? 'Tutup Direktori Modul'
+                  : 'Buka Direktori Modul',
+              isActive: _isModuleDrawerOpen,
+              onTap: () =>
+                  setState(() => _isModuleDrawerOpen = !_isModuleDrawerOpen),
+            ),
+          ],
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: 'Panduan Penggunaan VELORA',
+            onPressed: _openHelpGuide,
+            icon: const Icon(
+              Icons.help_outline_rounded,
+              size: 20,
+              color: _navyPrimary,
+            ),
+          ),
+          const SizedBox(width: 6),
           VeloraLiveStatusPill(label: _witaClockLabel),
           if (widget.desktopTopBarActions.isNotEmpty) ...[
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             ...widget.desktopTopBarActions,
+          ],
+          if (widget.onProfileTap != null) ...[
+            const SizedBox(width: 8),
+            Tooltip(
+              message: '${widget.userName} • ${widget.roleBadge}',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(9),
+                onTap: widget.onProfileTap,
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    gradient: AppColors.brandHeroGradient,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    initials.isNotEmpty ? initials : 'V',
+                    style: AppTypography.dataValue(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
         ],
       ),
@@ -788,6 +852,7 @@ class _VeloraResponsiveShellState extends State<VeloraResponsiveShell> {
 
     // 2. MODE TABLET (640 – 1023 px)
     if (!isDesktop) {
+      final bool hasDrawer = widget.sidebarSections.isNotEmpty;
       return Scaffold(
         backgroundColor: widget.backgroundColor,
         floatingActionButton: widget.floatingActionButton,
@@ -801,7 +866,16 @@ class _VeloraResponsiveShellState extends State<VeloraResponsiveShell> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _buildTabletTopBar(),
-                    Expanded(child: widget.body),
+                    Expanded(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: widget.body),
+                          if (hasDrawer && _isModuleDrawerOpen)
+                            _buildCollapsibleRightModuleDrawer(),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),

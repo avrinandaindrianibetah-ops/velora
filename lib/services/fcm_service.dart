@@ -192,7 +192,9 @@ class FcmService {
       await FirebaseFirestore.instance.collection('users').doc(uid).set(
         <String, dynamic>{
           'fcm_token': token,
+          'fcmToken': token,
           'fcm_tokens': FieldValue.arrayUnion(<String>[token]),
+          'fcmTokens': FieldValue.arrayUnion(<String>[token]),
           'fcm_platform': _platformLabel,
           'fcm_updated_at': FieldValue.serverTimestamp(),
         },
@@ -299,7 +301,9 @@ class FcmService {
             .set(
           <String, dynamic>{
             'fcm_tokens': FieldValue.arrayRemove(<String>[cachedId]),
+            'fcmTokens': FieldValue.arrayRemove(<String>[cachedId]),
             'fcm_token': FieldValue.delete(),
+            'fcmToken': FieldValue.delete(),
           },
           SetOptions(merge: true),
         );

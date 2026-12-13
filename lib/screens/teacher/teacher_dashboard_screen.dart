@@ -9,6 +9,7 @@ import '../../core/theme/app_typography.dart';
 import '../../core/utils/platform_io_helper.dart';
 import '../../core/utils/responsive_layout.dart';
 import '../../core/utils/schedule_format_helper.dart';
+import '../../core/utils/user_field_helper.dart';
 import '../../data/repositories/class_service.dart';
 import '../../data/repositories/data_migration_service.dart';
 import '../../data/repositories/security_settings_service.dart';
@@ -77,8 +78,9 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
 
   // Filter Halaman Rekap Kelas (Pertemuan ke-, Tanggal, Pencarian, Status Chip, & Mode Wali Kelas)
   int _selectedPertemuan = 1;
-  final List<int> _pertemuanList = List<int>.generate(16, (index) => index + 1);
-  DateTime _selectedRekapDate = DateTime.now();
+  final List<int> _pertemuanList = List<int>.generate(32, (index) => index + 1);
+  DateTime _selectedRekapDate =
+      DateTime.now().toUtc().add(const Duration(hours: 8));
   String _selectedRekapChip = 'Semua';
   bool _isViewingWaliKelasTab = false;
   late final TextEditingController _waliSearchController;
@@ -642,6 +644,15 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
 
       for (final leaveDoc in leaveSnap.docs) {
         final Map<String, dynamic> lData = leaveDoc.data();
+        final String verifLower = (lData['status_verifikasi'] ??
+                lData['statusVerifikasi'] ??
+                lData['status_pengajuan'] ??
+                '')
+            .toString()
+            .trim()
+            .toLowerCase();
+        if (verifLower == 'ditolak') continue;
+
         final String lClass = _normalizeClassName(
           (lData['kelas'] ?? lData['kelasNormalized'] ?? '').toString(),
         );
@@ -677,15 +688,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                   .timeout(const Duration(seconds: 3));
           final Map<String, dynamic>? uData = uDoc.data();
           if (uData != null) {
-            final String stAkun =
-                (uData['status_akun'] ?? uData['status'] ?? 'Aktif')
-                    .toString()
-                    .trim()
-                    .toLowerCase();
-            isInactive = stAkun == 'lulus' ||
-                stAkun == 'nonaktif' ||
-                stAkun == 'non-aktif' ||
-                stAkun == 'tidak aktif';
+            isInactive = !UserFieldHelper.isActiveAccount(uData);
           }
         } catch (_) {}
         if (isInactive) continue;
@@ -729,7 +732,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
             'catatan_guru': alasan,
             'keterangan': alasan,
             'tanggalKey': todayKey,
-            'pengajuan_harian': true,
+            'pengajuan_harian': isFullDayLeave,
             'jarak_meter': '-',
             'waktu_absen':
                 lData['waktu_absen'] ?? lData['createdAt'] ?? FieldValue.serverTimestamp(),
@@ -1140,8 +1143,23 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           'timestamp': FieldValue.serverTimestamp(),
         }).timeout(const Duration(seconds: 3));
       }
-    } catch (_) {
-      // Tetap perbarui status UI lokal meskipun koneksi lambat
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isUpdatingSession = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: redDanger,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          content: Text(
+            'Gagal memperbarui status sesi ke server. Periksa koneksi internet lalu coba lagi. ($e)',
+            style: const TextStyle(color: Colors.white),
+          ),
+        ),
+      );
+      return;
     }
 
     if (!mounted) return;
@@ -1222,6 +1240,15 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     }
   }
 
+  String _buildOverrideKey({
+    required String activeClass,
+    required String teacherMapel,
+    required String dateKey,
+    required int pertemuan,
+    required String nisn,
+  }) =>
+      '${_normalizeClassName(activeClass)}|${teacherMapel.trim().toLowerCase()}|$dateKey|p$pertemuan|$nisn';
+
   Future<void> _updateStudentStatusQuickly({
     required Map item,
     required String newStatus,
@@ -1236,33 +1263,53 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
         customNote ?? (item['catatan'] ?? '').toString();
 
     final String normalizedNewStatus = _normalizeStatusDisplay(newStatus);
-
-    int basePersentase = _parseSafeInt(item['persentase'], fallback: 90);
-    if (normalizedNewStatus == 'Alpa' && basePersentase >= 75) {
-      basePersentase = 70;
-    } else if (normalizedNewStatus == 'Hadir' && basePersentase < 75) {
-      basePersentase = 85;
-    }
+    final DateTime nowWita =
+        DateTime.now().toUtc().add(const Duration(hours: 8));
+    final String nowClockWita =
+        '${nowWita.hour.toString().padLeft(2, '0')}:${nowWita.minute.toString().padLeft(2, '0')} WITA';
+    final String rekapDateKey = _formatDateKey(_selectedRekapDate);
+    final int resolvedPct = normalizedNewStatus == 'Alpa' ? 0 : 100;
+    final String overrideKey = _buildOverrideKey(
+      activeClass: activeClass,
+      teacherMapel: teacherMapel,
+      dateKey: rekapDateKey,
+      pertemuan: _selectedPertemuan,
+      nisn: nisn,
+    );
 
     setState(() {
-      _localRekapOverrides[nisn] = {
+      _localRekapOverrides[overrideKey] = {
         'status': normalizedNewStatus,
         'catatan': catatanText,
-        'persentase': basePersentase,
+        'persentase': resolvedPct,
         'waktu': normalizedNewStatus == 'Hadir'
-            ? (item['waktu'] != '-' ? item['waktu'] : '07:40 WITA')
+            ? (item['waktu'] != '-' &&
+                    (item['waktu'] ?? '').toString().trim().isNotEmpty
+                ? item['waktu']
+                : nowClockWita)
             : '-',
       };
     });
 
     try {
-      final String sessionDocId = _sessionDocIdForClass(activeClass);
+      final String sanitizedClass = _normalizeClassName(activeClass)
+          .toLowerCase()
+          .replaceAll(RegExp(r'[^a-z0-9]'), '_');
+      final String sanitizedMapel = teacherMapel
+          .toLowerCase()
+          .replaceAll(RegExp(r'[^a-z0-9]'), '_');
+      final String sessionDocId =
+          'sesi_${sanitizedClass}_${sanitizedMapel}_${rekapDateKey}_p$_selectedPertemuan';
       final String studentUid = (item['uid'] ?? docId).toString().trim();
-      final String targetRecordId = docId.isNotEmpty
-          ? docId
-          : 'rekap_${activeClass.replaceAll(' ', '_')}_$nisn';
+      final String presensiDocId = studentUid.isNotEmpty
+          ? studentUid
+          : 'rekap_${sanitizedClass}_$nisn';
+      final String targetRecordId =
+          'koreksi_${sessionDocId}_$presensiDocId';
 
       final Map<String, dynamic> payload = {
+        'sessionId': sessionDocId,
+        'session_id': sessionDocId,
         if (studentUid.isNotEmpty) ...{
           'siswa_id': studentUid,
           'userId': studentUid,
@@ -1279,10 +1326,11 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
         'mata_pelajaran': teacherMapel,
         'pertemuan_ke': _selectedPertemuan,
         'pertemuanKe': _selectedPertemuan,
-        'tanggalKey': _formatDateKey(_selectedRekapDate),
+        'tanggalKey': rekapDateKey,
+        'tanggal_key': rekapDateKey,
         'status': normalizedNewStatus,
         'catatan_guru': catatanText,
-        'persentase': basePersentase,
+        'persentase': resolvedPct,
         'dikoreksi_oleh_guru': true,
         'waktu_koreksi': FieldValue.serverTimestamp(),
         'waktu_absen': FieldValue.serverTimestamp(),
@@ -1292,7 +1340,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           .collection('sessions')
           .doc(sessionDocId)
           .collection('presensi')
-          .doc(targetRecordId)
+          .doc(presensiDocId)
           .set(payload, SetOptions(merge: true))
           .timeout(const Duration(seconds: 3));
 
@@ -2046,7 +2094,9 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                                   pickedClass.trim().isNotEmpty &&
                                   mounted) {
                                 setState(() {
+                                  _selectedClassLevel = ClassLevelFilter.all;
                                   _selectedClass = pickedClass.trim();
+                                  _selectedMapel = null;
                                   _currentIndex = 0;
                                 });
                               }
@@ -2343,7 +2393,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                                 color: navyDark,
                                 size: 21,
                               ),
-                              onPressed: () {
+                                              onPressed: () {
                                 Navigator.of(
                                   context,
                                   rootNavigator: true,
@@ -2714,14 +2764,36 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           }
         }
 
-        // Sinkronisasi otomatis siswa berstatus Izin/Sakit harian hari ini pada kelas ini
+        // Sinkronisasi otomatis siswa berstatus Izin/Sakit harian/mapel cocok hari ini pada kelas ini
         for (final leaveDoc in dailyLeaveDocs) {
           final Map<String, dynamic> lData = leaveDoc.data();
+          final String verifLower = (lData['status_verifikasi'] ??
+                  lData['statusVerifikasi'] ??
+                  lData['status_pengajuan'] ??
+                  '')
+              .toString()
+              .trim()
+              .toLowerCase();
+          if (verifLower == 'ditolak') continue;
           if (_extractLeaveDateKey(lData) != todayKey) continue;
           final String lClass = _normalizeClassName(
             (lData['kelas'] ?? lData['kelasNormalized'] ?? '').toString(),
           );
           if (lClass != activeNormClass || activeNormClass.isEmpty) continue;
+          final bool isFullDayLeave = lData['pengajuan_harian'] != false;
+          if (!isFullDayLeave) {
+            final String leaveMapel = (lData['mataPelajaran'] ??
+                    lData['mata_pelajaran'] ??
+                    lData['mapel'] ??
+                    '')
+                .toString()
+                .trim()
+                .toLowerCase();
+            if (leaveMapel.isNotEmpty &&
+                leaveMapel != teacherMapel.trim().toLowerCase()) {
+              continue;
+            }
+          }
 
           final String studentUid =
               (lData['userId'] ?? lData['siswa_id'] ?? leaveDoc.id)
@@ -2741,7 +2813,14 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
               ? nisn
               : studentUid;
           final Map<String, dynamic>? existing = mergedRecords[dedupKey];
-          final Map<String, dynamic>? override = _localRekapOverrides[nisn];
+          final Map<String, dynamic>? override = _localRekapOverrides[
+              _buildOverrideKey(
+                activeClass: activeClass,
+                teacherMapel: teacherMapel,
+                dateKey: todayKey,
+                pertemuan: _selectedPertemuan,
+                nisn: nisn,
+              )];
           final String leaveStatus = _normalizeStatusDisplay(
             (lData['jenis'] ?? lData['status'] ?? 'Izin').toString(),
           );
@@ -3391,18 +3470,22 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
       stream: FirebaseFirestore.instance
           .collection('announcements')
           .orderBy('createdAt', descending: true)
-          .limit(3)
+          .limit(25)
           .snapshots(),
       builder: (context, snapshot) {
         if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
           return const SizedBox.shrink();
         }
 
-        final docs = snapshot.data!.docs.where((doc) {
-          final data = doc.data();
-          final target = data['target_role']?.toString().toLowerCase() ?? 'semua';
-          return target == 'semua' || target == 'guru';
-        }).toList();
+        final docs = snapshot.data!.docs
+            .where((doc) {
+              final data = doc.data();
+              final target =
+                  data['target_role']?.toString().toLowerCase() ?? 'semua';
+              return target == 'semua' || target == 'guru';
+            })
+            .take(3)
+            .toList();
 
         if (docs.isEmpty) return const SizedBox.shrink();
 
@@ -4422,7 +4505,11 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              onPressed: () {
+              onPressed: (activeClass.trim().isEmpty ||
+                      activeClass.trim() == '-' ||
+                      activeClass.toLowerCase().contains('belum ada jadwal'))
+                  ? null
+                  : () {
                 final String uid = FirebaseAuth.instance.currentUser?.uid ?? '';
                 final bool hasLiveSession = isSessionOpen &&
                     existingActiveSessionId != null &&
@@ -5305,7 +5392,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                   suffixIcon: _waliSearchQuery.isNotEmpty
                       ? IconButton(
                           tooltip: 'Hapus pencarian',
-                          onPressed: () {
+                                      onPressed: () {
                             _waliSearchController.clear();
                             setState(() => _waliSearchQuery = '');
                           },
@@ -5438,7 +5525,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                             borderRadius: BorderRadius.circular(10),
                           ),
                         ),
-                        onPressed: () {
+                                  onPressed: () {
                           _waliSearchController.clear();
                           _waliSearchFocusNode.unfocus();
                           setState(() {
@@ -6014,11 +6101,26 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
             );
             if (!keepRecord) continue;
 
-            final Map<String, dynamic>? override = _localRekapOverrides[nisn];
+            final Map<String, dynamic>? override = _localRekapOverrides[
+                _buildOverrideKey(
+                  activeClass: activeClass,
+                  teacherMapel: teacherMapel,
+                  dateKey: selectedDateKey,
+                  pertemuan: _selectedPertemuan,
+                  nisn: nisn,
+                )];
             final int pct = _parseSafeInt(
               override?['persentase'] ?? raw['persentase'],
               fallback: 100,
             );
+            final bool isLateRec = raw['is_late'] == true ||
+                raw['isLate'] == true ||
+                raw['terlambat'] == true ||
+                (raw['status'] ?? '').toString().trim().toLowerCase() ==
+                    'terlambat';
+            final int lateMinutes = raw['terlambat_menit'] is num
+                ? (raw['terlambat_menit'] as num).toInt()
+                : 0;
             mergedByNisn[nisn] = {
               'docId': doc.id,
               'uid': studentUid,
@@ -6031,6 +6133,9 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
               'status': _normalizeStatusDisplay(
                 (override?['status'] ?? raw['status'] ?? 'Hadir').toString(),
               ),
+              'is_late': isLateRec,
+              'terlambat': isLateRec,
+              'terlambat_menit': lateMinutes,
               'waktu': (override?['waktu'] ??
                       _formatTimestamp(raw['waktu_absen']))
                   .toString(),
@@ -6045,14 +6150,36 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           }
         }
 
-        // Sinkronisasi otomatis pengajuan Izin/Sakit harian pada tanggal terpilih
+        // Sinkronisasi otomatis pengajuan Izin/Sakit harian/mapel cocok pada tanggal terpilih
         for (final leaveDoc in dailyLeaveDocs) {
           final Map<String, dynamic> lData = leaveDoc.data();
+          final String verifLower = (lData['status_verifikasi'] ??
+                  lData['statusVerifikasi'] ??
+                  lData['status_pengajuan'] ??
+                  '')
+              .toString()
+              .trim()
+              .toLowerCase();
+          if (verifLower == 'ditolak') continue;
           if (_extractLeaveDateKey(lData) != selectedDateKey) continue;
           final String lClass = _normalizeClassName(
             (lData['kelas'] ?? lData['kelasNormalized'] ?? '').toString(),
           );
           if (lClass != activeNormClass) continue;
+          final bool isFullDayLeave = lData['pengajuan_harian'] != false;
+          if (!isFullDayLeave) {
+            final String leaveMapel = (lData['mataPelajaran'] ??
+                    lData['mata_pelajaran'] ??
+                    lData['mapel'] ??
+                    '')
+                .toString()
+                .trim()
+                .toLowerCase();
+            if (leaveMapel.isNotEmpty &&
+                leaveMapel != teacherMapel.trim().toLowerCase()) {
+              continue;
+            }
+          }
 
           final String studentUid =
               (lData['userId'] ?? lData['siswa_id'] ?? leaveDoc.id)
@@ -6073,7 +6200,14 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           if (!keepLeave) continue;
 
           final Map<String, dynamic>? existing = mergedByNisn[nisn];
-          final Map<String, dynamic>? override = _localRekapOverrides[nisn];
+          final Map<String, dynamic>? override = _localRekapOverrides[
+              _buildOverrideKey(
+                activeClass: activeClass,
+                teacherMapel: teacherMapel,
+                dateKey: selectedDateKey,
+                pertemuan: _selectedPertemuan,
+                nisn: nisn,
+              )];
           final String leaveStatus = _normalizeStatusDisplay(
             (lData['jenis'] ?? lData['status'] ?? 'Izin').toString(),
           );
@@ -6493,7 +6627,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                   suffixIcon: _searchQuery.isNotEmpty
                       ? IconButton(
                           tooltip: 'Hapus pencarian',
-                          onPressed: () {
+                                      onPressed: () {
                             _searchController.clear();
                             setState(() => _searchQuery = '');
                           },
@@ -6621,7 +6755,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                               ),
-                              onPressed: () {
+                                              onPressed: () {
                                 _searchController.clear();
                                 _searchFocusNode.unfocus();
                                 setState(() {
@@ -6722,7 +6856,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                          onPressed: () {
+                                      onPressed: () {
                             final Set<String> scopeClasses = allTeacherClasses
                                 .where((String c) => c.trim().isNotEmpty)
                                 .toSet();
@@ -6806,7 +6940,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                    onPressed: () {
+                          onPressed: () {
                       final Set<String> scopeClasses = allTeacherClasses
                           .where((String c) => c.trim().isNotEmpty)
                           .toSet();

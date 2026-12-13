@@ -33,6 +33,7 @@ class _EraporExportScreenState extends State<EraporExportScreen> {
   String _actorName = 'Wali Kelas / Admin';
   bool _isLoading = true;
   bool _isExporting = false;
+  List<String> _classOptions = List<String>.from(ClassService.standardClassNames);
   List<EraporStudentRow> _rows = <EraporStudentRow>[];
 
   @override
@@ -48,7 +49,25 @@ class _EraporExportScreenState extends State<EraporExportScreen> {
     UserFieldHelper.fetchCurrentActorName().then((String name) {
       if (mounted) setState(() => _actorName = name);
     });
+    _loadDynamicClasses();
     _computeRecap();
+  }
+
+  Future<void> _loadDynamicClasses() async {
+    try {
+      final List<SchoolClass> fetched = await ClassService.fetchClassesOnce();
+      final List<String> dynamicClasses = fetched
+          .map((SchoolClass c) => c.nama.trim())
+          .where((String n) => n.isNotEmpty)
+          .toList();
+      if (!mounted || dynamicClasses.isEmpty) return;
+      setState(() {
+        _classOptions = dynamicClasses;
+        if (!_classOptions.contains(_selectedClass)) {
+          _selectedClass = _classOptions.first;
+        }
+      });
+    } catch (_) {}
   }
 
   Future<void> _computeRecap() async {
@@ -84,9 +103,29 @@ class _EraporExportScreenState extends State<EraporExportScreen> {
         );
       }).toList();
 
+      final List<Map<String, dynamic>> approvedLeaves = <Map<String, dynamic>>[];
+      for (final QueryDocumentSnapshot<Map<String, dynamic>> doc
+          in izinSnap.docs) {
+        final Map<String, dynamic> d = doc.data();
+        final String approvalStatus =
+            (d['status'] ?? d['status_verifikasi'] ?? '')
+                .toString()
+                .trim()
+                .toLowerCase();
+        if (approvalStatus != 'disetujui' && approvalStatus != 'approved') {
+          continue;
+        }
+        final String jenis = (d['jenis'] ?? 'Izin').toString().trim();
+        approvedLeaves.add(<String, dynamic>{
+          ...d,
+          'status': jenis.isEmpty ? 'Izin' : jenis,
+          'status_pengajuan': 'Disetujui',
+        });
+      }
+
       final List<Map<String, dynamic>> combinedDocs = <Map<String, dynamic>>[
         ...attSnap.docs.map((d) => d.data()),
-        ...izinSnap.docs.map((d) => d.data()),
+        ...approvedLeaves,
       ];
 
       final List<EraporStudentRow> computed =
@@ -137,6 +176,14 @@ class _EraporExportScreenState extends State<EraporExportScreen> {
         subject: 'Rekap Kehadiran e-Rapor $_selectedClass',
         text: 'Format S / I / A Semester siap salin ke e-Rapor & Dapodik.',
       );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mengekspor Excel e-Rapor: $e'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _isExporting = false);
     }
@@ -163,6 +210,14 @@ class _EraporExportScreenState extends State<EraporExportScreen> {
         mimeType: 'application/pdf',
         subject: 'Rekap Kehadiran e-Rapor $_selectedClass (PDF Resmi)',
         text: 'Rekap S / I / A Semester lengkap dengan QR Verifikasi Keaslian.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mengekspor PDF e-Rapor: $e'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
       );
     } finally {
       if (mounted) setState(() => _isExporting = false);
@@ -233,12 +288,15 @@ class _EraporExportScreenState extends State<EraporExportScreen> {
                     SizedBox(
                       width: isDesktop ? 230 : double.infinity,
                       child: DropdownButtonFormField<String>(
-                        initialValue: _selectedClass,
+                        key: ValueKey<String>('erapor_cls_$_selectedClass'),
+                        initialValue: _classOptions.contains(_selectedClass)
+                            ? _selectedClass
+                            : _classOptions.first,
                         decoration: const InputDecoration(
                           labelText: 'Rombel / Kelas',
                           prefixIcon: Icon(Icons.class_outlined),
                         ),
-                        items: ClassService.standardClassNames
+                        items: _classOptions
                             .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                             .toList(),
                         onChanged: (v) {
@@ -252,6 +310,7 @@ class _EraporExportScreenState extends State<EraporExportScreen> {
                     SizedBox(
                       width: isDesktop ? 190 : double.infinity,
                       child: DropdownButtonFormField<String>(
+                        key: ValueKey<String>('erapor_yr_$_academicYear'),
                         initialValue: _academicYear,
                         decoration: const InputDecoration(
                           labelText: 'Tahun Ajaran',
@@ -272,6 +331,7 @@ class _EraporExportScreenState extends State<EraporExportScreen> {
                     SizedBox(
                       width: isDesktop ? 170 : double.infinity,
                       child: DropdownButtonFormField<String>(
+                        key: ValueKey<String>('erapor_sem_$_semester'),
                         initialValue: _semester,
                         decoration: const InputDecoration(labelText: 'Semester'),
                         items: const ['Ganjil', 'Genap']
@@ -340,63 +400,77 @@ class _EraporExportScreenState extends State<EraporExportScreen> {
                   child: Center(child: CircularProgressIndicator()),
                 )
               else
-                DesktopDataTableCard(
-                  emptyTitle: 'Belum ada siswa terdaftar di $_selectedClass',
-                  columns: const [
-                    DesktopTableColumn(label: 'Nama & NISN', flex: 3),
-                    DesktopTableColumn(label: 'Hadir', fixedWidth: 68),
-                    DesktopTableColumn(label: 'Sakit (S)', fixedWidth: 74),
-                    DesktopTableColumn(label: 'Izin (I)', fixedWidth: 70),
-                    DesktopTableColumn(label: 'Alpa (A)', fixedWidth: 74),
-                    DesktopTableColumn(label: 'Persen', fixedWidth: 78),
-                  ],
-                  rows: _rows.map((r) {
-                    return DesktopTableRowData(
-                      cells: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
+                LayoutBuilder(
+                  builder: (BuildContext ctx, BoxConstraints constraints) {
+                    final Widget table = DesktopDataTableCard(
+                      emptyTitle: 'Belum ada siswa terdaftar di $_selectedClass',
+                      columns: const [
+                        DesktopTableColumn(label: 'Nama & NISN', flex: 3),
+                        DesktopTableColumn(label: 'Hadir', fixedWidth: 68),
+                        DesktopTableColumn(label: 'Sakit (S)', fixedWidth: 74),
+                        DesktopTableColumn(label: 'Izin (I)', fixedWidth: 70),
+                        DesktopTableColumn(label: 'Alpa (A)', fixedWidth: 74),
+                        DesktopTableColumn(label: 'Persen', fixedWidth: 78),
+                      ],
+                      rows: _rows.map((r) {
+                        return DesktopTableRowData(
+                          cells: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  r.studentName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.cardTitle(
+                                    fontSize: 13.5,
+                                    color: AppTypography.inkHeading,
+                                  ),
+                                ),
+                                Text(
+                                  'NISN: ${r.nisn}',
+                                  style: AppTypography.supporting(
+                                    fontSize: 12,
+                                    color: AppTypography.inkMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Text('${r.hadirDays}',
+                                style: AppTypography.dataValue(fontSize: 13)),
+                            Text('${r.sakitDays}',
+                                style: AppTypography.dataValue(fontSize: 13)),
+                            Text('${r.izinDays}',
+                                style: AppTypography.dataValue(fontSize: 13)),
                             Text(
-                              r.studentName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.cardTitle(
-                                fontSize: 13.5,
-                                color: AppTypography.inkHeading,
+                              '${r.alpaDays}',
+                              style: AppTypography.dataValue(
+                                fontSize: 13,
+                                color: r.alpaDays > 0
+                                    ? const Color(0xFFDC2626)
+                                    : AppTypography.inkBody,
                               ),
                             ),
                             Text(
-                              'NISN: ${r.nisn}',
-                              style: AppTypography.supporting(
-                                fontSize: 12,
-                                color: AppTypography.inkMuted,
+                              '${r.attendancePercent.toStringAsFixed(1)}%',
+                              style: AppTypography.dataValue(
+                                fontSize: 13,
+                                color: _navy,
                               ),
                             ),
                           ],
-                        ),
-                        Text('${r.hadirDays}', style: AppTypography.dataValue(fontSize: 13)),
-                        Text('${r.sakitDays}', style: AppTypography.dataValue(fontSize: 13)),
-                        Text('${r.izinDays}', style: AppTypography.dataValue(fontSize: 13)),
-                        Text(
-                          '${r.alpaDays}',
-                          style: AppTypography.dataValue(
-                            fontSize: 13,
-                            color: r.alpaDays > 0
-                                ? const Color(0xFFDC2626)
-                                : AppTypography.inkBody,
-                          ),
-                        ),
-                        Text(
-                          '${r.attendancePercent.toStringAsFixed(1)}%',
-                          style: AppTypography.dataValue(
-                            fontSize: 13,
-                            color: _navy,
-                          ),
-                        ),
-                      ],
+                        );
+                      }).toList(),
                     );
-                  }).toList(),
+                    if (constraints.maxWidth < 680) {
+                      return SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: SizedBox(width: 680, child: table),
+                      );
+                    }
+                    return table;
+                  },
                 ),
             ],
           ),

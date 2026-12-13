@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../core/utils/user_field_helper.dart';
 import '../data/repositories/class_service.dart';
 
 enum EwsSeverity { critical, warning, normal }
@@ -139,7 +140,7 @@ class AttendanceAnalyticsService {
 
   static String _normalizeStatus(dynamic raw) {
     final String lower = (raw ?? '').toString().trim().toLowerCase();
-    if (lower == 'hadir') return 'Hadir';
+    if (lower == 'hadir' || lower.contains('terlambat')) return 'Hadir';
     if (lower == 'izin') return 'Izin';
     if (lower == 'sakit') return 'Sakit';
     if (lower == 'alpa' || lower == 'alpha') return 'Alpa';
@@ -250,7 +251,7 @@ class AttendanceAnalyticsService {
     bool classMatchesScope(String stdClass) {
       if (stdClass.isEmpty) return normFilterClass.isEmpty && normAllowed == null;
       final String norm = ClassService.normalizeClassName(stdClass);
-      if (normAllowed != null && normAllowed.isNotEmpty && !normAllowed.contains(norm)) {
+      if (normAllowed != null && !normAllowed.contains(norm)) {
         return false;
       }
       if (normFilterClass.isNotEmpty && norm != normFilterClass) {
@@ -274,6 +275,8 @@ class AttendanceAnalyticsService {
     // Indeks identitas siswa
     final Map<String, ({String name, String nisn, String kelas})> studentByUid =
         <String, ({String name, String nisn, String kelas})>{};
+    final Set<String> inactiveUids = <String>{};
+    final Set<String> inactiveNisns = <String>{};
     final Map<String, String> uidByNisn = <String, String>{};
     final Map<String, _MutableCounter> studentCounters =
         <String, _MutableCounter>{};
@@ -282,21 +285,23 @@ class AttendanceAnalyticsService {
       final Map<String, dynamic> d = s.data;
       final String role = (d['role'] ?? 'siswa').toString().trim().toLowerCase();
       if (role.isNotEmpty && role != 'siswa') continue;
-      final String statusAkun =
-          (d['status_akun'] ?? d['status'] ?? 'Aktif').toString().trim().toLowerCase();
-      if (statusAkun == 'nonaktif' || statusAkun == 'lulus') continue;
-
-      final String stdClass = _resolveStandardClass(d['kelas']);
-      if (!classMatchesScope(stdClass)) continue;
-
-      final String name = (d['nama_lengkap'] ?? d['nama'] ?? 'Siswa')
-          .toString()
-          .trim();
       final String nisn = (d['nisn_nip'] ??
               d['nis_nip'] ??
               d['nisn'] ??
               d['nis'] ??
               '')
+          .toString()
+          .trim();
+      if (!UserFieldHelper.isActiveAccount(d)) {
+        inactiveUids.add(s.id);
+        if (nisn.isNotEmpty && nisn != '-') inactiveNisns.add(nisn);
+        continue;
+      }
+
+      final String stdClass = _resolveStandardClass(d['kelas']);
+      if (!classMatchesScope(stdClass)) continue;
+
+      final String name = (d['nama_lengkap'] ?? d['nama'] ?? 'Siswa')
           .toString()
           .trim();
       studentByUid[s.id] = (name: name, nisn: nisn, kelas: stdClass);
@@ -333,6 +338,20 @@ class AttendanceAnalyticsService {
       if (uid.isEmpty && rawNisn.isNotEmpty && uidByNisn.containsKey(rawNisn)) {
         uid = uidByNisn[rawNisn]!;
       }
+      if ((uid.isNotEmpty && inactiveUids.contains(uid)) ||
+          (rawNisn.isNotEmpty && inactiveNisns.contains(rawNisn))) {
+        continue;
+      }
+      final String verif = (raw['status_verifikasi'] ??
+              raw['statusVerifikasi'] ??
+              raw['status_pengajuan'] ??
+              '')
+          .toString()
+          .trim()
+          .toLowerCase();
+      if (verif == 'ditolak' || verif == 'menunggu') {
+        continue;
+      }
 
       final String stdClass = _resolveStandardClass(
         raw['kelas'] ??
@@ -351,9 +370,14 @@ class AttendanceAnalyticsService {
       if (seenRecordKeys.contains(dedupKey)) continue;
       seenRecordKeys.add(dedupKey);
 
+      final String rawStatusStr =
+          (raw['status'] ?? raw['jenis'] ?? '').toString().trim().toLowerCase();
       final String status = _normalizeStatus(raw['status'] ?? raw['jenis']);
-      final bool isLate =
-          status == 'Hadir' && (raw['is_late'] == true || raw['terlambat'] == true);
+      final bool isLate = status == 'Hadir' &&
+          (raw['is_late'] == true ||
+              raw['isLate'] == true ||
+              raw['terlambat'] == true ||
+              rawStatusStr.contains('terlambat'));
 
       void addCount(_MutableCounter target) {
         switch (status) {

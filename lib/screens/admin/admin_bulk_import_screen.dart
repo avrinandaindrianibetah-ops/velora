@@ -128,19 +128,58 @@ class _AdminBulkImportScreenState extends State<AdminBulkImportScreen> {
         actorName: _actorName,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Impor selesai: ${exec.importedCount} siswa berhasil ditambahkan '
-            '(${exec.skippedCount} baris error dilewati).',
-          ),
-          backgroundColor: const Color(0xFF059669),
-        ),
-      );
       setState(() {
         _parseResult = null;
         _selectedFileName = null;
       });
+      await showDialog<void>(
+        context: context,
+        builder: (BuildContext dialogCtx) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: const Text('Impor Siswa Baru Selesai'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${exec.importedCount} akun siswa berhasil dibuat '
+                '(${exec.skippedCount} baris dilewati).',
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF6FF),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFBFDBFE)),
+                ),
+                child: const Text(
+                  'Kata sandi awal otomatis setiap siswa:\n'
+                  'Velora + 6 digit terakhir NISN\n'
+                  '(misalnya NISN 0091234567 → Velora234567).\n'
+                  'Anjurkan siswa mengganti kata sandi pada menu Profil setelah login pertama.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: Color(0xFF1E3A8A),
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              style: FilledButton.styleFrom(backgroundColor: _navy),
+              child: const Text('Mengerti'),
+            ),
+          ],
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -236,10 +275,19 @@ class _AdminBulkImportScreenState extends State<AdminBulkImportScreen> {
                                 ),
                               ),
                               Text(
-                                '1) Unduh template resmi → 2) Pilih berkas .xlsx/.csv untuk validasi → 3) Buat akun untuk seluruh baris valid.',
+                                '1) Unduh template resmi & hapus 2 baris sampel bawaan sebelum diisi → 2) Pilih berkas .xlsx/.csv untuk validasi → 3) Buat akun untuk seluruh baris valid.',
                                 style: AppTypography.supporting(
                                   fontSize: 12.5,
                                   color: AppTypography.inkMuted,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Kata sandi awal otomatis: Velora + 6 digit terakhir NISN siswa.',
+                                style: AppTypography.supporting(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: const Color(0xFF1E40AF),
                                 ),
                               ),
                             ],
@@ -359,79 +407,90 @@ class _AdminBulkImportScreenState extends State<AdminBulkImportScreen> {
                   onSelected: (v) => setState(() => _rowFilter = v),
                 ),
                 const SizedBox(height: 12),
-                DesktopDataTableCard(
-                  emptyTitle: 'Tidak ada baris pada filter ini',
-                  columns: const [
-                    DesktopTableColumn(label: 'Baris', fixedWidth: 68),
-                    DesktopTableColumn(label: 'Nama & Email', flex: 3),
-                    DesktopTableColumn(label: 'NISN & Kelas', flex: 2),
-                    DesktopTableColumn(label: 'Hasil Validasi', flex: 3),
-                  ],
-                  rows: filteredRows.map((row) {
-                    return DesktopTableRowData(
-                      cells: [
-                        Text(
-                          '#${row.rowNumber}',
-                          style: AppTypography.heroMetric(
-                            fontSize: 13,
-                            color: AppTypography.inkMuted,
-                          ),
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
+                LayoutBuilder(
+                  builder: (BuildContext ctx, BoxConstraints constraints) {
+                    final Widget tableCard = DesktopDataTableCard(
+                      emptyTitle: 'Tidak ada baris pada filter ini',
+                      columns: const [
+                        DesktopTableColumn(label: 'Baris', fixedWidth: 68),
+                        DesktopTableColumn(label: 'Nama & Email', flex: 3),
+                        DesktopTableColumn(label: 'NISN & Kelas', flex: 2),
+                        DesktopTableColumn(label: 'Hasil Validasi', flex: 3),
+                      ],
+                      rows: filteredRows.map((row) {
+                        return DesktopTableRowData(
+                          cells: [
                             Text(
-                              row.nama.isEmpty ? '(Kosong)' : row.nama,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.cardTitle(
-                                fontSize: 13.5,
-                                color: AppTypography.inkHeading,
-                              ),
-                            ),
-                            Text(
-                              row.email.isEmpty ? '-' : row.email,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.supporting(
-                                fontSize: 12,
-                                color: AppTypography.inkMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              row.nisn.isEmpty ? '-' : row.nisn,
+                              '#${row.rowNumber}',
                               style: AppTypography.heroMetric(
                                 fontSize: 13,
-                                color: _navy,
-                              ),
-                            ),
-                            Text(
-                              '${row.kelas} • ${row.tahunAjaran}',
-                              style: AppTypography.supporting(
-                                fontSize: 12,
                                 color: AppTypography.inkMuted,
                               ),
                             ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  row.nama.isEmpty ? '(Kosong)' : row.nama,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.cardTitle(
+                                    fontSize: 13.5,
+                                    color: AppTypography.inkHeading,
+                                  ),
+                                ),
+                                Text(
+                                  row.email.isEmpty ? '-' : row.email,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.supporting(
+                                    fontSize: 12,
+                                    color: AppTypography.inkMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  row.nisn.isEmpty ? '-' : row.nisn,
+                                  style: AppTypography.heroMetric(
+                                    fontSize: 13,
+                                    color: _navy,
+                                  ),
+                                ),
+                                Text(
+                                  '${row.kelas} • ${row.tahunAjaran}',
+                                  style: AppTypography.supporting(
+                                    fontSize: 12,
+                                    color: AppTypography.inkMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (row.isValid)
+                              DesktopStatusDot.active(label: 'Siap Impor')
+                            else
+                              DesktopStatusDot(
+                                label: row.errors.join(' • '),
+                                color: const Color(0xFFDC2626),
+                                textColor: const Color(0xFF991B1B),
+                              ),
                           ],
-                        ),
-                        if (row.isValid)
-                          DesktopStatusDot.active(label: 'Siap Impor')
-                        else
-                          DesktopStatusDot(
-                            label: row.errors.join(' • '),
-                            color: const Color(0xFFDC2626),
-                            textColor: const Color(0xFF991B1B),
-                          ),
-                      ],
+                        );
+                      }).toList(),
                     );
-                  }).toList(),
+                    if (constraints.maxWidth < 720) {
+                      return SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: SizedBox(width: 720, child: tableCard),
+                      );
+                    }
+                    return tableCard;
+                  },
                 ),
                 const SizedBox(height: 16),
                 Container(

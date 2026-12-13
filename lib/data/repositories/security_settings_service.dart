@@ -82,7 +82,8 @@ class SecuritySettingsService {
       'Nov',
       'Des',
     ];
-    final DateTime dt = timestamp.toDate();
+    final DateTime dt =
+        timestamp.toDate().toUtc().add(const Duration(hours: 8));
     final String day = dt.day.toString().padLeft(2, '0');
     final String month = months[dt.month - 1];
     final String hour = dt.hour.toString().padLeft(2, '0');

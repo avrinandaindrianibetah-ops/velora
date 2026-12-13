@@ -48,10 +48,17 @@ class _DisciplinePointsScreenState extends State<DisciplinePointsScreen> {
       <({String uid, String nama, String nisn, String kelas})>[];
   String _actorDisplayName = '';
   bool _isSaving = false;
+  late final Stream<List<DisciplinePointRecord>> _recordsStream;
 
   @override
   void initState() {
     super.initState();
+    final String effectiveUid = widget.studentUid.trim().isNotEmpty
+        ? widget.studentUid.trim()
+        : (FirebaseAuth.instance.currentUser?.uid ?? '');
+    _recordsStream = widget.staffMode
+        ? DisciplinePointsService.streamAllRecords()
+        : DisciplinePointsService.streamForStudent(effectiveUid);
     if (widget.staffMode) {
       _loadStudents();
       _loadActorName();
@@ -150,6 +157,14 @@ class _DisciplinePointsScreenState extends State<DisciplinePointsScreen> {
           backgroundColor: Color(0xFF059669),
         ),
       );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal menyimpan catatan poin: $e'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -182,7 +197,24 @@ class _DisciplinePointsScreenState extends State<DisciplinePointsScreen> {
       ),
     );
     if (confirmed == true) {
-      await DisciplinePointsService.deleteRecord(record.id);
+      try {
+        await DisciplinePointsService.deleteRecord(record.id);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Catatan poin berhasil dihapus.'),
+            backgroundColor: Color(0xFF059669),
+          ),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal menghapus catatan poin: $e'),
+            backgroundColor: const Color(0xFFDC2626),
+          ),
+        );
+      }
     }
   }
 
@@ -261,12 +293,24 @@ class _DisciplinePointsScreenState extends State<DisciplinePointsScreen> {
                     ),
                   ],
                   selected: <DisciplineRecordType>{_type},
-                  onSelectionChanged: (s) => setState(() => _type = s.first),
+                  onSelectionChanged: (s) {
+                    final DisciplineRecordType next = s.first;
+                    if (next == _type) return;
+                    setState(() {
+                      _type = next;
+                      _titleCtrl.clear();
+                      _pointsCtrl.text =
+                          next == DisciplineRecordType.violation ? '10' : '5';
+                    });
+                  },
                 ),
                 const SizedBox(height: 18),
                 _buildFieldOverline('PESERTA DIDIK'),
                 DropdownButtonFormField<String>(
-                  initialValue: _selectedStudentUid,
+                  key: ValueKey<String?>('dp_student_$_selectedStudentUid'),
+                  initialValue: _students.any((s) => s.uid == _selectedStudentUid)
+                      ? _selectedStudentUid
+                      : null,
                   isExpanded: true,
                   decoration: const InputDecoration(
                     hintText: 'Pilih siswa berdasarkan nama / kelas',
@@ -340,7 +384,7 @@ class _DisciplinePointsScreenState extends State<DisciplinePointsScreen> {
                         style: AppTypography.body(fontSize: 13.5),
                         decoration: const InputDecoration(
                           labelText: 'Uraian Pelanggaran / Prestasi',
-                          hintText: 'Contoh: Terlambat masuk kelas',
+                          hintText: 'Tuliskan uraian catatan secara singkat',
                         ),
                       ),
                     ),
@@ -366,7 +410,7 @@ class _DisciplinePointsScreenState extends State<DisciplinePointsScreen> {
                   style: AppTypography.body(fontSize: 13.5),
                   decoration: const InputDecoration(
                     labelText: 'Catatan Tindak Lanjut (Opsional)',
-                    hintText: 'Misal: Pembinaan wali kelas / konfirmasi orang tua',
+                    hintText: 'Tambahkan catatan pembinaan atau tindak lanjut bila perlu',
                   ),
                 ),
                 VeloraFormActionFooter(
@@ -423,9 +467,6 @@ class _DisciplinePointsScreenState extends State<DisciplinePointsScreen> {
   @override
   Widget build(BuildContext context) {
     final bool isDesktop = ResponsiveLayout.isDesktop(context);
-    final Stream<List<DisciplinePointRecord>> stream = widget.staffMode
-        ? DisciplinePointsService.streamAllRecords()
-        : DisciplinePointsService.streamForStudent(widget.studentUid);
 
     return Scaffold(
       backgroundColor: _bg,
@@ -436,7 +477,7 @@ class _DisciplinePointsScreenState extends State<DisciplinePointsScreen> {
             : '${widget.studentName} (${widget.studentClass})',
       ),
       body: StreamBuilder<List<DisciplinePointRecord>>(
-        stream: stream,
+        stream: _recordsStream,
         builder: (
           BuildContext context,
           AsyncSnapshot<List<DisciplinePointRecord>> snap,

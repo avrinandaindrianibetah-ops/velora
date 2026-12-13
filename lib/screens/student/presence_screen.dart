@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert' show base64Encode;
 import 'dart:math' show Random;
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart'
     show TargetPlatform, WriteBuffer, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
@@ -234,9 +236,6 @@ class _PresenceScreenState extends State<PresenceScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Pada web, app lifecycle juga bisa berjalan, sehingga pembatasan ini kita hilangkan.
-    // if (!DeviceBindingService.isMobilePlatform) return;
-
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
       _disposeCameraController();
@@ -661,17 +660,6 @@ class _PresenceScreenState extends State<PresenceScreen>
         if (mounted) _securitySettings = latestSettings;
       } catch (_) {}
 
-      // Blokir platform dihapus karena web juga membutuhkan GPS
-      // if (!DeviceBindingService.isMobilePlatform) {
-      //   if (mounted) {
-      //     setState(() {
-      //       _gpsReady = false;
-      //       _isRefreshingGps = false;
-      //     });
-      //   }
-      //   return;
-      // }
-
       final bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
         await _gpsStreamSub?.cancel();
@@ -830,7 +818,6 @@ class _PresenceScreenState extends State<PresenceScreen>
     _attendanceSub = db
         .collection('attendance_records')
         .where('siswa_id', isEqualTo: uid)
-        .limit(50)
         .snapshots()
         .listen(
       (QuerySnapshot<Map<String, dynamic>> snap) {
@@ -1252,6 +1239,45 @@ class _PresenceScreenState extends State<PresenceScreen>
     );
   }
 
+  /// Mengompresi bukti foto selfie menjadi base64 ringkas (maks ~220 KB)
+  /// agar aman disimpan di Firestore (batas 1 MiB/dokumen) dan tampil kembali
+  /// di Detail Sesi maupun Panel Monitoring.
+  Future<String?> _encodeCompactSelfieBase64(Uint8List rawBytes) async {
+    if (rawBytes.isEmpty) return null;
+    if (rawBytes.length <= 160 * 1024) {
+      return base64Encode(rawBytes);
+    }
+    try {
+      final ui.Codec codec = await ui.instantiateImageCodec(
+        rawBytes,
+        targetWidth: 280,
+      );
+      final ui.FrameInfo frame = await codec.getNextFrame();
+      final ByteData? pngData = await frame.image.toByteData(
+        format: ui.ImageByteFormat.png,
+      );
+      frame.image.dispose();
+      codec.dispose();
+      if (pngData != null && pngData.lengthInBytes <= 220 * 1024) {
+        return base64Encode(pngData.buffer.asUint8List());
+      }
+      final ui.Codec smallCodec = await ui.instantiateImageCodec(
+        rawBytes,
+        targetWidth: 200,
+      );
+      final ui.FrameInfo smallFrame = await smallCodec.getNextFrame();
+      final ByteData? smallPng = await smallFrame.image.toByteData(
+        format: ui.ImageByteFormat.png,
+      );
+      smallFrame.image.dispose();
+      smallCodec.dispose();
+      if (smallPng != null && smallPng.lengthInBytes <= 220 * 1024) {
+        return base64Encode(smallPng.buffer.asUint8List());
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<void> _submitCapturedAttendance() async {
     if (_isSubmitting || _capturedPhotoBytes == null) return;
     HapticFeedback.mediumImpact();
@@ -1395,28 +1421,10 @@ class _PresenceScreenState extends State<PresenceScreen>
 
       if (isOnline && user != null) {
         try {
-          if (widget.isTeacher) {
-            await FirebaseFirestore.instance
-                .collection('teacher_attendance')
-                .add(<String, dynamic>{
-              'guru_id': user.uid,
-              'nip': rawEmailName,
-              'nama_guru': _displayStudentName,
-              'mata_pelajaran':
-                  _liveSubject.isNotEmpty ? _liveSubject : 'Mata Pelajaran',
-              'kelas': _studentClass.isNotEmpty ? _studentClass : '-',
-              'role': 'guru',
-              'lensa_kamera': _selectedLensDirection == CameraLensDirection.back
-                  ? 'Belakang (Dokumentasi Kelas)'
-                  : 'Depan (Verifikasi Guru)',
-              'status': 'Hadir Mengajar',
-              'waktu_absen': FieldValue.serverTimestamp(),
-              'jarak_meter': '${freshDistance.toStringAsFixed(1)} m',
-              'akurasi_gps': '${freshPosition.accuracy.toStringAsFixed(1)} m',
-            });
-          } else {
-            final DateTime now = DateTime.now();
-            final String todayKey = _formatDateKey(now);
+          if (!widget.isTeacher) {
+            final DateTime nowWita =
+                DateTime.now().toUtc().add(const Duration(hours: 8));
+            final String todayKey = _formatDateKey(nowWita);
             final String resolvedClass =
                 _studentClass.isNotEmpty ? _studentClass : '-';
             final String resolvedNisn =
@@ -1429,6 +1437,15 @@ class _PresenceScreenState extends State<PresenceScreen>
                             '')
                         .toString()
                         .trim();
+
+            // Siapkan thumbnail bukti foto selfie terkompresi (maks ~180 KB agar aman dari batas 1 MiB Firestore)
+            String? selfieBase64;
+            if (_capturedPhotoBytes != null &&
+                _capturedPhotoBytes!.isNotEmpty) {
+              selfieBase64 = await _encodeCompactSelfieBase64(
+                _capturedPhotoBytes!,
+              );
+            }
 
             // Verifikasi Profil Wajah 1-ke-1 ringan (tidak memblokir KBM darurat,
             // namun menandai `needs_teacher_review: true` bila skor kecocokan < 70%)
@@ -1466,6 +1483,10 @@ class _PresenceScreenState extends State<PresenceScreen>
               if (resolvedScheduleId.isNotEmpty) ...{
                 'scheduleId': resolvedScheduleId,
                 'schedule_id': resolvedScheduleId,
+              },
+              if (selfieBase64 != null) ...{
+                'selfie_base64': selfieBase64,
+                'photoBase64': selfieBase64,
               },
               if (faceMatchScore != null) 'face_match_score': faceMatchScore,
               if (faceMatchLabel != null) 'face_match_label': faceMatchLabel,
@@ -2936,6 +2957,29 @@ class _PresenceScreenState extends State<PresenceScreen>
             height: 1.35,
           ),
         ),
+        if (!widget.isTeacher &&
+            !_alreadyCheckedInActiveSession &&
+            !_wasExplicitSessionClosed &&
+            (!_hasActiveSession ||
+                _cameraPermissionDenied ||
+                _cameraUnavailable)) ...[
+          const SizedBox(height: 4),
+          TextButton.icon(
+            onPressed: _openEmergencyQrFallback,
+            icon: const Icon(
+              Icons.qr_code_scanner_rounded,
+              size: 17,
+              color: _navyPrimary,
+            ),
+            label: Text(
+              'Gunakan QR Darurat (Offline / Kamera Terkendala)',
+              style: AppTypography.button(
+                fontSize: 12.5,
+                color: _navyPrimary,
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
