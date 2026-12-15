@@ -189,9 +189,6 @@ class _AdminAnnouncementsScreenState extends State<AdminAnnouncementsScreen> {
     } else if (targetRole == 'guru') {
       targetColor = const Color(0xFFB45309);
       targetLabel = 'Guru';
-    } else if (targetRole == 'ortu') {
-      targetColor = const Color(0xFF7C3AED);
-      targetLabel = 'Orang Tua';
     }
 
     return Container(
@@ -375,7 +372,6 @@ class _CreateAnnouncementScreenState extends State<_CreateAnnouncementScreen> {
     final String targetDisplay = switch (_selectedTarget) {
       'siswa' => 'Siswa',
       'guru' => 'Guru',
-      'ortu' => 'Orang Tua',
       _ => 'Semua Pengguna',
     };
 
@@ -403,7 +399,6 @@ class _CreateAnnouncementScreenState extends State<_CreateAnnouncementScreen> {
               ButtonSegment(value: 'semua', label: Text('Semua')),
               ButtonSegment(value: 'siswa', label: Text('Siswa')),
               ButtonSegment(value: 'guru', label: Text('Guru')),
-              ButtonSegment(value: 'ortu', label: Text('Orang Tua')),
             ],
             selected: {_selectedTarget},
             onSelectionChanged: (val) {

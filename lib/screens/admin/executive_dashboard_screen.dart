@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/academic_year_helper.dart';
@@ -8,25 +7,15 @@ import '../../core/utils/responsive_layout.dart';
 import '../../core/utils/user_field_helper.dart';
 import '../../data/repositories/class_service.dart';
 import '../../services/academic_calendar_service.dart';
-import '../../services/fcm_service.dart';
 import '../../services/gate_attendance_service.dart';
-import '../../services/notification_service.dart';
 import '../../services/report_export_service.dart';
 import '../../widgets/common/velora_3d_icon.dart';
 import '../../widgets/common/velora_desktop_components.dart';
 import '../../widgets/common/velora_responsive_containers.dart';
-import '../shared/settings_menu_screen.dart';
 
-/// Dashboard Eksekutif Kepala Sekolah / Wakasek (Read-Only Macro View).
-/// Dapat dibuka baik langsung sebagai portal role `kepsek`/`wakasek`
-/// maupun dari Beranda Administrator (`PEMANTAUAN HARIAN`).
+/// Ringkasan Eksekutif Sekolah (Read-Only Macro View) dari Beranda Administrator.
 class ExecutiveDashboardScreen extends StatefulWidget {
-  final bool standaloneMode;
-
-  const ExecutiveDashboardScreen({
-    super.key,
-    this.standaloneMode = false,
-  });
+  const ExecutiveDashboardScreen({super.key});
 
   @override
   State<ExecutiveDashboardScreen> createState() =>
@@ -270,55 +259,6 @@ class _ExecutiveDashboardScreenState extends State<ExecutiveDashboardScreen> {
     }
   }
 
-  Future<void> _confirmLogoutStandalone() async {
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-        ),
-        title: const Text('Keluar dari Akun?'),
-        content: const Text(
-          'Anda akan keluar dari Dashboard Pimpinan dan kembali ke halaman masuk VELORA.',
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFDC2626),
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Keluar'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true) {
-      final String? uid = FirebaseAuth.instance.currentUser?.uid;
-      try {
-        NotificationService.stopListening();
-      } catch (_) {}
-      try {
-        await FcmService.clearOnLogout(uid: uid);
-      } catch (_) {}
-      NotificationService.scaffoldMessengerKey.currentState?.clearSnackBars();
-      // Cukup signOut agar AuthGate tetap utuh dan otomatis mengembalikan ke LoginScreen
-      await FirebaseAuth.instance.signOut();
-    }
-  }
-
-  void _openStandaloneSettings() {
-    Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute<void>(
-        builder: (_) => const SettingsMenuScreen(role: 'kepsek'),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final bool isDesktop = ResponsiveLayout.isDesktop(context);
@@ -346,9 +286,9 @@ class _ExecutiveDashboardScreenState extends State<ExecutiveDashboardScreen> {
     return Scaffold(
       backgroundColor: _bg,
       appBar: VeloraAdaptivePageHeader(
-        title: 'Ringkasan Pimpinan Sekolah',
-        subtitle: 'Pemantauan Kehadiran Kepala Sekolah & Wakasek',
-        showBackButton: !widget.standaloneMode,
+        title: 'Ringkasan Eksekutif Sekolah',
+        subtitle: 'Pemantauan Makro Kehadiran & Laporan Bulanan',
+        showBackButton: true,
         desktopActions: [
           IconButton(
             tooltip: 'Muat Ulang',
@@ -357,20 +297,6 @@ class _ExecutiveDashboardScreenState extends State<ExecutiveDashboardScreen> {
           ),
           const SizedBox(width: 8),
           exportButton,
-          if (widget.standaloneMode) ...[
-            const SizedBox(width: 8),
-            IconButton(
-              tooltip: 'Pengaturan Akun',
-              onPressed: _openStandaloneSettings,
-              icon: const Icon(Icons.settings_outlined, color: _navy),
-            ),
-            const SizedBox(width: 4),
-            OutlinedButton.icon(
-              onPressed: _confirmLogoutStandalone,
-              icon: const Icon(Icons.logout_rounded, size: 17),
-              label: const Text('Keluar'),
-            ),
-          ],
         ],
         mobileActions: [
           IconButton(
@@ -383,18 +309,6 @@ class _ExecutiveDashboardScreenState extends State<ExecutiveDashboardScreen> {
             onPressed: _isLoading ? null : _loadExecutiveMetrics,
             icon: const Icon(Icons.refresh_rounded, color: Colors.white),
           ),
-          if (widget.standaloneMode) ...[
-            IconButton(
-              tooltip: 'Pengaturan Akun',
-              onPressed: _openStandaloneSettings,
-              icon: const Icon(Icons.settings_outlined, color: Colors.white),
-            ),
-            IconButton(
-              tooltip: 'Keluar Akun',
-              onPressed: _confirmLogoutStandalone,
-              icon: const Icon(Icons.logout_rounded, color: Colors.white),
-            ),
-          ],
         ],
       ),
       body: _isLoading

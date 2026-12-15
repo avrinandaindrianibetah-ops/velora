@@ -38,14 +38,6 @@ class NotificationService {
   static DateTime _listenStartedAt = DateTime.now();
   static final Set<String> _seenDocIds = <String>{};
 
-  // Listener khusus orang tua / wali
-  static StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _parentSub;
-  static String? _listeningParentUid;
-  static String? _listeningChildUid;
-  static bool _isInitialParentSnapshot = true;
-  static DateTime _parentListenStartedAt = DateTime.now();
-  static final Set<String> _seenParentDocIds = <String>{};
-
   static String normalizeClassName(String raw) {
     return raw
         .replaceFirst(RegExp(r'^kelas\s+', caseSensitive: false), '')
@@ -111,42 +103,6 @@ class NotificationService {
         (data['targetKelas'] ?? data['kelas'] ?? '').toString().trim();
     final String normTarget = normalizeClassName(targetKelas);
     return normTarget.isNotEmpty && normTarget == normStudent;
-  }
-
-  static bool matchesParent({
-    required Map<String, dynamic> data,
-    required String parentUid,
-    required String childUid,
-  }) {
-    final String targetUserId = (data['targetUserId'] ??
-            data['targetUid'] ??
-            data['target_uid'] ??
-            '')
-        .toString()
-        .trim();
-    final String targetRole =
-        (data['targetRole'] ?? data['target_role'] ?? '')
-            .toString()
-            .trim()
-            .toLowerCase();
-    if (targetUserId.isNotEmpty) {
-      if (targetRole.isNotEmpty && targetRole != 'ortu') return false;
-      return targetUserId == parentUid ||
-          (childUid.trim().isNotEmpty && targetUserId == childUid.trim());
-    }
-
-    final String type = (data['type'] ?? '').toString().trim().toLowerCase();
-
-    if (type == 'pengumuman' &&
-        (targetRole == 'semua' || targetRole == 'ortu' || targetRole.isEmpty)) {
-      return true;
-    }
-
-    if (targetRole != 'ortu') return false;
-
-    final String targetStudentId =
-        (data['targetStudentId'] ?? data['student_uid'] ?? '').toString().trim();
-    return childUid.trim().isNotEmpty && targetStudentId == childUid.trim();
   }
 
   static bool isUnreadBy(Map<String, dynamic> data, String uid) {
@@ -335,9 +291,8 @@ class NotificationService {
     if (cleanUid.isEmpty && cleanStudentId.isEmpty) return;
     if (body.trim().isEmpty) return;
 
-    final String? topic = (cleanRole == 'ortu' && cleanStudentId.isNotEmpty)
-        ? studentTopic(cleanStudentId)
-        : (cleanUid.isEmpty && cleanRole.isNotEmpty ? roleTopic(cleanRole) : null);
+    final String? topic =
+        (cleanUid.isEmpty && cleanRole.isNotEmpty) ? roleTopic(cleanRole) : null;
 
     try {
       await FirebaseFirestore.instance.collection('notifications').add(<String, dynamic>{
@@ -395,63 +350,6 @@ class NotificationService {
         type: 'kendala_selesai',
         extraData: <String, String>{
           'category': category,
-        },
-      );
-    } catch (_) {}
-  }
-
-  /// Mengirim notifikasi kehadiran siswa secara real-time kepada akun Orang Tua / Wali.
-  static Future<void> sendParentAttendanceNotification({
-    required String studentUid,
-    required String studentName,
-    required String kelas,
-    required String mataPelajaran,
-    required String status,
-    String? metode,
-    String? waktuLabel,
-  }) async {
-    final String cleanUid = studentUid.trim();
-    if (cleanUid.isEmpty) return;
-
-    final String topic = studentTopic(cleanUid);
-    final String cleanMapel = mataPelajaran.trim().isNotEmpty
-        ? mataPelajaran.trim()
-        : 'Sesi Pembelajaran';
-    final String methodSuffix =
-        (metode != null && metode.trim().isNotEmpty) ? ' via ${metode.trim()}' : '';
-    final String timeSuffix =
-        (waktuLabel != null && waktuLabel.trim().isNotEmpty)
-            ? ' pukul ${waktuLabel.trim()}'
-            : '';
-
-    final String title = 'Update Kehadiran $studentName';
-    final String body =
-        '$studentName ($kelas) tercatat $status pada $cleanMapel$methodSuffix$timeSuffix.';
-
-    try {
-      await FirebaseFirestore.instance.collection('notifications').add({
-        'type': 'kehadiran_anak',
-        'title': title,
-        'body': body,
-        'targetRole': 'ortu',
-        'targetStudentId': cleanUid,
-        'fcmTopic': topic,
-        'kelas': kelas,
-        'mataPelajaran': cleanMapel,
-        'status': status,
-        'readBy': <String>[],
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-      await _enqueueFcmDispatch(
-        topic: topic,
-        title: title,
-        body: body,
-        type: 'kehadiran_anak',
-        extraData: <String, String>{
-          'studentUid': cleanUid,
-          'kelas': kelas,
-          'mataPelajaran': cleanMapel,
-          'status': status,
         },
       );
     } catch (_) {}
@@ -621,84 +519,6 @@ class NotificationService {
     );
   }
 
-  static void startListeningForParent({
-    required String parentUid,
-    required String childUid,
-  }) {
-    if (kIsWeb || parentUid.trim().isEmpty || childUid.trim().isEmpty) return;
-
-    if (_parentSub != null &&
-        _listeningParentUid == parentUid.trim() &&
-        _listeningChildUid == childUid.trim()) {
-      return;
-    }
-
-    stopListening();
-    _listeningParentUid = parentUid.trim();
-    _listeningChildUid = childUid.trim();
-    _isInitialParentSnapshot = true;
-    _parentListenStartedAt = DateTime.now();
-    _seenParentDocIds.clear();
-
-    _parentSub = FirebaseFirestore.instance
-        .collection('notifications')
-        .orderBy('createdAt', descending: true)
-        .limit(25)
-        .snapshots()
-        .listen(
-      (snapshot) {
-        if (_isInitialParentSnapshot) {
-          for (final doc in snapshot.docs) {
-            _seenParentDocIds.add(doc.id);
-          }
-          _isInitialParentSnapshot = false;
-          return;
-        }
-
-        for (final change in snapshot.docChanges) {
-          if (change.type != DocumentChangeType.added) continue;
-          final DocumentSnapshot<Map<String, dynamic>> doc = change.doc;
-          if (_seenParentDocIds.contains(doc.id)) continue;
-          _seenParentDocIds.add(doc.id);
-
-          final Map<String, dynamic>? data = doc.data();
-          if (data == null) continue;
-          if (!matchesParent(
-            data: data,
-            parentUid: parentUid.trim(),
-            childUid: childUid.trim(),
-          )) {
-            continue;
-          }
-          if (!isUnreadBy(data, parentUid.trim())) continue;
-
-          final dynamic createdRaw = data['createdAt'];
-          if (createdRaw is Timestamp) {
-            final DateTime createdDt = createdRaw.toDate();
-            if (createdDt.isBefore(
-              _parentListenStartedAt.subtract(const Duration(minutes: 2)),
-            )) {
-              continue;
-            }
-          }
-
-          final String title =
-              (data['title'] ?? 'Update Kehadiran Anak').toString().trim();
-          final String body = (data['body'] ?? '').toString().trim();
-          if (body.isEmpty) continue;
-
-          showLocalNotification(
-            title: title,
-            body: body,
-            notificationId: doc.id.hashCode & 0x7fffffff,
-          );
-          _showForegroundSnackBar(title: title, body: body);
-        }
-      },
-      onError: (_) {},
-    );
-  }
-
   static void stopListening() {
     try {
       _studentSub?.cancel();
@@ -708,15 +528,6 @@ class NotificationService {
     _listeningClassNorm = null;
     _isInitialSnapshot = true;
     _seenDocIds.clear();
-
-    try {
-      _parentSub?.cancel();
-    } catch (_) {}
-    _parentSub = null;
-    _listeningParentUid = null;
-    _listeningChildUid = null;
-    _isInitialParentSnapshot = true;
-    _seenParentDocIds.clear();
   }
 
   static Future<void> markAsRead(String docId, String uid) async {

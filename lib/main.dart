@@ -15,8 +15,6 @@ import 'screens/shared/splash_screen.dart';
 import 'screens/student/dashboard_screen.dart';
 import 'screens/teacher/teacher_dashboard_screen.dart';
 import 'screens/admin/admin_dashboard_screen.dart';
-import 'screens/admin/executive_dashboard_screen.dart';
-import 'screens/parent/parent_dashboard_screen.dart';
 import 'screens/auth/biometric_lock_screen.dart';
 import 'data/repositories/data_migration_service.dart';
 import 'services/fcm_service.dart';
@@ -219,18 +217,6 @@ class AuthGate extends StatelessWidget {
     if (lower.contains('admin')) {
       return 'admin';
     }
-    if (lower.contains('operator')) {
-      return 'operator';
-    }
-    if (lower.contains('wakasek')) {
-      return 'wakasek';
-    }
-    if (lower.contains('kepsek')) {
-      return 'kepsek';
-    }
-    if (lower.contains('ortu') || lower.contains('wali')) {
-      return 'ortu';
-    }
     if (lower.contains('guru') ||
         lower.contains('dosen') ||
         lower.contains('nip')) {
@@ -301,7 +287,6 @@ class AuthGate extends StatelessWidget {
 
             String role = _detectFallbackRole(currentUser.email ?? '');
             String? userKelas;
-            String? linkedChildUid;
 
             if (userSnapshot.hasData && userSnapshot.data!.exists) {
               final Map<String, dynamic>? rawData = userSnapshot.data!.data();
@@ -330,18 +315,16 @@ class AuthGate extends StatelessWidget {
                     (rawData['role'] ?? '').toString().toLowerCase().trim();
                 if (dbRole == 'admin' ||
                     dbRole == 'guru' ||
-                    dbRole == 'operator' ||
-                    dbRole == 'siswa' ||
-                    dbRole == 'ortu' ||
-                    dbRole == 'kepsek' ||
-                    dbRole == 'wakasek') {
+                    dbRole == 'siswa') {
                   role = dbRole;
+                } else if (dbRole.isNotEmpty) {
+                  return _RevokedAccountSignOutGate(
+                    key: ValueKey<String>('unsupported_role_${currentUser.uid}'),
+                    message:
+                        'Peran akun tidak didukung. Aplikasi VELORA hanya mendukung peran Admin, Guru, dan Siswa.',
+                  );
                 }
                 userKelas = (rawData['kelas'] ?? '').toString().trim();
-                linkedChildUid =
-                    (rawData['child_uid'] ?? rawData['siswa_id'] ?? '')
-                        .toString()
-                        .trim();
               }
             }
 
@@ -350,17 +333,16 @@ class AuthGate extends StatelessWidget {
               uid: currentUser.uid,
               role: role,
               kelas: userKelas,
-              childUid: linkedChildUid,
             ).catchError((_) {});
 
             // Siswa, Guru, dan Admin diizinkan penuh pada Android APK maupun Chrome Web (Mobile & Desktop)
 
-            // Jalankan penyelarasan data Kurikulum Merdeka & jadwal khusus untuk peran Admin/Operator
-            if (role == 'admin' || role == 'operator') {
+            // Jalankan penyelarasan data Kurikulum Merdeka & jadwal khusus untuk peran Admin
+            if (role == 'admin') {
               DataMigrationService.runOnceIfNeeded().catchError((_) {});
             }
 
-            if (role == 'admin' || role == 'operator') {
+            if (role == 'admin') {
               return BiometricLockScreen(
                 child: AdminDashboardScreen(
                   key: ValueKey<String>('admin_${currentUser.uid}'),
@@ -371,21 +353,6 @@ class AuthGate extends StatelessWidget {
               return BiometricLockScreen(
                 child: TeacherDashboardScreen(
                   key: ValueKey<String>('guru_${currentUser.uid}'),
-                ),
-              );
-            }
-            if (role == 'kepsek' || role == 'wakasek') {
-              return BiometricLockScreen(
-                child: ExecutiveDashboardScreen(
-                  key: ValueKey<String>('kepsek_${currentUser.uid}'),
-                  standaloneMode: true,
-                ),
-              );
-            }
-            if (role == 'ortu') {
-              return BiometricLockScreen(
-                child: ParentDashboardScreen(
-                  key: ValueKey<String>('ortu_${currentUser.uid}'),
                 ),
               );
             }

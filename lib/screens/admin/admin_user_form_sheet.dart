@@ -122,7 +122,7 @@ class AdminUserFormSheet {
                         ),
                       ),
                       subtitle: Text(
-                        'Buat akun Admin, Guru, Siswa, Orang Tua, atau Pimpinan',
+                        'Buat akun Admin, Guru, atau Siswa baru',
                         style: AppTypography.supporting(fontSize: 12),
                       ),
                       trailing: const Icon(
@@ -415,7 +415,7 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
   static const Color _softBg = Color(0xFFF8FAFC);
   static const Color _readOnlyBg = Color(0xFFEAF0F8);
   static const Color _fieldBorder = Color(0xFFDCE5F2);
-  static const Color _dangerRed = Color(0xFFDC2626);
+  static const Color _dangerRed = Color(0xFFC81E1E);
 
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final TextEditingController _nameCtrl = TextEditingController();
@@ -470,21 +470,13 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
     if (data != null) {
       _nameCtrl.text = UserFieldHelper.extractDisplayName(data, fallback: '');
       _initialSavedId =
-          (data['nisn_anak'] ?? data['nisn_nip'] ?? data['nis_nip'] ?? '')
-              .toString()
-              .trim();
+          (data['nisn_nip'] ?? data['nis_nip'] ?? '').toString().trim();
       _idCtrl.text = _initialSavedId;
       _emailCtrl.text = (data['email'] ?? '').toString().trim();
 
       final String rawRole =
           (data['role'] ?? 'siswa').toString().toLowerCase().trim();
-      if (rawRole == 'guru' ||
-          rawRole == 'admin' ||
-          rawRole == 'operator' ||
-          rawRole == 'kepsek' ||
-          rawRole == 'wakasek' ||
-          rawRole == 'ortu' ||
-          rawRole == 'siswa') {
+      if (rawRole == 'guru' || rawRole == 'admin' || rawRole == 'siswa') {
         _selectedRole = rawRole;
       } else {
         _selectedRole = 'siswa';
@@ -747,31 +739,7 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
     }
   }
 
-  bool _isStaffAutoIdRole(String role) =>
-      role == 'admin' ||
-      role == 'operator' ||
-      role == 'kepsek' ||
-      role == 'wakasek';
-
-  Future<String?> _resolveChildUidByNisn(String nisn) async {
-    final String clean = nisn.trim();
-    if (clean.isEmpty) return null;
-    try {
-      final QuerySnapshot<Map<String, dynamic>> snap = await FirebaseFirestore
-          .instance
-          .collection('users')
-          .where('role', isEqualTo: 'siswa')
-          .get();
-      for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in snap.docs) {
-        final String docNisn = UserFieldHelper.extractIdentifier(
-          doc.data(),
-          fallback: '',
-        );
-        if (docNisn == clean) return doc.id;
-      }
-    } catch (_) {}
-    return null;
-  }
+  bool _isStaffAutoIdRole(String role) => role == 'admin';
 
   void _onRoleChanged(String? nextRole) {
     if (nextRole == null || nextRole == _selectedRole) return;
@@ -807,16 +775,15 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
 
   String? _validateId(String? value) {
     final String trimmed = (value ?? '').trim();
-    if (_selectedRole == 'siswa' || _selectedRole == 'ortu') {
-      final String labelName = _selectedRole == 'ortu' ? 'NISN Anak' : 'NISN';
+    if (_selectedRole == 'siswa') {
       if (trimmed.isEmpty) {
-        return '$labelName wajib diisi';
+        return 'NISN wajib diisi';
       }
       if (!RegExp(r'^\d+$').hasMatch(trimmed)) {
-        return '$labelName hanya boleh berisi angka';
+        return 'NISN hanya boleh berisi angka';
       }
       if (trimmed.length != 10) {
-        return '$labelName harus terdiri dari 10 digit angka';
+        return 'NISN harus terdiri dari 10 digit angka';
       }
       return null;
     }
@@ -945,10 +912,11 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
       fillColor: fillColor ?? const Color(0xFFF8FAFC),
       isDense: true,
       errorMaxLines: 2,
-      errorStyle: AppTypography.subtitle(
-        color: _dangerRed,
-        fontSize: 11.5,
+      errorStyle: AppTypography.caption(
+        color: const Color(0xFFB91C1C),
+        fontSize: 11.8,
         fontWeight: FontWeight.w500,
+        height: 1.32,
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       border: OutlineInputBorder(
@@ -969,11 +937,11 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: _dangerRed, width: 1.4),
+        borderSide: const BorderSide(color: _dangerRed, width: 1.25),
       ),
       focusedErrorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: _dangerRed, width: 1.8),
+        borderSide: const BorderSide(color: _dangerRed, width: 1.45),
       ),
     );
   }
@@ -1250,7 +1218,7 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
   Future<void> _handleSubmit() async {
     FocusScope.of(context).unfocus();
 
-    // Pastikan ID staf sudah terisi otomatis jika peran Admin/Operator/Kepsek/Wakasek dipilih
+    // Pastikan ID Admin sudah terisi otomatis jika peran Admin dipilih
     if (_isStaffAutoIdRole(_selectedRole) && _idCtrl.text.trim().isEmpty) {
       if (_isLoadingAdminId) {
         await _loadFirestoreOptionsAndAdminId();
@@ -1330,15 +1298,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
           payload['deviceIds'] = <String>[];
           payload['saved_uuid'] = null;
           payload['device_uuid'] = null;
-        } else if (_selectedRole == 'ortu') {
-          payload['nisn_anak'] = idValue;
-          payload['status_akun'] = 'Aktif';
-          payload['status'] = 'Aktif';
-          final String? linkedChildUid = await _resolveChildUidByNisn(idValue);
-          if (linkedChildUid != null && linkedChildUid.isNotEmpty) {
-            payload['child_uid'] = linkedChildUid;
-            payload['siswa_id'] = linkedChildUid;
-          }
         } else if (_selectedRole == 'guru') {
           final List<String> mapelList = _selectedMapel.toList()
             ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
@@ -1411,19 +1370,6 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
             updatePayload.addAll(
               DeviceBindingService.buildFirestorePayload(const []),
             );
-          }
-        } else if (_selectedRole == 'ortu') {
-          updatePayload['nisn_anak'] = idValue;
-          updatePayload['status_akun'] = _selectedAccountStatus;
-          updatePayload['status'] = _selectedAccountStatus;
-          final String? linkedChildUid = await _resolveChildUidByNisn(idValue);
-          if (linkedChildUid != null && linkedChildUid.isNotEmpty) {
-            updatePayload['child_uid'] = linkedChildUid;
-            updatePayload['siswa_id'] = linkedChildUid;
-          } else {
-            // Hapus tautan anak lama bila NISN anak diganti ke NISN yang belum terdaftar
-            updatePayload['child_uid'] = FieldValue.delete();
-            updatePayload['siswa_id'] = FieldValue.delete();
           }
         } else if (_selectedRole == 'guru') {
           final List<String> mapelList = _selectedMapel.toList()
@@ -1606,28 +1552,19 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
     final String initials = ProfileSharedWidgets.extractInitials(displayName);
     final String roleLabel = switch (_selectedRole) {
       'admin' => 'Administrator',
-      'operator' => 'Operator Sekolah',
-      'kepsek' => 'Kepala Sekolah',
-      'wakasek' => 'Wakil Kepala Sekolah',
       'guru' => 'Guru',
-      'ortu' => 'Orang Tua / Wali',
       _ => 'Siswa',
     };
     final Velora3DIconTone roleTone = switch (_selectedRole) {
-      'admin' || 'operator' || 'kepsek' || 'wakasek' => Velora3DIconTone.primary,
+      'admin' => Velora3DIconTone.primary,
       'guru' => Velora3DIconTone.info,
-      'ortu' => Velora3DIconTone.warning,
       _ => Velora3DIconTone.success,
     };
     final String policyNote = switch (_selectedRole) {
-      'admin' || 'operator' =>
+      'admin' =>
         'Memiliki akses penuh multiperangkat untuk mengelola pengguna, kelas, jadwal, perangkat, dan kebijakan sistem sekolah.',
-      'kepsek' || 'wakasek' =>
-        'Memiliki akses Ringkasan Pimpinan untuk memantau kehadiran harian, analitik tren, EWS, dan laporan bulanan resmi.',
       'guru' =>
         'Mendukung akses multiperangkat, kontrol buka/tutup sesi presensi, rekap kehadiran, dan pemantauan kelas perwalian.',
-      'ortu' =>
-        'Memantau kehadiran anak secara real-time berdasarkan nomor NISN anak yang tertaut.',
       _ =>
         'Dapat masuk melalui Android APK maupun Chrome Web dengan pembatasan perangkat sesuai pengaturan keamanan sekolah.',
     };
@@ -1915,24 +1852,16 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
     final String idLabel = _selectedRole == 'guru'
         ? 'NIP'
         : isAdminRole
-            ? (_selectedRole == 'operator'
-                ? 'ID Operator'
-                : _selectedRole == 'kepsek' || _selectedRole == 'wakasek'
-                    ? 'ID Pimpinan'
-                    : 'ID Admin')
-            : _selectedRole == 'ortu'
-                ? 'NISN Anak'
-                : 'NISN';
+            ? 'ID Admin'
+            : 'NISN';
     final String idHint = _selectedRole == 'guru'
         ? 'Masukkan NIP (8–18 digit)'
         : isAdminRole
             ? (_isLoadingAdminId
                 ? 'Menyiapkan ID otomatis...'
                 : _nextAutoAdminId)
-            : _selectedRole == 'ortu'
-                ? 'Masukkan 10 digit NISN Anak'
-                : 'Masukkan 10 digit NISN';
-    final List<TextInputFormatter> idFormatters = (_selectedRole == 'siswa' || _selectedRole == 'ortu')
+            : 'Masukkan 10 digit NISN';
+    final List<TextInputFormatter> idFormatters = _selectedRole == 'siswa'
         ? <TextInputFormatter>[
             FilteringTextInputFormatter.digitsOnly,
             LengthLimitingTextInputFormatter(10),
@@ -2032,12 +1961,8 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
                 ),
                 items: const [
                   DropdownMenuItem(value: 'siswa', child: Text('Siswa')),
-                  DropdownMenuItem(value: 'ortu', child: Text('Orang Tua / Wali')),
                   DropdownMenuItem(value: 'guru', child: Text('Guru')),
-                  DropdownMenuItem(value: 'operator', child: Text('Operator Sekolah')),
-                  DropdownMenuItem(value: 'admin', child: Text('Administrator')),
-                  DropdownMenuItem(value: 'kepsek', child: Text('Kepala Sekolah')),
-                  DropdownMenuItem(value: 'wakasek', child: Text('Wakil Kepala Sekolah')),
+                  DropdownMenuItem(value: 'admin', child: Text('Admin')),
                 ],
                 onChanged: _isLoading ? null : _onRoleChanged,
               ),
@@ -2115,129 +2040,28 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
               ),
             );
 
-            final EmailTypoSuggestion? emailTypo =
-                EmailValidationHelper.detectDomainTypo(_emailCtrl.text);
-
             final Widget? emailField = !_isEdit
                 ? _buildLabeledField(
                     label: 'Email',
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        TextFormField(
-                          controller: _emailCtrl,
-                          enabled: !_isLoading,
-                          keyboardType: TextInputType.emailAddress,
-                          decoration: _buildInputDecoration(
-                            hint: 'Masukkan alamat email',
-                            prefixIcon: const Icon(
-                              Icons.mail_outline_rounded,
-                              size: 18,
-                              color: _navyDark,
-                            ),
-                          ),
-                          validator: _validateEmail,
-                          onChanged: (_) {
-                            setState(() {
-                              _emailServerError = null;
-                              _generalErrorBanner = null;
-                            });
-                          },
+                    child: TextFormField(
+                      controller: _emailCtrl,
+                      enabled: !_isLoading,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: _buildInputDecoration(
+                        hint: 'Masukkan alamat email',
+                        prefixIcon: const Icon(
+                          Icons.mail_outline_rounded,
+                          size: 18,
+                          color: _navyDark,
                         ),
-                        if (emailTypo != null) ...[
-                          const SizedBox(height: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFFFBEB),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: const Color(0xFFFCD34D),
-                              ),
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                const Padding(
-                                  padding: EdgeInsets.only(top: 1),
-                                  child: Icon(
-                                    Icons.spellcheck_rounded,
-                                    size: 18,
-                                    color: Color(0xFFB45309),
-                                  ),
-                                ),
-                                const SizedBox(width: 9),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: <Widget>[
-                                      Text(
-                                        emailTypo.message,
-                                        style: AppTypography.supporting(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w500,
-                                          color: const Color(0xFF92400E),
-                                          height: 1.35,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      TextButton.icon(
-                                        style: TextButton.styleFrom(
-                                          backgroundColor:
-                                              const Color(0xFFFEF3C7),
-                                          foregroundColor:
-                                              const Color(0xFF92400E),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 5,
-                                          ),
-                                          minimumSize: Size.zero,
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(7),
-                                          ),
-                                        ),
-                                        onPressed: _isLoading
-                                            ? null
-                                            : () {
-                                                setState(() {
-                                                  _emailCtrl.text =
-                                                      emailTypo.suggestedEmail;
-                                                  _emailCtrl.selection =
-                                                      TextSelection.collapsed(
-                                                    offset:
-                                                        _emailCtrl.text.length,
-                                                  );
-                                                  _emailServerError = null;
-                                                });
-                                              },
-                                        icon: const Icon(
-                                          Icons.auto_fix_high_rounded,
-                                          size: 14,
-                                        ),
-                                        label: Text(
-                                          'Perbaiki ke ${emailTypo.suggestedEmail}',
-                                          style: AppTypography.subtitle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                            color: const Color(0xFF92400E),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
+                      ),
+                      validator: _validateEmail,
+                      onChanged: (_) {
+                        setState(() {
+                          _emailServerError = null;
+                          _generalErrorBanner = null;
+                        });
+                      },
                     ),
                   )
                 : (_emailCtrl.text.trim().isNotEmpty
@@ -2259,48 +2083,49 @@ class _AdminUserFormPageState extends State<_AdminUserFormPage> {
                                 ),
                               ),
                             ),
-                            if (emailTypo != null) ...[
-                              const SizedBox(height: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 10,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFFFBEB),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: const Color(0xFFFCD34D),
+                            Builder(
+                              builder: (_) {
+                                final EmailTypoSuggestion? editEmailTypo =
+                                    EmailValidationHelper.detectDomainTypo(
+                                  _emailCtrl.text,
+                                );
+                                if (editEmailTypo == null) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Padding(
+                                  padding: const EdgeInsets.only(
+                                    top: 6,
+                                    left: 2,
                                   ),
-                                ),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: <Widget>[
-                                    const Padding(
-                                      padding: EdgeInsets.only(top: 1),
-                                      child: Icon(
-                                        Icons.warning_amber_rounded,
-                                        size: 18,
-                                        color: Color(0xFFB45309),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 9),
-                                    Expanded(
-                                      child: Text(
-                                        'Terdeteksi kemungkinan salah ketik domain "@${emailTypo.typoDomain}" (seharusnya "@${emailTypo.suggestedDomain}"). '
-                                        'Karena email login terkunci di Firebase Auth, hapus akun ini lalu daftarkan ulang dengan "${emailTypo.suggestedEmail}" agar pengguna dapat masuk tanpa kendala.',
-                                        style: AppTypography.supporting(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w500,
-                                          color: const Color(0xFF92400E),
-                                          height: 1.4,
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      const Padding(
+                                        padding: EdgeInsets.only(top: 1.5),
+                                        child: Icon(
+                                          Icons.error_outline_rounded,
+                                          size: 14,
+                                          color: _dangerRed,
                                         ),
                                       ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          'Domain "@${editEmailTypo.typoDomain}" terdeteksi salah tulis. Hapus akun lalu daftarkan ulang dengan email yang benar.',
+                                          style: AppTypography.caption(
+                                            fontSize: 11.8,
+                                            fontWeight: FontWeight.w500,
+                                            color: const Color(0xFFB91C1C),
+                                            height: 1.32,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
                           ],
                         ),
                       )

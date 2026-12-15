@@ -154,7 +154,9 @@ void main() {
     test('penamaan topik FCM selalu valid sesuai karakter yang diizinkan', () {
       final RegExp validTopic = RegExp(r'^[a-zA-Z0-9\-_.~%]+$');
       expect(validTopic.hasMatch(NotificationService.topicAll), isTrue);
-      expect(validTopic.hasMatch(NotificationService.roleTopic('ortu')), isTrue);
+      expect(validTopic.hasMatch(NotificationService.roleTopic('admin')), isTrue);
+      expect(validTopic.hasMatch(NotificationService.roleTopic('guru')), isTrue);
+      expect(validTopic.hasMatch(NotificationService.roleTopic('siswa')), isTrue);
       expect(
         validTopic.hasMatch(NotificationService.classTopic('Kelas XI-A')),
         isTrue,
@@ -169,31 +171,14 @@ void main() {
       );
     });
 
-    test('pencocokan notifikasi Orang Tua & Siswa akurat', () {
-      final Map<String, dynamic> childAttendanceNotif = <String, dynamic>{
-        'type': 'kehadiran_anak',
-        'targetRole': 'ortu',
-        'targetStudentId': 'siswa_001',
+    test('pencocokan notifikasi Siswa akurat dan terisolasi per peran', () {
+      final Map<String, dynamic> guruOnlyNotif = <String, dynamic>{
+        'type': 'pengumuman',
+        'targetRole': 'guru',
       };
       expect(
-        NotificationService.matchesParent(
-          data: childAttendanceNotif,
-          parentUid: 'ortu_001',
-          childUid: 'siswa_001',
-        ),
-        isTrue,
-      );
-      expect(
-        NotificationService.matchesParent(
-          data: childAttendanceNotif,
-          parentUid: 'ortu_002',
-          childUid: 'siswa_002',
-        ),
-        isFalse,
-      );
-      expect(
         NotificationService.matchesStudent(
-          data: childAttendanceNotif,
+          data: guruOnlyNotif,
           uid: 'siswa_001',
           studentKelas: 'Kelas X',
         ),
@@ -205,20 +190,34 @@ void main() {
         'targetRole': 'semua',
       };
       expect(
-        NotificationService.matchesParent(
-          data: allAnnouncement,
-          parentUid: 'ortu_001',
-          childUid: 'siswa_001',
-        ),
-        isTrue,
-      );
-      expect(
         NotificationService.matchesStudent(
           data: allAnnouncement,
           uid: 'siswa_001',
           studentKelas: 'Kelas X',
         ),
         isTrue,
+      );
+
+      final Map<String, dynamic> classSessionNotif = <String, dynamic>{
+        'type': 'sesi_dibuka',
+        'targetRole': 'siswa',
+        'targetKelas': 'Kelas XI-A',
+      };
+      expect(
+        NotificationService.matchesStudent(
+          data: classSessionNotif,
+          uid: 'siswa_001',
+          studentKelas: 'Kelas XI-A',
+        ),
+        isTrue,
+      );
+      expect(
+        NotificationService.matchesStudent(
+          data: classSessionNotif,
+          uid: 'siswa_001',
+          studentKelas: 'Kelas XII-B',
+        ),
+        isFalse,
       );
     });
   });

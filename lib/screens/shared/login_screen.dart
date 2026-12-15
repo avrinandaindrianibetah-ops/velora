@@ -72,12 +72,13 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _passwordErrorText;
   String? _loginAlertTitle;
   String? _loginAlertMessage;
-  EmailTypoSuggestion? _emailTypoSuggestion;
+  bool _highlightEmailError = false;
+  bool _highlightPasswordError = false;
 
   static const Color navyBlue = Color(0xFF0B1F4B);
   static const Color brightBlue = Color(0xFF1D4ED8);
   static const Color greenSuccess = Color(0xFF19B77A);
-  static const Color dangerRed = Color(0xFFDC2626);
+  static const Color dangerRed = Color(0xFFC81E1E);
 
   @override
   void initState() {
@@ -107,13 +108,24 @@ class _LoginScreenState extends State<LoginScreen> {
     final bool ph = _passwordController.text.isNotEmpty;
     final EmailTypoSuggestion? nextTypo =
         EmailValidationHelper.detectDomainTypo(_emailController.text);
-    final bool typoChanged =
-        nextTypo?.suggestedEmail != _emailTypoSuggestion?.suggestedEmail;
-    if (eh != _emailHasText || ph != _passwordHasText || typoChanged) {
+    final String? liveTypoWarning = nextTypo != null
+        ? 'Salah memasukkan email. Periksa kembali penulisan domain "@${nextTypo.typoDomain}".'
+        : null;
+    final bool isCurrentTypoWarning = _emailErrorText != null &&
+        _emailErrorText!.startsWith('Salah memasukkan email.');
+    final bool shouldUpdateTypo =
+        (liveTypoWarning != null && _emailErrorText != liveTypoWarning) ||
+            (liveTypoWarning == null && isCurrentTypoWarning);
+
+    if (eh != _emailHasText || ph != _passwordHasText || shouldUpdateTypo) {
       setState(() {
         _emailHasText = eh;
         _passwordHasText = ph;
-        _emailTypoSuggestion = nextTypo;
+        if (liveTypoWarning != null) {
+          _emailErrorText = liveTypoWarning;
+        } else if (isCurrentTypoWarning) {
+          _emailErrorText = null;
+        }
       });
     }
   }
@@ -148,8 +160,6 @@ class _LoginScreenState extends State<LoginScreen> {
           _rememberMe = true;
           _rememberedEmail = savedEmail;
           _emailController.text = savedEmail;
-          _emailTypoSuggestion =
-              EmailValidationHelper.detectDomainTypo(savedEmail);
         });
       } else if (savedEmail.isNotEmpty) {
         _rememberedEmail = savedEmail;
@@ -179,18 +189,6 @@ class _LoginScreenState extends State<LoginScreen> {
     final String lower = identifier.toLowerCase();
     if (lower.contains('admin')) {
       return 'admin';
-    }
-    if (lower.contains('operator')) {
-      return 'operator';
-    }
-    if (lower.contains('wakasek')) {
-      return 'wakasek';
-    }
-    if (lower.contains('kepsek')) {
-      return 'kepsek';
-    }
-    if (lower.contains('ortu') || lower.contains('wali')) {
-      return 'ortu';
     }
     if (lower.contains('guru') ||
         lower.contains('dosen') ||
@@ -231,6 +229,15 @@ class _LoginScreenState extends State<LoginScreen> {
         role = dbRole;
       }
 
+      if (role != 'admin' && role != 'guru' && role != 'siswa') {
+        return const _LoginAccessResult.block(
+          title: 'Peran Akun Tidak Didukung',
+          message:
+              'Aplikasi VELORA hanya mendukung peran Admin, Guru, dan Siswa. Hubungi Administrator sekolah jika diperlukan.',
+          blockedIcon: Icons.block_rounded,
+        );
+      }
+
       final String accountStatus =
           (rawData['status_akun'] ?? rawData['status'] ?? 'Aktif')
               .toString()
@@ -249,7 +256,7 @@ class _LoginScreenState extends State<LoginScreen> {
         );
       }
 
-      // Role Admin, Guru & Operator: lewati sepenuhnya DeviceBindingService (bebas multi-perangkat Mobile & Web).
+      // Role Admin & Guru: lewati sepenuhnya DeviceBindingService (bebas multi-perangkat Mobile & Web).
       // Role Siswa tetap melewati validasi maksimal 2 perangkat di Android APK maupun Chrome Web.
       if (!DeviceBindingService.shouldEnforceForRole(role)) {
         return const _LoginAccessResult.allow();
@@ -477,6 +484,8 @@ class _LoginScreenState extends State<LoginScreen> {
       _passwordErrorText = null;
       _loginAlertTitle = null;
       _loginAlertMessage = null;
+      _highlightEmailError = false;
+      _highlightPasswordError = false;
     });
 
     // 1. Validasi kolom kosong secara spesifik
@@ -484,17 +493,11 @@ class _LoginScreenState extends State<LoginScreen> {
       HapticFeedback.vibrate();
       setState(() {
         if (inputUser.isEmpty) {
-          _emailErrorText = 'Alamat email belum diisi.';
+          _emailErrorText = 'Masukkan alamat email Anda.';
         }
         if (password.isEmpty) {
-          _passwordErrorText = 'Kata sandi belum diisi.';
+          _passwordErrorText = 'Masukkan kata sandi Anda.';
         }
-        _loginAlertTitle = 'Data Masuk Belum Lengkap';
-        _loginAlertMessage = inputUser.isEmpty && password.isEmpty
-            ? 'Masukkan alamat email terdaftar dan kata sandi Anda terlebih dahulu.'
-            : (inputUser.isEmpty
-                ? 'Masukkan alamat email akun Anda sebelum melanjutkan.'
-                : 'Masukkan kata sandi akun Anda sebelum melanjutkan.');
       });
       if (inputUser.isEmpty) {
         _emailFocusNode.requestFocus();
@@ -504,10 +507,9 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    // 2. Validasi format penulisan email (spasi, koma, atau domain tidak lengkap)
-    if (inputUser.contains('@') ||
-        inputUser.contains(',') ||
-        RegExp(r'\s').hasMatch(inputUser)) {
+    // 2. Validasi format & salah penulisan email (berlaku untuk seluruh input non-angka)
+    final bool isPureNumericId = RegExp(r'^\d+$').hasMatch(inputUser);
+    if (!isPureNumericId) {
       final String? formatErr = EmailValidationHelper.validateFormat(
         inputUser,
         rejectDomainTypo: true,
@@ -516,10 +518,6 @@ class _LoginScreenState extends State<LoginScreen> {
         HapticFeedback.vibrate();
         setState(() {
           _emailErrorText = formatErr;
-          _emailTypoSuggestion =
-              EmailValidationHelper.detectDomainTypo(inputUser);
-          _loginAlertTitle = 'Format Penulisan Email Salah';
-          _loginAlertMessage = formatErr;
         });
         _emailFocusNode.requestFocus();
         return;
@@ -531,9 +529,6 @@ class _LoginScreenState extends State<LoginScreen> {
       HapticFeedback.vibrate();
       setState(() {
         _passwordErrorText = 'Kata sandi minimal 6 karakter.';
-        _loginAlertTitle = 'Kata Sandi Terlalu Pendek';
-        _loginAlertMessage =
-            'Kata sandi akun VELORA minimal terdiri dari 6 karakter. Periksa kembali ketikan Anda.';
       });
       _passwordFocusNode.requestFocus();
       return;
@@ -637,55 +632,39 @@ class _LoginScreenState extends State<LoginScreen> {
       final bool isKnownDeviceEmail = _rememberedEmail != null &&
           _rememberedEmail!.trim().toLowerCase() == inputUser.toLowerCase();
 
-      String alertTitle = 'Gagal Masuk ke Akun';
-      String alertMsg = 'Silakan periksa kembali data masuk Anda dan coba lagi.';
+      String? alertTitle;
+      String? alertMsg;
       String? nextEmailErr;
       String? nextPassErr;
+      bool nextHighlightEmail = false;
+      bool nextHighlightPass = false;
 
       if (e.code == 'invalid-email') {
-        alertTitle = 'Format Email Tidak Valid';
-        alertMsg =
-            'Penulisan alamat email tidak sesuai format standar (contoh: nama@gmail.com).';
-        nextEmailErr = 'Format alamat email tidak valid.';
+        nextEmailErr = 'Masukkan alamat email yang valid.';
       } else if (e.code == 'user-not-found') {
-        alertTitle = typo != null
-            ? 'Email Kemungkinan Salah Ketik'
-            : 'Email Tidak Terdaftar';
-        alertMsg = typo != null
-            ? 'Akun "$emailToAuth" tidak ditemukan. Maksud Anda "${typo.suggestedEmail}"?'
-            : 'Alamat email "$emailToAuth" belum terdaftar di sistem VELORA. Periksa ejaan email atau hubungi Administrator.';
         nextEmailErr = typo != null
-            ? 'Domain "@${typo.typoDomain}" kemungkinan salah ketik.'
-            : 'Email tidak terdaftar di sistem.';
+            ? 'Salah memasukkan email. Periksa kembali penulisan domain "@${typo.typoDomain}".'
+            : 'Email tidak terdaftar. Periksa kembali alamat email Anda.';
       } else if (e.code == 'wrong-password') {
-        alertTitle = 'Kata Sandi Salah';
-        alertMsg =
-            'Email ditemukan, tetapi kata sandi tidak sesuai. Periksa huruf besar/kecil (Caps Lock) atau klik "Lupa Kata Sandi?".';
-        nextPassErr = 'Kata sandi yang dimasukkan salah.';
+        nextPassErr = 'Kata sandi yang Anda masukkan salah.';
       } else if (e.code == 'invalid-credential') {
         if (typo != null) {
-          alertTitle = 'Email Kemungkinan Salah Ketik';
-          alertMsg =
-              'Domain "@${typo.typoDomain}" terdeteksi kemungkinan salah tulis. Klik tombol perbaiki ke "${typo.suggestedEmail}" lalu coba masuk lagi.';
           nextEmailErr =
-              'Kemungkinan salah ketik domain (@${typo.typoDomain} → @${typo.suggestedDomain}).';
+              'Salah memasukkan email. Periksa kembali penulisan domain "@${typo.typoDomain}".';
         } else if (isKnownDeviceEmail) {
-          alertTitle = 'Kata Sandi Salah';
-          alertMsg =
-              'Kata sandi tidak cocok untuk akun "$inputUser". Periksa huruf besar/kecil (Caps Lock) atau gunakan "Lupa Kata Sandi?".';
-          nextPassErr = 'Kata sandi salah untuk akun ini.';
+          nextPassErr = 'Kata sandi yang Anda masukkan salah.';
         } else {
-          alertTitle = 'Email Tidak Terdaftar atau Kata Sandi Salah';
+          alertTitle = 'Email atau Kata Sandi Salah';
           alertMsg =
-              'Pastikan ejaan alamat email terdaftar sudah benar dan kata sandi sesuai (peka huruf besar/kecil).';
-          nextEmailErr = 'Periksa kembali ejaan email terdaftar';
-          nextPassErr = 'Periksa kembali kata sandi Anda';
+              'Periksa kembali alamat email terdaftar dan kata sandi Anda, lalu coba lagi.';
+          nextHighlightEmail = true;
+          nextHighlightPass = true;
         }
       } else if (e.code == 'user-disabled') {
         alertTitle = 'Akun Dinonaktifkan';
         alertMsg =
             'Akun ini sedang dinonaktifkan. Hubungi Administrator SMA Negeri 2 Tondano.';
-        nextEmailErr = 'Akun dinonaktifkan.';
+        nextHighlightEmail = true;
       } else if (e.code == 'too-many-requests') {
         alertTitle = 'Terlalu Banyak Percobaan';
         alertMsg =
@@ -694,6 +673,9 @@ class _LoginScreenState extends State<LoginScreen> {
         alertTitle = 'Koneksi Internet Terputus';
         alertMsg =
             'Tidak dapat terhubung ke server VELORA. Periksa koneksi internet Anda lalu coba lagi.';
+      } else {
+        alertTitle = 'Gagal Masuk ke Akun';
+        alertMsg = 'Periksa kembali email dan kata sandi Anda, lalu coba lagi.';
       }
 
       setState(() {
@@ -701,8 +683,14 @@ class _LoginScreenState extends State<LoginScreen> {
         _loginAlertMessage = alertMsg;
         _emailErrorText = nextEmailErr;
         _passwordErrorText = nextPassErr;
-        if (typo != null) _emailTypoSuggestion = typo;
+        _highlightEmailError = nextHighlightEmail;
+        _highlightPasswordError = nextHighlightPass;
       });
+      if (nextEmailErr != null) {
+        _emailFocusNode.requestFocus();
+      } else if (nextPassErr != null) {
+        _passwordFocusNode.requestFocus();
+      }
     } catch (e, st) {
       debugPrint('LOGIN ERROR: $e\n$st');
       if (!mounted) return;
@@ -749,7 +737,19 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _buildInputPrefix(IconData icon, {bool focused = false}) {
+  Widget _buildInputPrefix(
+    IconData icon, {
+    bool focused = false,
+    bool hasError = false,
+  }) {
+    final Color iconColor = hasError
+        ? dangerRed
+        : (focused ? brightBlue : const Color(0xFF0B1F4B));
+    final Color dividerColor = hasError
+        ? dangerRed.withValues(alpha: 0.3)
+        : (focused
+            ? brightBlue.withValues(alpha: 0.35)
+            : const Color(0xFFDCE4F0));
     return Padding(
       padding: const EdgeInsets.only(left: 14, right: 10),
       child: Row(
@@ -757,16 +757,49 @@ class _LoginScreenState extends State<LoginScreen> {
         children: [
           Icon(
             icon,
-            color: focused ? brightBlue : const Color(0xFF0B1F4B),
+            color: iconColor,
             size: 20,
           ),
           const SizedBox(width: 10),
           Container(
             width: 1,
             height: 20,
-            color: focused
-                ? brightBlue.withValues(alpha: 0.35)
-                : const Color(0xFFDCE4F0),
+            color: dividerColor,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFieldErrorLine(String? message, {Key? key}) {
+    if (message == null || message.trim().isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      key: key,
+      padding: const EdgeInsets.only(top: 6, left: 4, right: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Padding(
+            padding: EdgeInsets.only(top: 1.5),
+            child: Icon(
+              Icons.error_outline_rounded,
+              size: 14,
+              color: dangerRed,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              message,
+              style: AppTypography.caption(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFFB91C1C),
+                height: 1.32,
+              ),
+            ),
           ),
         ],
       ),
@@ -775,20 +808,22 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Widget _buildTactileInputShell({
     required bool focused,
+    bool hasError = false,
     required Widget child,
   }) {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOutCubic,
       decoration: BoxDecoration(
-        color: focused ? Colors.white : Colors.transparent,
+        color: focused && !hasError ? Colors.white : Colors.transparent,
         borderRadius: BorderRadius.circular(14),
         boxShadow: focused
             ? <BoxShadow>[
                 BoxShadow(
-                  color: brightBlue.withValues(alpha: 0.14),
-                  blurRadius: 14,
-                  offset: const Offset(0, 4),
+                  color: (hasError ? dangerRed : brightBlue)
+                      .withValues(alpha: 0.12),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
                 ),
               ]
             : const <BoxShadow>[],
@@ -802,66 +837,56 @@ class _LoginScreenState extends State<LoginScreen> {
     required IconData prefixIcon,
     required bool focused,
     required bool hasText,
-    String? errorText,
+    bool hasError = false,
     Widget? suffixIcon,
   }) {
     const BorderRadius borderRadius = BorderRadius.all(Radius.circular(14));
-    const OutlineInputBorder enabledOutline = OutlineInputBorder(
+    final OutlineInputBorder enabledOutline = OutlineInputBorder(
       borderRadius: borderRadius,
       gapPadding: 6,
       borderSide: BorderSide(
-        color: Color(0xFFDCE4F0),
-        width: 1.15,
+        color: hasError ? dangerRed : const Color(0xFFDCE4F0),
+        width: hasError ? 1.25 : 1.15,
       ),
     );
-    const OutlineInputBorder focusedOutline = OutlineInputBorder(
+    final OutlineInputBorder focusedOutline = OutlineInputBorder(
       borderRadius: borderRadius,
       gapPadding: 6,
       borderSide: BorderSide(
-        color: brightBlue,
-        width: 1.6,
-      ),
-    );
-    const OutlineInputBorder errorOutline = OutlineInputBorder(
-      borderRadius: borderRadius,
-      gapPadding: 6,
-      borderSide: BorderSide(
-        color: dangerRed,
-        width: 1.4,
+        color: hasError ? dangerRed : brightBlue,
+        width: hasError ? 1.45 : 1.6,
       ),
     );
 
     return InputDecoration(
       labelText: labelText,
-      errorText: errorText,
-      errorMaxLines: 2,
-      errorStyle: AppTypography.caption(
-        fontSize: 12,
-        fontWeight: FontWeight.w500,
-        color: dangerRed,
-        height: 1.35,
-      ),
       floatingLabelBehavior: FloatingLabelBehavior.auto,
       labelStyle: AppTypography.supporting(
-        color: AppTypography.inkMuted,
+        color: hasError ? dangerRed : AppTypography.inkMuted,
         fontSize: 14,
         fontWeight: FontWeight.w400,
       ),
       floatingLabelStyle: AppTypography.subtitle(
-        color: errorText != null
+        color: hasError
             ? dangerRed
             : (focused ? brightBlue : AppTypography.inkSecondary),
         fontSize: 15.5,
         fontWeight: FontWeight.w600,
       ),
-      prefixIcon: _buildInputPrefix(prefixIcon, focused: focused),
+      prefixIcon: _buildInputPrefix(
+        prefixIcon,
+        focused: focused,
+        hasError: hasError,
+      ),
       prefixIconConstraints: const BoxConstraints(
         minWidth: 54,
         minHeight: 48,
       ),
       suffixIcon: suffixIcon,
       filled: true,
-      fillColor: (focused || hasText) ? Colors.white : const Color(0xFFF4F7FB),
+      fillColor: hasError
+          ? const Color(0xFFFEF2F2)
+          : ((focused || hasText) ? Colors.white : const Color(0xFFF4F7FB)),
       contentPadding: const EdgeInsets.symmetric(
         horizontal: 14,
         vertical: 16,
@@ -870,19 +895,20 @@ class _LoginScreenState extends State<LoginScreen> {
       enabledBorder: enabledOutline,
       focusedBorder: focusedOutline,
       disabledBorder: enabledOutline,
-      errorBorder: errorOutline,
-      focusedErrorBorder: errorOutline,
     );
   }
 
   Widget _buildLoginFormFields({bool isDesktop = false}) {
-    final EmailTypoSuggestion? typo = _emailTypoSuggestion;
+    final bool emailHasError =
+        _emailErrorText != null || _highlightEmailError;
+    final bool passHasError =
+        _passwordErrorText != null || _highlightPasswordError;
     return AutofillGroup(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          // BANNER DIAGNOSIS KESALAHAN LOGIN (Email Salah / Kata Sandi Salah / Format Salah)
+          // BANNER RINGKAS HANYA UNTUK KESALAHAN AUTENTIKASI / SERVER UMUM
           if (_loginAlertTitle != null && _loginAlertMessage != null) ...[
             Container(
               key: const ValueKey<String>('login_error_banner'),
@@ -892,7 +918,7 @@ class _LoginScreenState extends State<LoginScreen> {
               decoration: BoxDecoration(
                 color: const Color(0xFFFEF2F2),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFFCA5A5)),
+                border: Border.all(color: const Color(0xFFFECACA)),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -901,7 +927,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     padding: EdgeInsets.only(top: 1),
                     child: Icon(
                       Icons.error_outline_rounded,
-                      size: 19,
+                      size: 18,
                       color: dangerRed,
                     ),
                   ),
@@ -913,7 +939,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         Text(
                           _loginAlertTitle!,
                           style: AppTypography.subtitle(
-                            fontSize: 13,
+                            fontSize: 12.8,
                             fontWeight: FontWeight.w700,
                             color: const Color(0xFF991B1B),
                           ),
@@ -924,7 +950,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           style: AppTypography.supporting(
                             fontSize: 12,
                             color: const Color(0xFFB91C1C),
-                            height: 1.38,
+                            height: 1.35,
                           ),
                         ),
                       ],
@@ -935,9 +961,10 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ],
 
-          // 1. KOLOM EMAIL (Outline Floating Label + Deteksi Typo Domain)
+          // 1. KOLOM EMAIL
           _buildTactileInputShell(
             focused: _emailFocused,
+            hasError: emailHasError,
             child: TextFormField(
               controller: _emailController,
               focusNode: _emailFocusNode,
@@ -947,10 +974,19 @@ class _LoginScreenState extends State<LoginScreen> {
               autocorrect: false,
               enableSuggestions: false,
               autofillHints: const <String>[AutofillHints.email],
-              onChanged: (_) {
-                if (_emailErrorText != null || _loginAlertTitle != null) {
+              onChanged: (String val) {
+                final EmailTypoSuggestion? liveTypo =
+                    EmailValidationHelper.detectDomainTypo(val);
+                final String? nextTypoErr = liveTypo != null
+                    ? 'Salah memasukkan email. Periksa kembali penulisan domain "@${liveTypo.typoDomain}".'
+                    : null;
+                if (_emailErrorText != nextTypoErr ||
+                    _highlightEmailError ||
+                    _loginAlertTitle != null) {
                   setState(() {
-                    _emailErrorText = null;
+                    _emailErrorText = nextTypoErr;
+                    _highlightEmailError = false;
+                    _highlightPasswordError = false;
                     _loginAlertTitle = null;
                     _loginAlertMessage = null;
                   });
@@ -967,103 +1003,20 @@ class _LoginScreenState extends State<LoginScreen> {
                 prefixIcon: Icons.mail_outline_rounded,
                 focused: _emailFocused,
                 hasText: _emailHasText,
-                errorText: _emailErrorText,
+                hasError: emailHasError,
               ),
             ),
           ),
-
-          // SARAN PERBAIKAN TYPO DOMAIN EMAIL REAL-TIME (mis. hmail.com -> gmail.com)
-          if (typo != null) ...[
-            const SizedBox(height: 8),
-            Container(
-              key: const ValueKey<String>('login_email_typo_banner'),
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFFBEB),
-                borderRadius: BorderRadius.circular(11),
-                border: Border.all(color: const Color(0xFFFCD34D)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  const Padding(
-                    padding: EdgeInsets.only(top: 1),
-                    child: Icon(
-                      Icons.spellcheck_rounded,
-                      size: 17,
-                      color: Color(0xFFB45309),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          typo.message,
-                          style: AppTypography.supporting(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: const Color(0xFF92400E),
-                            height: 1.35,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        TextButton.icon(
-                          style: TextButton.styleFrom(
-                            backgroundColor: const Color(0xFFFEF3C7),
-                            foregroundColor: const Color(0xFF92400E),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(7),
-                            ),
-                          ),
-                          onPressed: _isLoading
-                              ? null
-                              : () {
-                                  setState(() {
-                                    _emailController.text = typo.suggestedEmail;
-                                    _emailController.selection =
-                                        TextSelection.collapsed(
-                                      offset: _emailController.text.length,
-                                    );
-                                    _emailTypoSuggestion = null;
-                                    _emailErrorText = null;
-                                    _loginAlertTitle = null;
-                                    _loginAlertMessage = null;
-                                  });
-                                },
-                          icon: const Icon(
-                            Icons.auto_fix_high_rounded,
-                            size: 14,
-                          ),
-                          label: Text(
-                            'Perbaiki ke ${typo.suggestedEmail}',
-                            style: AppTypography.subtitle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF92400E),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          _buildFieldErrorLine(
+            _emailErrorText,
+            key: const ValueKey<String>('login_email_error'),
+          ),
           const SizedBox(height: 18),
 
-          // 2. KOLOM KATA SANDI (Outline Floating Label + 3D Tactile Focus Glow)
+          // 2. KOLOM KATA SANDI
           _buildTactileInputShell(
             focused: _passwordFocused,
+            hasError: passHasError,
             child: TextFormField(
               controller: _passwordController,
               focusNode: _passwordFocusNode,
@@ -1074,9 +1027,13 @@ class _LoginScreenState extends State<LoginScreen> {
               textInputAction: TextInputAction.done,
               autofillHints: const <String>[AutofillHints.password],
               onChanged: (_) {
-                if (_passwordErrorText != null || _loginAlertTitle != null) {
+                if (_passwordErrorText != null ||
+                    _highlightPasswordError ||
+                    _loginAlertTitle != null) {
                   setState(() {
                     _passwordErrorText = null;
+                    _highlightEmailError = false;
+                    _highlightPasswordError = false;
                     _loginAlertTitle = null;
                     _loginAlertMessage = null;
                   });
@@ -1095,7 +1052,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 prefixIcon: Icons.lock_outline_rounded,
                 focused: _passwordFocused,
                 hasText: _passwordHasText,
-                errorText: _passwordErrorText,
+                hasError: passHasError,
                 suffixIcon: IconButton(
                   tooltip: _obscurePassword
                       ? 'Tampilkan kata sandi'
@@ -1117,6 +1074,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             ),
+          ),
+          _buildFieldErrorLine(
+            _passwordErrorText,
+            key: const ValueKey<String>('login_password_error'),
           ),
           const SizedBox(height: 14),
 
@@ -2335,15 +2296,15 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
               decoration: InputDecoration(
                 labelText: 'Email Terdaftar',
                 hintText: 'Masukkan alamat email',
-                errorText: _errorText,
-                errorMaxLines: 3,
-                prefixIcon: const Icon(
+                prefixIcon: Icon(
                   Icons.mail_outline_rounded,
                   size: 19,
-                  color: _navyDark,
+                  color: _errorText != null ? _dangerRed : _navyDark,
                 ),
                 filled: true,
-                fillColor: _bgSoft,
+                fillColor: _errorText != null
+                    ? const Color(0xFFFEF2F2)
+                    : _bgSoft,
                 isDense: true,
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 14,
@@ -2351,97 +2312,60 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                 ),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                  borderSide: BorderSide(
+                    color: _errorText != null
+                        ? _dangerRed
+                        : const Color(0xFFCBD5E1),
+                    width: _errorText != null ? 1.25 : 1.0,
+                  ),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                  borderSide: BorderSide(
+                    color: _errorText != null
+                        ? _dangerRed
+                        : const Color(0xFFCBD5E1),
+                    width: _errorText != null ? 1.25 : 1.0,
+                  ),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: _brightBlue, width: 1.6),
-                ),
-                errorBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: _dangerRed, width: 1.4),
-                ),
-                focusedErrorBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: _dangerRed, width: 1.6),
+                  borderSide: BorderSide(
+                    color: _errorText != null ? _dangerRed : _brightBlue,
+                    width: 1.5,
+                  ),
                 ),
               ),
             ),
-            Builder(
-              builder: (_) {
-                final EmailTypoSuggestion? resetTypo =
-                    EmailValidationHelper.detectDomainTypo(_emailCtrl.text);
-                if (resetTypo == null) return const SizedBox.shrink();
-                return Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 8,
+            if (_errorText != null && _errorText!.trim().isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, left: 2),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    const Padding(
+                      padding: EdgeInsets.only(top: 1.5),
+                      child: Icon(
+                        Icons.error_outline_rounded,
+                        size: 14,
+                        color: _dangerRed,
+                      ),
                     ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFFBEB),
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: const Color(0xFFFCD34D)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          resetTypo.message,
-                          style: AppTypography.supporting(
-                            fontSize: 11.5,
-                            color: const Color(0xFF92400E),
-                          ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _errorText!,
+                        style: AppTypography.caption(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: const Color(0xFFB91C1C),
+                          height: 1.32,
                         ),
-                        const SizedBox(height: 5),
-                        TextButton.icon(
-                          style: TextButton.styleFrom(
-                            backgroundColor: const Color(0xFFFEF3C7),
-                            foregroundColor: const Color(0xFF92400E),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 4,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          onPressed: _isSending
-                              ? null
-                              : () {
-                                  setState(() {
-                                    _emailCtrl.text = resetTypo.suggestedEmail;
-                                    _emailCtrl.selection =
-                                        TextSelection.collapsed(
-                                      offset: _emailCtrl.text.length,
-                                    );
-                                    _errorText = null;
-                                  });
-                                },
-                          icon: const Icon(
-                            Icons.auto_fix_high_rounded,
-                            size: 13,
-                          ),
-                          label: Text(
-                            'Perbaiki ke ${resetTypo.suggestedEmail}',
-                            style: AppTypography.subtitle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF92400E),
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                );
-              },
-            ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),

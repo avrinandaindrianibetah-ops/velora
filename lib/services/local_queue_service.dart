@@ -7,7 +7,6 @@ import 'package:path/path.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import '../core/utils/platform_io_helper.dart';
-import 'notification_service.dart';
 
 class OfflineSyncResult {
   final int syncedSelfie;
@@ -343,12 +342,6 @@ class LocalQueueService {
         '${wita.day.toString().padLeft(2, '0')}';
   }
 
-  static String _formatWitaClock(DateTime dt) {
-    final DateTime wita = dt.toUtc().add(const Duration(hours: 8));
-    return '${wita.hour.toString().padLeft(2, '0')}:'
-        '${wita.minute.toString().padLeft(2, '0')} WITA';
-  }
-
   /// Menyinkronkan seluruh antrean presensi offline (Selfie GPS + QR Darurat)
   /// secara atomik dan terdeduplikasi ke Firestore.
   static Future<OfflineSyncResult> syncAllPending() async {
@@ -515,16 +508,6 @@ class LocalQueueService {
 
           await deleteOfflineSelfieById(rowId);
           syncedSelfie++;
-
-          NotificationService.sendParentAttendanceNotification(
-            studentUid: studentUid,
-            studentName: studentName,
-            kelas: kelas,
-            mataPelajaran: mapel.isNotEmpty ? mapel : 'Sesi Pembelajaran',
-            status: 'Hadir',
-            metode: 'Selfie GPS (Sync Offline)',
-            waktuLabel: _formatWitaClock(recordedDt),
-          );
         } catch (_) {
           // Pertahankan di SQLite agar dicoba ulang saat jaringan stabil
         }
@@ -612,16 +595,6 @@ class LocalQueueService {
 
           await deleteOfflineQrAttendance(docId);
           syncedQr++;
-
-          NotificationService.sendParentAttendanceNotification(
-            studentUid: studentUid,
-            studentName: studentName,
-            kelas: kelas,
-            mataPelajaran: mapel,
-            status: 'Hadir',
-            metode: 'QR Darurat (Sync Offline)',
-            waktuLabel: _formatWitaClock(recordedDt),
-          );
         } catch (_) {}
       }
     } catch (_) {

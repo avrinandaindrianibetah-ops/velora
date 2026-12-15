@@ -76,7 +76,12 @@ class UserFieldHelper {
   static Future<String> fetchCurrentActorName({
     String fallback = 'Administrator',
   }) async {
-    final User? user = FirebaseAuth.instance.currentUser;
+    User? user;
+    try {
+      user = FirebaseAuth.instance.currentUser;
+    } catch (_) {
+      return fallback;
+    }
     if (user == null) return fallback;
     try {
       final DocumentSnapshot<Map<String, dynamic>> doc = await FirebaseFirestore

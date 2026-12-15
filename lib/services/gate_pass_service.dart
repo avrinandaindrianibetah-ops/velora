@@ -260,7 +260,7 @@ class GatePassService {
       }, SetOptions(merge: true));
     }
 
-    // Notifikasi real-time kepada Siswa & Orang Tua bahwa izin keluar/dispensasi disetujui
+    // Notifikasi real-time kepada Siswa bahwa izin keluar/dispensasi disetujui
     if (pass.studentUid.trim().isNotEmpty) {
       await NotificationService.sendDirectUserNotification(
         targetUserId: pass.studentUid.trim(),
@@ -272,16 +272,6 @@ class GatePassService {
         extraData: <String, String>{'passId': pass.id},
       );
     }
-    await NotificationService.sendParentAttendanceNotification(
-      studentUid: pass.studentUid,
-      studentName: pass.studentName,
-      kelas: pass.studentClass,
-      mataPelajaran: 'Dispensasi / Izin Keluar (${pass.category})',
-      status: pass.isEarlyDismissal
-          ? 'Disetujui Pulang Awal oleh $approverName'
-          : 'Disetujui Keluar Sementara oleh $approverName',
-      waktuLabel: '${pass.exitTimeTarget} WITA',
-    );
   }
 
   static Future<void> rejectGatePass({
@@ -332,17 +322,20 @@ class GatePassService {
       'updated_at': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
 
-    await NotificationService.sendParentAttendanceNotification(
-      studentUid: pass.studentUid,
-      studentName: pass.studentName,
-      kelas: pass.studentClass,
-      mataPelajaran: 'Pos Gerbang (${pass.category})',
-      status: markReturned
-          ? 'Kembali Memasuki Lingkungan Sekolah'
-          : 'Keluar Gerbang Sekolah (Gate Pass Sah)',
-      metode: 'Verifikasi QR Gate Pass',
-      waktuLabel: '$timeNow WITA',
-    );
+    if (pass.studentUid.trim().isNotEmpty) {
+      await NotificationService.sendDirectUserNotification(
+        targetUserId: pass.studentUid.trim(),
+        targetRole: 'siswa',
+        type: 'gate_pass',
+        title: markReturned
+            ? 'Gate Pass: Kembali Tercatat'
+            : 'Gate Pass: Keluar Gerbang Tercatat',
+        body: markReturned
+            ? 'Kepulangan kembali ke sekolah (${pass.category}) tercatat pukul $timeNow WITA oleh $officerName.'
+            : 'Keluar gerbang (${pass.category}) tercatat pukul $timeNow WITA oleh $officerName.',
+        extraData: <String, String>{'passId': pass.id},
+      );
+    }
   }
 
   static Stream<List<GatePassRecord>> streamForStudent(String studentUid) {

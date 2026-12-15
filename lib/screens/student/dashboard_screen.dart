@@ -7423,16 +7423,6 @@ class _StudentLeaveRequestPageState extends State<_StudentLeaveRequestPage> {
         }
       }
 
-      // 4. Beritahu Orang Tua / Wali secara real-time mengenai pengajuan Izin/Sakit
-      NotificationService.sendParentAttendanceNotification(
-        studentUid: widget.uid,
-        studentName: widget.namaLengkap,
-        kelas: widget.resolvedKelas,
-        mataPelajaran: savedMapel,
-        status: _selectedJenis,
-        metode: 'Pengajuan Ketidakhadiran',
-      );
-
       if (!mounted) return;
       Navigator.of(context).pop((
         status: 'submitted',

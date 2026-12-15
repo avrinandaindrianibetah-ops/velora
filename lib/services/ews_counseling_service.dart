@@ -294,14 +294,15 @@ class EwsCounselingService {
       'updated_at': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
 
-    // Dorong notifikasi pembinaan ke Orang Tua agar sinkron in-app
-    NotificationService.sendParentAttendanceNotification(
-      studentUid: cleanUid,
-      studentName: studentName.trim(),
-      kelas: kelas.trim(),
-      mataPelajaran: 'Pembinaan Kehadiran ($actionType)',
-      status: warningLevel.trim(),
-      metode: note.trim().isNotEmpty ? note.trim() : status.trim(),
+    // Dorong notifikasi pembinaan ke akun Siswa agar sinkron in-app
+    NotificationService.sendDirectUserNotification(
+      targetUserId: cleanUid,
+      targetRole: 'siswa',
+      type: 'ews_counseling',
+      title: 'Pembinaan Kehadiran ($actionType)',
+      body: note.trim().isNotEmpty
+          ? '${warningLevel.trim()}: ${note.trim()}'
+          : '${warningLevel.trim()} (${status.trim()}).',
     ).catchError((_) {});
   }
 }

@@ -36,7 +36,6 @@ import '../shared/document_verify_screen.dart';
 import '../shared/erapor_export_screen.dart';
 import '../shared/gate_pass_screen.dart';
 import '../shared/school_events_screen.dart';
-import '../shared/school_parent_inbox_screen.dart';
 import '../shared/settings_menu_screen.dart';
 import '../student/gate_attendance_screen.dart';
 import 'teacher_daily_checkin_screen.dart';
@@ -2037,25 +2036,6 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                             ),
                           ),
                           VeloraCommandItem(
-                            title: 'Pesan Resmi Orang Tua',
-                            subtitle:
-                                'Koordinasi terarsip Wali Kelas bersama Orang Tua',
-                            category: 'Komunikasi',
-                            icon: Icons.forum_rounded,
-                            tone: Velora3DIconTone.info,
-                            onSelect: () => Navigator.of(
-                              context,
-                              rootNavigator: true,
-                            ).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => SchoolParentInboxScreen(
-                                  senderRole: 'guru',
-                                  senderName: teacherName,
-                                ),
-                              ),
-                            ),
-                          ),
-                          VeloraCommandItem(
                             title: 'Verifikasi Keaslian Dokumen PDF',
                             subtitle:
                                 'Scan QR stempel surat/laporan resmi sekolah',
@@ -2270,21 +2250,6 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                                       initialClass: cleanWaliShell.isNotEmpty
                                           ? cleanWaliShell
                                           : activeClass,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              VeloraSidebarShortcutItem(
-                                label: 'Pesan Orang Tua',
-                                icon: Icons.forum_outlined,
-                                onTap: () => Navigator.of(
-                                  context,
-                                  rootNavigator: true,
-                                ).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => SchoolParentInboxScreen(
-                                      senderRole: 'guru',
-                                      senderName: teacherName,
                                     ),
                                   ),
                                 ),
@@ -3207,18 +3172,6 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           onTap: () => Navigator.of(context, rootNavigator: true).push(
             MaterialPageRoute<void>(
               builder: (_) => EraporExportScreen(initialClass: defaultClass),
-            ),
-          ),
-        ),
-        chipBtn(
-          icon: Icons.forum_rounded,
-          label: 'Pesan Orang Tua',
-          onTap: () => Navigator.of(context, rootNavigator: true).push(
-            MaterialPageRoute<void>(
-              builder: (_) => SchoolParentInboxScreen(
-                senderRole: 'guru',
-                senderName: teacherName,
-              ),
             ),
           ),
         ),

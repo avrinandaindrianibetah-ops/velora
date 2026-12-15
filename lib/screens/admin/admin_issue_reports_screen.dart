@@ -39,14 +39,6 @@ class _AdminIssueReportsScreenState extends State<AdminIssueReportsScreen> {
     switch (rawRole.trim().toLowerCase()) {
       case 'guru':
         return 'Guru';
-      case 'ortu':
-        return 'Orang Tua';
-      case 'kepsek':
-        return 'Kepala Sekolah';
-      case 'wakasek':
-        return 'Wakasek';
-      case 'operator':
-        return 'Operator';
       case 'admin':
         return 'Admin';
       default:

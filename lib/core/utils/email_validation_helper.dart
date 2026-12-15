@@ -136,56 +136,48 @@ class EmailValidationHelper {
   }) {
     final String raw = rawInput.trim();
     if (raw.isEmpty) {
-      return 'Alamat email wajib diisi.';
+      return 'Masukkan alamat email Anda.';
     }
     if (RegExp(r'\s').hasMatch(raw)) {
       return 'Email tidak boleh mengandung spasi.';
     }
     if (raw.contains(',')) {
-      final EmailTypoSuggestion? commaFix = detectDomainTypo(raw);
-      if (commaFix != null) {
-        return 'Penulisan email memakai tanda koma (,). Maksud Anda ${commaFix.suggestedEmail}?';
-      }
-      return 'Email tidak boleh memakai tanda koma (,). Gunakan titik (.).';
+      return 'Format email tidak valid. Gunakan titik (.), bukan koma (,).';
     }
     final List<String> parts = raw.split('@');
     if (parts.length != 2) {
-      return 'Format email tidak valid. Pastikan memakai satu tanda @ (contoh: nama@gmail.com).';
+      return 'Masukkan alamat email yang valid.';
     }
     final String localPart = parts[0];
     final String domainPart = parts[1].toLowerCase();
 
     if (localPart.isEmpty) {
-      return "Nama email sebelum tanda '@' belum diisi.";
+      return 'Masukkan alamat email yang valid.';
     }
     if (localPart.length < minLocalLength) {
-      return "Nama email sebelum '@' minimal $minLocalLength karakter.";
+      return 'Nama email minimal $minLocalLength karakter.';
     }
     if (localPart.startsWith('.') ||
         localPart.endsWith('.') ||
         localPart.contains('..')) {
-      return 'Penulisan tanda titik pada nama email tidak valid.';
+      return 'Masukkan alamat email yang valid.';
     }
     if (domainPart.isEmpty || !domainPart.contains('.')) {
-      final EmailTypoSuggestion? missingDot = detectDomainTypo(raw);
-      if (missingDot != null) {
-        return 'Domain email belum lengkap. Maksud Anda ${missingDot.suggestedEmail}?';
-      }
-      return 'Domain email tidak lengkap (contoh: @gmail.com).';
+      return 'Masukkan alamat email yang valid.';
     }
     if (domainPart.startsWith('.') ||
         domainPart.endsWith('.') ||
         domainPart.contains('..')) {
-      return 'Penulisan tanda titik pada domain email tidak valid.';
+      return 'Masukkan alamat email yang valid.';
     }
     if (!_standardEmailRegex.hasMatch(raw)) {
-      return 'Format alamat email tidak valid. Periksa kembali penulisan huruf dan simbol.';
+      return 'Masukkan alamat email yang valid.';
     }
 
     if (rejectDomainTypo) {
       final EmailTypoSuggestion? typo = detectDomainTypo(raw);
       if (typo != null) {
-        return 'Terdeteksi salah ketik domain "@${typo.typoDomain}". Maksud Anda ${typo.suggestedEmail}?';
+        return 'Salah memasukkan email. Periksa kembali penulisan domain "@${typo.typoDomain}".';
       }
     }
     return null;

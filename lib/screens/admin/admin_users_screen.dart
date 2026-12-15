@@ -84,12 +84,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
   String _normalizeRole(Map<String, dynamic> data) {
     final String rawRole =
         (data['role'] ?? '').toString().toLowerCase().trim();
-    if (rawRole == 'operator') return 'admin';
-    if (rawRole == 'kepsek' || rawRole == 'wakasek') return 'pimpinan';
-    if (rawRole == 'siswa' ||
-        rawRole == 'guru' ||
-        rawRole == 'admin' ||
-        rawRole == 'ortu') {
+    if (rawRole == 'siswa' || rawRole == 'guru' || rawRole == 'admin') {
       return rawRole;
     }
     return rawRole;
@@ -337,8 +332,6 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
           int countSiswa = 0;
           int countGuru = 0;
           int countAdmin = 0;
-          int countOrtu = 0;
-          int countPimpinan = 0;
           final List<QueryDocumentSnapshot<Map<String, dynamic>>> nonaktifDocs =
               <QueryDocumentSnapshot<Map<String, dynamic>>>[];
           final List<String> studentClassSamples = <String>[];
@@ -376,10 +369,6 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
               countGuru++;
             } else if (role == 'admin') {
               countAdmin++;
-            } else if (role == 'ortu') {
-              countOrtu++;
-            } else if (role == 'pimpinan') {
-              countPimpinan++;
             }
 
             final bool matchesRoleForBulk = _selectedRole == 'Semua' ||
@@ -467,11 +456,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                   ? countGuru
                   : _selectedRole == 'Admin'
                       ? countAdmin
-                      : _selectedRole == 'Ortu'
-                          ? countOrtu
-                          : _selectedRole == 'Pimpinan'
-                              ? countPimpinan
-                              : countTotal;
+                      : countTotal;
           final String rolePoolNoun = _selectedRole == 'Semua'
               ? 'pengguna'
               : _selectedRole.toLowerCase();
@@ -565,18 +550,6 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                           label: 'Admin',
                           count: countAdmin,
                         ),
-                        if (countOrtu > 0)
-                          DesktopFilterOption(
-                            value: 'Ortu',
-                            label: 'Ortu',
-                            count: countOrtu,
-                          ),
-                        if (countPimpinan > 0)
-                          DesktopFilterOption(
-                            value: 'Pimpinan',
-                            label: 'Pimpinan',
-                            count: countPimpinan,
-                          ),
                       ],
                       selectedValue: _selectedRole,
                       onSelected: _selectRole,
@@ -860,8 +833,6 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                         'Siswa',
                         'Guru',
                         'Admin',
-                        'Ortu',
-                        'Pimpinan',
                       ].map(
                         (String roleLabel) {
                           final bool isSelected = _selectedRole == roleLabel;
@@ -1301,8 +1272,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
             .trim();
         final String email = (data['email'] ?? '-').toString().trim();
         final String role = _normalizeRole(data);
-        final String idNumber = (data['nisn_anak'] ??
-                data['nisn_nip'] ??
+        final String idNumber = (data['nisn_nip'] ??
                 data['nis_nip'] ??
                 data['nisn'] ??
                 data['nis'] ??
@@ -1320,32 +1290,18 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                 .toString()
                 .trim();
 
-        final String rawRoleExact =
-            (data['role'] ?? '').toString().trim().toLowerCase();
         final String roleDisplay = role == 'guru'
             ? 'Guru'
             : role == 'siswa'
                 ? 'Siswa'
-                : role == 'ortu'
-                    ? 'Wali'
-                    : role == 'pimpinan'
-                        ? (rawRoleExact == 'wakasek' ? 'Wakasek' : 'Kepsek')
-                        : (rawRoleExact == 'operator' ? 'Operator' : 'Admin');
+                : 'Admin';
         final String classOrRoleDetail = role == 'guru'
             ? (waliKelas.isNotEmpty
                 ? 'Wali $waliKelas${mapel.isNotEmpty ? ' • $mapel' : ''}'
                 : (mapel.isNotEmpty ? mapel : 'Guru Pengampu'))
             : role == 'siswa'
                 ? (studentClass.isNotEmpty ? studentClass : '—')
-                : role == 'ortu'
-                    ? 'Wali Siswa'
-                    : role == 'pimpinan'
-                        ? (rawRoleExact == 'wakasek'
-                            ? 'Wakil Kepala Sekolah'
-                            : 'Kepala Sekolah')
-                        : (rawRoleExact == 'operator'
-                            ? 'Operator Sekolah'
-                            : 'Administrator');
+                : 'Administrator';
 
         final String lowerStatus = _extractAccountStatusLower(data);
         final DesktopStatusDot statusDot = lowerStatus == 'lulus'
@@ -1524,8 +1480,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
             .toString()
             .trim();
     final String role = _normalizeRole(data);
-    final String idNumber = (data['nisn_anak'] ??
-            data['nisn_nip'] ??
+    final String idNumber = (data['nisn_nip'] ??
             data['nis_nip'] ??
             data['nisn'] ??
             data['nis'] ??
@@ -1551,31 +1506,19 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     final String guruBaseInfo = mapel.isEmpty
         ? 'Guru Pengampu'
         : (mapel.toLowerCase().startsWith('guru') ? mapel : 'Guru $mapel');
-    final String rawRoleExactMobile =
-        (data['role'] ?? '').toString().trim().toLowerCase();
     final String subInfo = role == 'guru'
         ? (waliShort.isNotEmpty
             ? '$guruBaseInfo • Wali Kelas $waliShort'
             : guruBaseInfo)
         : role == 'siswa'
             ? (hasValidStudentClass ? rawStudentClass : 'Kelas belum diatur')
-            : role == 'ortu'
-                ? 'Orang Tua / Wali'
-                : role == 'pimpinan'
-                    ? (rawRoleExactMobile == 'wakasek'
-                        ? 'Wakil Kepala Sekolah'
-                        : 'Kepala Sekolah')
-                    : (rawRoleExactMobile == 'operator'
-                        ? 'Operator Sekolah'
-                        : 'Administrator Sistem');
+            : 'Administrator Sistem';
 
     final String idPrefix = role == 'guru'
         ? 'NIP: '
         : role == 'siswa'
             ? 'NISN: '
-            : role == 'ortu'
-                ? 'NISN Anak: '
-                : 'ID: ';
+            : 'ID: ';
     final bool hasValidId = idNumber.isNotEmpty &&
         idNumber != '-' &&
         idNumber.toLowerCase() != 'null';

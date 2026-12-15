@@ -87,11 +87,7 @@ class AdminProfileScreen extends StatelessWidget {
             );
             final String email =
                 (data['email'] ?? currentUser?.email ?? '-').toString().trim();
-            final String roleRaw =
-                (data['role'] ?? 'admin').toString().trim().toLowerCase();
-            final bool isOperator = roleRaw == 'operator';
-            final String roleLabel =
-                isOperator ? 'Operator Sekolah' : 'Administrator';
+            const String roleLabel = 'Administrator';
             final String idAdmin = UserFieldHelper.extractIdentifier(
               data,
               fallback: '-',
@@ -110,7 +106,7 @@ class AdminProfileScreen extends StatelessWidget {
               roleIcon: Icons.admin_panel_settings_outlined,
               roleBadgeBg: const Color(0xFFE8F1FD),
               roleBadgeTextColor: const Color(0xFF1554B5),
-              idLine: '${isOperator ? 'ID Operator' : 'ID Admin'}: $idAdmin',
+              idLine: 'ID Admin: $idAdmin',
             );
 
             final Widget infoCard = ProfileSharedWidgets.buildAccountInfoCard(
@@ -119,7 +115,7 @@ class AdminProfileScreen extends StatelessWidget {
               rows: [
                 ProfileSharedWidgets.buildInfoRow(
                   icon: Icons.badge_outlined,
-                  label: isOperator ? 'ID Operator' : 'ID Admin',
+                  label: 'ID Admin',
                   value: idAdmin.isNotEmpty ? idAdmin : '-',
                   isNumericOrCode: true,
                 ),
@@ -131,9 +127,7 @@ class AdminProfileScreen extends StatelessWidget {
                 ProfileSharedWidgets.buildInfoRow(
                   icon: Icons.verified_user_outlined,
                   label: 'Hak Akses',
-                  value: isOperator
-                      ? 'Operator Data & Monitoring'
-                      : 'Administrator Penuh',
+                  value: 'Administrator Penuh',
                 ),
                 ProfileSharedWidgets.buildInfoRow(
                   icon: Icons.calendar_today_outlined,

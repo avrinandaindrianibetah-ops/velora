@@ -19,7 +19,6 @@ import '../../data/repositories/class_service.dart';
 import '../../data/repositories/security_settings_service.dart';
 import '../../services/face_profile_service.dart';
 import '../../services/local_queue_service.dart';
-import '../../services/notification_service.dart';
 import 'student_qr_presence_screen.dart';
 
 enum _LivenessChallenge { blink, smile }
@@ -1563,21 +1562,6 @@ class _PresenceScreenState extends State<PresenceScreen>
                 .collection('presensi')
                 .doc(user.uid)
                 .set(attendancePayload, SetOptions(merge: true));
-
-            final String timeLabelWita = _formatWitaClock(
-              DateTime.now().toUtc().add(const Duration(hours: 8)),
-            );
-            NotificationService.sendParentAttendanceNotification(
-              studentUid: user.uid,
-              studentName: _displayStudentName,
-              kelas: resolvedClass,
-              mataPelajaran: _liveSubject.isNotEmpty
-                  ? _liveSubject
-                  : 'Sesi Pembelajaran',
-              status: 'Hadir',
-              metode: _isFaceVerifiedByAi ? 'Face AI & GPS' : 'Selfie & GPS',
-              waktuLabel: timeLabelWita,
-            );
           }
           syncedOnline = true;
         } catch (_) {

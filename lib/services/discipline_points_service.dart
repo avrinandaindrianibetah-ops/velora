@@ -150,17 +150,14 @@ class DisciplinePointsService {
       'created_at': FieldValue.serverTimestamp(),
     });
 
-    // Kirim pemberitahuan otomatis ke Portal Orang Tua
+    // Kirim pemberitahuan otomatis ke akun Siswa
     final bool isAch = type == DisciplineRecordType.achievement;
-    await NotificationService.sendParentAttendanceNotification(
-      studentUid: studentUid,
-      studentName: studentName,
-      kelas: studentClass,
-      mataPelajaran: isAch ? 'Apresiasi Prestasi' : 'Catatan Tata Tertib',
-      status: isAch
-          ? '+${points.abs()} Poin ($title)'
-          : '-${points.abs()} Poin ($title)',
-      metode: 'Oleh $recordedBy',
+    await NotificationService.sendDirectUserNotification(
+      targetUserId: studentUid.trim(),
+      targetRole: 'siswa',
+      type: 'discipline_point',
+      title: isAch ? 'Apresiasi Prestasi (+${points.abs()} Poin)' : 'Catatan Tata Tertib (-${points.abs()} Poin)',
+      body: '${title.trim()} dicatat oleh ${recordedBy.trim()}.',
     );
   }
 

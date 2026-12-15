@@ -236,17 +236,8 @@ class _VeloraResponsiveShellState extends State<VeloraResponsiveShell> {
   void _openHelpGuide() {
     final String roleKey = widget.roleBadge.toLowerCase();
     final String guideRole;
-    if (roleKey.contains('admin') || roleKey.contains('operator')) {
+    if (roleKey.contains('admin')) {
       guideRole = 'admin';
-    } else if (roleKey.contains('kepsek') ||
-        roleKey.contains('kepala') ||
-        roleKey.contains('wakasek') ||
-        roleKey.contains('pimpinan')) {
-      guideRole = 'kepsek';
-    } else if (roleKey.contains('ortu') ||
-        roleKey.contains('orang tua') ||
-        roleKey.contains('wali murid')) {
-      guideRole = 'ortu';
     } else if (roleKey.contains('guru')) {
       guideRole = 'guru';
     } else {

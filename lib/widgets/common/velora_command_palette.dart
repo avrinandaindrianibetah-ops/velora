@@ -52,14 +52,6 @@ class VeloraDirectoryUserResult {
         return 'Guru';
       case 'admin':
         return 'Admin';
-      case 'operator':
-        return 'Operator';
-      case 'kepsek':
-        return 'Kepala Sekolah';
-      case 'wakasek':
-        return 'Wakil Kepala Sekolah';
-      case 'ortu':
-        return 'Orang Tua';
       default:
         return role.isEmpty ? 'Pengguna' : role.toUpperCase();
     }

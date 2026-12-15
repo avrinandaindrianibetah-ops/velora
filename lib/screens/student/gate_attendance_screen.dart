@@ -213,8 +213,8 @@ class _GateAttendanceScreenState extends State<GateAttendanceScreen> {
         SnackBar(
           content: Text(
             isCheckOut
-                ? 'Check-Out Pulang tercatat pukul ${rec.checkOutWita} WITA. Notifikasi terkirim ke Orang Tua.'
-                : 'Check-In Gerbang tercatat pukul ${rec.checkInWita} WITA (${rec.checkInStatus}). Notifikasi terkirim ke Orang Tua.',
+                ? 'Check-Out Pulang tercatat pukul ${rec.checkOutWita} WITA.'
+                : 'Check-In Gerbang tercatat pukul ${rec.checkInWita} WITA (${rec.checkInStatus}).',
           ),
           backgroundColor: const Color(0xFF059669),
         ),
@@ -479,7 +479,7 @@ class _GateAttendanceScreenState extends State<GateAttendanceScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'Setiap Check-In & Check-Out Gerbang secara otomatis mengirimkan notifikasi kehadiran ke akun Orang Tua / Wali.',
+                        'Setiap Check-In & Check-Out Gerbang otomatis tercatat dalam riwayat kehadiran harian sekolah.',
                         style: AppTypography.supporting(
                           fontSize: 12,
                           color: AppTypography.inkMuted,

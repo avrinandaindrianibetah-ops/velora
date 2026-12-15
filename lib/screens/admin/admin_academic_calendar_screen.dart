@@ -303,7 +303,7 @@ class _AdminAcademicCalendarScreenState
                       ),
                     ),
                     Text(
-                      'Berlaku otomatis pada Beranda Admin, Guru, Siswa & Orang Tua',
+                      'Berlaku otomatis pada Beranda Admin, Guru & Siswa',
                       style: AppTypography.supporting(
                         fontSize: 12,
                         color: AppTypography.inkMuted,

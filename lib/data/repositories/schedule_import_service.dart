@@ -60,7 +60,7 @@ class ScheduleImportService {
         return;
       }
 
-      // 2. Pastikan hanya role `admin` / `operator` yang mengeksekusi penulisan master
+      // 2. Pastikan hanya role `admin` yang mengeksekusi penulisan master
       final bool isAdminUser = await _isCurrentUserAdmin(db, currentUser);
       if (!isAdminUser) {
         return;
@@ -437,7 +437,7 @@ class ScheduleImportService {
           .timeout(const Duration(seconds: 5));
       final String role =
           (userDoc.data()?['role'] ?? '').toString().trim().toLowerCase();
-      if (role == 'admin' || role == 'operator') {
+      if (role == 'admin') {
         return true;
       }
       if (role.isNotEmpty) {
@@ -448,7 +448,7 @@ class ScheduleImportService {
       return false;
     }
     final String emailLower = (currentUser.email ?? '').toLowerCase();
-    return emailLower.contains('admin') || emailLower.contains('operator');
+    return emailLower.contains('admin');
   }
 
   static Future<void> _resetToStandardClasses(FirebaseFirestore db) async {

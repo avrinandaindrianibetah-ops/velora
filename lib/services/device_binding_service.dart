@@ -23,7 +23,7 @@ class DeviceBindingService {
           defaultTargetPlatform == TargetPlatform.iOS);
 
   /// Penguncian perangkat hanya berlaku ketat untuk role `siswa`.
-  /// Role `admin`, `guru`, dan `operator` dibebaskan multi-perangkat (Mobile & Web).
+  /// Role `admin` dan `guru` dibebaskan multi-perangkat (Mobile & Web).
   static bool shouldEnforceForRole(String role) {
     final String normalized = role.trim().toLowerCase();
     return normalized == 'siswa';

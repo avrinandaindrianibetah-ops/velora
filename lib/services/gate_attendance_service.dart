@@ -1,6 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'academic_calendar_service.dart';
-import 'notification_service.dart';
 
 /// Hasil evaluasi keterlambatan Check-In gerbang sekolah (default batas 07:15 WITA).
 class GateLatenessResult {
@@ -166,20 +165,6 @@ class GateAttendanceService {
       'updated_at': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
 
-    // Beri tahu Orang Tua secara real-time bahwa anak telah tiba di sekolah
-    final String statusNotif = eval.isLate
-        ? 'Tiba di Sekolah (Terlambat +${eval.lateMinutes} mnt)'
-        : 'Tiba di Sekolah (Tepat Waktu)';
-    await NotificationService.sendParentAttendanceNotification(
-      studentUid: studentUid,
-      studentName: studentName,
-      kelas: studentClass,
-      mataPelajaran: 'Gerbang Sekolah (Check-In)',
-      status: statusNotif,
-      metode: method,
-      waktuLabel: '$waktu WITA',
-    );
-
     return GateAttendanceRecord(
       docId: docId,
       studentUid: studentUid.trim(),
@@ -196,7 +181,7 @@ class GateAttendanceService {
     );
   }
 
-  /// Mencatat Check-Out Pulang Sekolah dan mengirim notifikasi otomatis ke Orang Tua.
+  /// Mencatat Check-Out Pulang Sekolah.
   static Future<GateAttendanceRecord> submitGateCheckOut({
     required String studentUid,
     required String studentName,
@@ -240,16 +225,6 @@ class GateAttendanceService {
       'check_out_at': FieldValue.serverTimestamp(),
       'updated_at': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
-
-    await NotificationService.sendParentAttendanceNotification(
-      studentUid: studentUid,
-      studentName: studentName,
-      kelas: studentClass,
-      mataPelajaran: 'Gerbang Sekolah (Check-Out Pulang)',
-      status: 'Pulang dari Sekolah',
-      metode: method,
-      waktuLabel: '$waktu WITA',
-    );
 
     return GateAttendanceRecord(
       docId: docId,

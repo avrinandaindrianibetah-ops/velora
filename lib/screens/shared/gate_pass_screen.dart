@@ -424,7 +424,7 @@ class _GatePassScreenState extends State<GatePassScreen> {
             : 'Izin Keluar / Digital Gate Pass',
         subtitle: widget.staffMode
             ? 'Setujui dispensasi jam KBM & catat keluar/kembali gerbang sekolah'
-            : 'Dispensasi keluar sementara atau pulang awal terverifikasi Orang Tua',
+            : 'Dispensasi keluar sementara atau pulang awal terverifikasi sekolah',
       ),
       body: StreamBuilder<List<GatePassRecord>>(
         stream: _passesStream,

@@ -61,7 +61,8 @@ void main() {
         rejectDomainTypo: true,
       );
       expect(errTypo, isNotNull);
-      expect(errTypo, contains('nanda@gmail.com'));
+      expect(errTypo, contains('Salah memasukkan email'));
+      expect(errTypo, contains('@hmail.com'));
 
       expect(
         EmailValidationHelper.validateFormat(
@@ -93,13 +94,13 @@ void main() {
       );
       expect(result.validCount, 0);
       expect(result.errorCount, 1);
-      expect(result.rows.first.errors.join(' '), contains('nanda@gmail.com'));
+      expect(result.rows.first.errors.join(' '), contains('@hmail.com'));
     });
   });
 
-  group('LoginScreen — filter typo email & identifikasi kesalahan spesifik', () {
+  group('LoginScreen — peringatan salah email & identifikasi kesalahan spesifik', () {
     testWidgets(
-      'menampilkan saran perbaikan real-time untuk nanda@hmail.com dan dapat diperbaiki 1-klik',
+      'menampilkan peringatan inline profesional saat salah memasukkan domain email tanpa kotak saran kuning',
       (WidgetTester tester) async {
         tester.view.devicePixelRatio = 1.0;
         tester.view.physicalSize = const Size(1366, 768);
@@ -116,26 +117,29 @@ void main() {
         await tester.pump();
 
         expect(
-          find.byKey(const ValueKey<String>('login_email_typo_banner')),
+          find.byKey(const ValueKey<String>('login_email_error')),
           findsOneWidget,
         );
-        expect(find.text('Perbaiki ke nanda@gmail.com'), findsOneWidget);
-
-        await tester.tap(find.text('Perbaiki ke nanda@gmail.com'));
-        await tester.pump();
-
         expect(
-          find.byKey(const ValueKey<String>('login_email_typo_banner')),
+          find.textContaining('Salah memasukkan email'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Perbaiki ke'), findsNothing);
+
+        // Setelah diperbaiki ke domain benar, peringatan langsung hilang
+        await tester.enterText(emailField, 'nanda@gmail.com');
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey<String>('login_email_error')),
           findsNothing,
         );
-        expect(find.text('nanda@gmail.com'), findsOneWidget);
 
         await tester.pump(const Duration(seconds: 4));
       },
     );
 
     testWidgets(
-      'mengenali secara spesifik kolom Email kosong, format salah, dan Kata Sandi terlalu pendek',
+      'mengenali secara spesifik kolom Email kosong, format salah (hh / koma), dan Kata Sandi terlalu pendek',
       (WidgetTester tester) async {
         tester.view.devicePixelRatio = 1.0;
         tester.view.physicalSize = const Size(1366, 768);
@@ -147,23 +151,23 @@ void main() {
         await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
         await tester.pump();
 
-        // 1. Klik Masuk saat kosong -> tandai kedua kolom
+        // 1. Klik Masuk saat kosong -> tandai kedua kolom secara ringkas
         await tester.tap(find.text('Masuk'));
         await tester.pump();
-        expect(find.text('Alamat email belum diisi.'), findsOneWidget);
-        expect(find.text('Kata sandi belum diisi.'), findsOneWidget);
-        expect(find.text('Data Masuk Belum Lengkap'), findsOneWidget);
-
-        // 2. Masukkan email berformat salah (koma) + sandi valid -> tandai khusus kolom Email
-        await tester.enterText(
-          find.byType(TextFormField).first,
-          'nanda@gmail,com',
+        expect(find.text('Masukkan alamat email Anda.'), findsOneWidget);
+        expect(find.text('Masukkan kata sandi Anda.'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('login_error_banner')),
+          findsNothing,
         );
+
+        // 2. Masukkan teks bukan email ('hh') + sandi valid -> peringatan ringkas 1 baris
+        await tester.enterText(find.byType(TextFormField).first, 'hh');
         await tester.enterText(find.byType(TextFormField).last, 'Velora2026!');
         await tester.pump();
         await tester.tap(find.text('Masuk'));
         await tester.pump();
-        expect(find.text('Format Penulisan Email Salah'), findsOneWidget);
+        expect(find.text('Masukkan alamat email yang valid.'), findsOneWidget);
 
         // 3. Perbaiki email valid + masukkan sandi terlalu pendek -> tandai khusus kolom Kata Sandi
         await tester.enterText(
@@ -174,8 +178,11 @@ void main() {
         await tester.pump();
         await tester.tap(find.text('Masuk'));
         await tester.pump();
-        expect(find.text('Kata Sandi Terlalu Pendek'), findsOneWidget);
         expect(find.text('Kata sandi minimal 6 karakter.'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('login_email_error')),
+          findsNothing,
+        );
 
         await tester.pump(const Duration(seconds: 4));
       },

@@ -63,12 +63,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
 
   String get _normalizedRole {
     final String r = widget.role.toLowerCase().trim();
-    if (r == 'guru' ||
-        r == 'ortu' ||
-        r == 'admin' ||
-        r == 'operator' ||
-        r == 'kepsek' ||
-        r == 'wakasek') {
+    if (r == 'guru' || r == 'admin') {
       return r;
     }
     return 'siswa';
@@ -80,16 +75,8 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
     switch (_normalizedRole) {
       case 'guru':
         return 'Guru';
-      case 'ortu':
-        return 'Orang Tua';
       case 'admin':
         return 'Administrator';
-      case 'operator':
-        return 'Operator';
-      case 'kepsek':
-        return 'Kepala Sekolah';
-      case 'wakasek':
-        return 'Wakil Kepala Sekolah';
       default:
         return 'Siswa';
     }

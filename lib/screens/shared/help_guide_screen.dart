@@ -28,15 +28,7 @@ class HelpGuideScreen extends StatelessWidget {
 
   String get _normalizedRole {
     final String r = role.toLowerCase().trim();
-    if (r == 'admin' || r == 'operator') return 'admin';
-    if (r == 'kepsek' ||
-        r == 'wakasek' ||
-        r == 'kepala sekolah' ||
-        r == 'wakil kepala sekolah' ||
-        r == 'pimpinan') {
-      return 'kepsek';
-    }
-    if (r == 'ortu' || r == 'orang tua' || r == 'wali') return 'ortu';
+    if (r == 'admin') return 'admin';
     if (r == 'guru') return 'guru';
     return 'siswa';
   }
@@ -45,10 +37,6 @@ class HelpGuideScreen extends StatelessWidget {
     switch (_normalizedRole) {
       case 'admin':
         return 'Panduan Administrator';
-      case 'kepsek':
-        return 'Panduan Pimpinan Sekolah';
-      case 'ortu':
-        return 'Panduan Orang Tua / Wali';
       case 'guru':
         return 'Panduan Guru Pengampu';
       default:
@@ -60,10 +48,6 @@ class HelpGuideScreen extends StatelessWidget {
     switch (_normalizedRole) {
       case 'admin':
         return 'Ikuti panduan berikut untuk mengelola data akun, jadwal pelajaran, perangkat siswa, dan kebijakan keamanan VELORA di SMA Negeri 2 Tondano.';
-      case 'kepsek':
-        return 'Ikuti panduan berikut untuk memantau ringkasan kehadiran sekolah, mendeteksi siswa berisiko (EWS), memeriksa kehadiran guru, dan mengunduh laporan eksekutif.';
-      case 'ortu':
-        return 'Ikuti panduan berikut untuk memantau kehadiran putra/putri Anda secara real-time, mengajukan izin atau sakit resmi, serta berkomunikasi dengan wali kelas.';
       case 'guru':
         return 'Ikuti panduan berikut untuk membuka sesi presensi kelas, memantau kehadiran siswa secara real-time, serta mengekspor laporan rekapitulasi.';
       default:
@@ -104,60 +88,6 @@ class HelpGuideScreen extends StatelessWidget {
             title: 'Pantau Aktivitas & Audit Sistem',
             description:
                 'Buka tab Aktivitas untuk memantau riwayat masuk, pengelolaan data, pelepasan perangkat, dan laporan keamanan secara langsung.',
-          ),
-        ];
-      case 'kepsek':
-        return const <_GuideStep>[
-          _GuideStep(
-            icon: Icons.analytics_outlined,
-            title: 'Pantau Ringkasan Eksekutif Harian',
-            description:
-                'Pada Beranda Pimpinan, pantau persentase kehadiran seluruh kelas hari ini, jumlah sesi aktif, serta kedatangan gerbang siswa secara real-time.',
-          ),
-          _GuideStep(
-            icon: Icons.warning_amber_rounded,
-            title: 'Tindak Lanjut Early Warning System (EWS)',
-            description:
-                'Buka menu Analitik & EWS untuk meninjau siswa dengan kehadiran di bawah 75% atau Alpa berulang serta mencetak surat panggilan orang tua resmi.',
-          ),
-          _GuideStep(
-            icon: Icons.badge_outlined,
-            title: 'Monitor Kehadiran Harian Guru',
-            description:
-                'Pantau ketepatan waktu Check-In/Check-Out pendidik, penugasan Dinas Luar, serta rekap skor kedisiplinan bulanan guru.',
-          ),
-          _GuideStep(
-            icon: Icons.picture_as_pdf_rounded,
-            title: 'Unduh Laporan Resmi Ber-QR',
-            description:
-                'Gunakan tombol ekspor PDF pada Ringkasan Pimpinan atau Rekap e-Rapor untuk menghasilkan dokumen resmi berkop sekolah dengan QR verifikasi keaslian.',
-          ),
-        ];
-      case 'ortu':
-        return const <_GuideStep>[
-          _GuideStep(
-            icon: Icons.family_restroom_rounded,
-            title: 'Pantau Kehadiran Anak Real-Time',
-            description:
-                'Pada tab Beranda, lihat status kehadiran gerbang dan sesi kelas putra/putri Anda hari ini beserta ringkasan Hadir, Izin, Sakit, dan Alpa.',
-          ),
-          _GuideStep(
-            icon: Icons.note_add_outlined,
-            title: 'Ajukan Izin atau Sakit Resmi',
-            description:
-                'Gunakan fitur "Ajukan Izin / Sakit" di Beranda untuk mengirimkan surat keterangan orang tua agar segera ditinjau oleh Wali Kelas dan Admin.',
-          ),
-          _GuideStep(
-            icon: Icons.history_rounded,
-            title: 'Tinjau Riwayat & Poin Kedisiplinan',
-            description:
-                'Buka tab Riwayat untuk menyaring catatan kehadiran per status (Hadir, Terlambat, Izin, Sakit, Alpa) serta memantau catatan poin tata tertib dan prestasi.',
-          ),
-          _GuideStep(
-            icon: Icons.forum_outlined,
-            title: 'Komunikasi Resmi dengan Sekolah',
-            description:
-                'Gunakan fitur Pesan Resmi Sekolah untuk berkoordinasi langsung dengan Wali Kelas atau BK secara terarsip di dalam aplikasi VELORA.',
           ),
         ];
       case 'guru':

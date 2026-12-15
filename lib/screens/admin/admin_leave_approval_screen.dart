@@ -122,7 +122,7 @@ class _AdminLeaveApprovalScreenState extends State<AdminLeaveApprovalScreen> {
       backgroundColor: _bgSoft,
       appBar: const VeloraAdaptivePageHeader(
         title: 'Persetujuan Izin & Sakit',
-        subtitle: 'Verifikasi pengajuan ketidakhadiran siswa & orang tua',
+        subtitle: 'Verifikasi pengajuan ketidakhadiran siswa',
       ),
       body: ResponsivePageContainer(
         type: ResponsivePageWidth.wide,
@@ -604,7 +604,7 @@ class _AdminLeaveApprovalDetailPageState
         }
       }
 
-      // 4. Catat log audit & kirim notifikasi kanonik (+ push FCM) balik ke Siswa dan Orang Tua
+      // 4. Catat log audit & kirim notifikasi kanonik (+ push FCM) balik ke Siswa
       await db.collection('audit_logs').add(<String, dynamic>{
         'action': '$newStatus pengajuan $jenis $studentName',
         'actor_name': actorName,
@@ -621,23 +621,6 @@ class _AdminLeaveApprovalDetailPageState
           title: 'Pengajuan $jenis $newStatus',
           body:
               'Pengajuan $jenis tanggal ${leaveDateKey.isEmpty ? 'hari ini' : leaveDateKey} telah $newStatus oleh $actorName.',
-          extraData: <String, String>{
-            'leaveId': widget.docId,
-            'status': newStatus,
-          },
-        );
-      }
-      final String parentUid =
-          (widget.data['parent_uid'] ?? '').toString().trim();
-      if (parentUid.isNotEmpty || uid.isNotEmpty) {
-        await NotificationService.sendDirectUserNotification(
-          targetUserId: parentUid,
-          targetRole: 'ortu',
-          targetStudentId: uid,
-          type: 'leave_verification',
-          title: 'Pengajuan $jenis Anak $newStatus',
-          body:
-              'Pengajuan $jenis untuk $studentName telah $newStatus oleh $actorName.',
           extraData: <String, String>{
             'leaveId': widget.docId,
             'status': newStatus,

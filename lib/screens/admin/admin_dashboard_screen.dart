@@ -23,7 +23,6 @@ import '../shared/document_verify_screen.dart';
 import '../shared/erapor_export_screen.dart';
 import '../shared/gate_pass_screen.dart';
 import '../shared/school_events_screen.dart';
-import '../shared/school_parent_inbox_screen.dart';
 import '../shared/settings_menu_screen.dart';
 import '../student/gate_attendance_screen.dart';
 import '../teacher/teacher_journal_screen.dart';
@@ -59,7 +58,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   int _currentIndex = 0;
   int _devicesRefreshNonce = 0;
   String _adminDisplayName = 'Administrator';
-  String _adminRole = 'admin';
+  static const String _adminRole = 'admin';
 
   @override
   void initState() {
@@ -83,11 +82,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             user.email?.split('@').first ??
             'Administrator',
       );
-      final String role = (data['role'] ?? 'admin').toString().trim().toLowerCase();
       if (mounted) {
         setState(() {
           if (name.isNotEmpty) _adminDisplayName = name;
-          _adminRole = role == 'operator' ? 'operator' : 'admin';
         });
       }
     } catch (_) {}
@@ -124,7 +121,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     ),
     VeloraShellNavItem(
       label: 'Pengguna',
-      description: 'Kelola akun siswa, guru, orang tua & impor massal',
+      description: 'Kelola akun siswa, guru, admin & impor massal',
       icon: Icons.people_alt_outlined,
       activeIcon: Icons.people_alt_rounded,
     ),
@@ -300,7 +297,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       ),
       VeloraCommandItem(
         title: 'Persetujuan Izin & Sakit',
-        subtitle: 'Verifikasi pengajuan ketidakhadiran siswa & orang tua',
+        subtitle: 'Verifikasi pengajuan ketidakhadiran siswa',
         category: 'Pemantauan Harian',
         icon: Icons.assignment_turned_in_outlined,
         onSelect: () => Navigator.of(context, rootNavigator: true).push(
@@ -368,7 +365,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
       ),
       VeloraCommandItem(
-        title: 'Ringkasan Pimpinan (Kepala Sekolah)',
+        title: 'Ringkasan Eksekutif Sekolah',
         subtitle: 'Rekap kehadiran seluruh rombel & ekspor laporan bulanan',
         category: 'Pemantauan Harian',
         icon: Icons.leaderboard_outlined,
@@ -494,26 +491,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       ),
       VeloraCommandItem(
         title: 'Papan Pengumuman Sekolah',
-        subtitle: 'Kirim pengumuman resmi ke guru, siswa & orang tua',
+        subtitle: 'Kirim pengumuman resmi ke guru & siswa',
         category: 'Kesiswaan & Komunikasi',
         icon: Icons.campaign_outlined,
         onSelect: () => Navigator.of(context, rootNavigator: true).push(
           MaterialPageRoute<void>(
             builder: (_) => const AdminAnnouncementsScreen(),
-          ),
-        ),
-      ),
-      VeloraCommandItem(
-        title: 'Pesan Resmi Sekolah & Orang Tua',
-        subtitle: 'Komunikasi terarsip antara sekolah dan wali murid',
-        category: 'Kesiswaan & Komunikasi',
-        icon: Icons.forum_outlined,
-        onSelect: () => Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            builder: (_) => SchoolParentInboxScreen(
-              senderRole: _adminRole,
-              senderName: _adminDisplayName,
-            ),
           ),
         ),
       ),
@@ -570,7 +553,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         icon: Icons.settings_outlined,
         onSelect: () => Navigator.of(context, rootNavigator: true).push(
           MaterialPageRoute<void>(
-            builder: (_) => SettingsMenuScreen(role: _adminRole),
+            builder: (_) => const SettingsMenuScreen(role: _adminRole),
           ),
         ),
       ),
@@ -648,7 +631,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             ),
           ),
           VeloraSidebarShortcutItem(
-            label: 'Ringkasan Pimpinan',
+            label: 'Ringkasan Eksekutif',
             icon: Icons.leaderboard_outlined,
             onTap: () => Navigator.of(context, rootNavigator: true).push(
               MaterialPageRoute<void>(
@@ -766,18 +749,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             ),
           ),
           VeloraSidebarShortcutItem(
-            label: 'Pesan Orang Tua',
-            icon: Icons.forum_outlined,
-            onTap: () => Navigator.of(context, rootNavigator: true).push(
-              MaterialPageRoute<void>(
-                builder: (_) => SchoolParentInboxScreen(
-                  senderRole: _adminRole,
-                  senderName: _adminDisplayName,
-                ),
-              ),
-            ),
-          ),
-          VeloraSidebarShortcutItem(
             label: 'Laporan Kendala',
             icon: Icons.support_agent_outlined,
             onTap: () => Navigator.of(context, rootNavigator: true).push(
@@ -827,7 +798,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       activePageSubtitle: 'SMA Negeri 2 Tondano',
       desktopTopBarActions: desktopActions,
       userName: _adminDisplayName,
-      roleBadge: _adminRole == 'operator' ? 'Operator' : 'Admin',
+      roleBadge: 'Admin',
       onProfileTap: () => _switchToTab(4),
       backgroundColor: const Color(0xFFF8FAFC),
       commandItems: adminCommandItems,
@@ -1525,7 +1496,7 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
       ),
       (
         title: 'Persetujuan Izin & Sakit',
-        subtitle: 'Verifikasi surat izin siswa & pengajuan wali murid',
+        subtitle: 'Verifikasi surat izin & sakit siswa',
         footer: 'Alur persetujuan harian',
         category: 'Operasional',
         icon: Icons.assignment_turned_in_outlined,
@@ -1632,8 +1603,8 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
         ),
       ),
       (
-        title: 'Ringkasan Pimpinan',
-        subtitle: 'Rekap eksekutif Kepala Sekolah & laporan bulanan PDF',
+        title: 'Ringkasan Eksekutif',
+        subtitle: 'Rekap makro kehadiran & laporan bulanan PDF',
         footer: academicYearLabel,
         category: 'Operasional',
         icon: Icons.leaderboard_outlined,
@@ -1750,7 +1721,7 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
       (
         title: 'Buku Poin Tata Tertib & Prestasi',
         subtitle: 'Catat pembinaan kedisiplinan & penghargaan siswa',
-        footer: 'Terhubung ke Orang Tua',
+        footer: 'Pembinaan kesiswaan',
         category: 'Kesiswaan & Sistem',
         icon: Icons.gavel_outlined,
         tone: VeloraAcademicTone.amber,
@@ -1777,7 +1748,7 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
       ),
       (
         title: 'Papan Pengumuman Sekolah',
-        subtitle: 'Siarkan pengumuman resmi ke guru, siswa & orang tua',
+        subtitle: 'Siarkan pengumuman resmi ke guru & siswa',
         footer: 'Siaran institusi',
         category: 'Kesiswaan & Sistem',
         icon: Icons.campaign_outlined,
@@ -1787,24 +1758,6 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
         onTap: () => Navigator.of(context, rootNavigator: true).push(
           MaterialPageRoute<void>(
             builder: (_) => const AdminAnnouncementsScreen(),
-          ),
-        ),
-      ),
-      (
-        title: 'Pesan Resmi Orang Tua',
-        subtitle: 'Komunikasi terarsip antara sekolah dan wali murid',
-        footer: 'Kotak pesan resmi',
-        category: 'Kesiswaan & Sistem',
-        icon: Icons.forum_outlined,
-        tone: VeloraAcademicTone.teal,
-        pattern: VeloraBannerPattern.tiles,
-        badge: 0,
-        onTap: () => Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute<void>(
-            builder: (_) => SchoolParentInboxScreen(
-              senderRole: widget.actorRole,
-              senderName: widget.actorName,
-            ),
           ),
         ),
       ),
@@ -1935,8 +1888,8 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
         ),
         _buildCleanMenuRow(
           icon: Icons.leaderboard_outlined,
-          title: 'Ringkasan Pimpinan (Eksekutif)',
-          subtitle: 'Rekap makro Kepala Sekolah & laporan PDF',
+          title: 'Ringkasan Eksekutif Sekolah',
+          subtitle: 'Rekap makro kehadiran & laporan bulanan PDF',
           onTap: () {
             Navigator.of(context, rootNavigator: true).push(
               MaterialPageRoute<void>(
@@ -2261,7 +2214,7 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
                     _buildCleanMenuRow(
                       icon: Icons.assignment_turned_in_outlined,
                       title: 'Persetujuan Izin & Sakit',
-                      subtitle: 'Verifikasi surat izin siswa & wali murid',
+                      subtitle: 'Verifikasi surat izin & sakit siswa',
                       onTap: () {
                         Navigator.of(context, rootNavigator: true).push(
                           MaterialPageRoute<void>(
@@ -2717,23 +2670,10 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
         _buildCleanMenuRow(
           icon: Icons.campaign_outlined,
           title: 'Papan Pengumuman Sekolah',
-          subtitle: 'Siarkan pengumuman ke siswa, guru & orang tua',
+          subtitle: 'Siarkan pengumuman ke siswa & guru',
           onTap: () => Navigator.of(context, rootNavigator: true).push(
             MaterialPageRoute<void>(
               builder: (_) => const AdminAnnouncementsScreen(),
-            ),
-          ),
-        ),
-        _buildCleanMenuRow(
-          icon: Icons.forum_outlined,
-          title: 'Pesan Resmi Orang Tua',
-          subtitle: 'Koordinasi terarsip sekolah & wali murid',
-          onTap: () => Navigator.of(context, rootNavigator: true).push(
-            MaterialPageRoute<void>(
-              builder: (_) => SchoolParentInboxScreen(
-                senderRole: widget.actorRole,
-                senderName: widget.actorName,
-              ),
             ),
           ),
         ),

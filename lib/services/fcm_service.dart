@@ -204,12 +204,11 @@ class FcmService {
   }
 
   /// Menyimpan ID registrasi FCM perangkat ke Firestore dan menyelaraskan topik
-  /// sesuai peran aktif (`admin`, `operator`, `guru`, `siswa`, `ortu`).
+  /// sesuai peran aktif (`admin`, `guru`, `siswa`).
   static Future<void> syncUserRegistration({
     required String uid,
     required String role,
     String? kelas,
-    String? childUid,
   }) async {
     if (!isSupportedPlatform) return;
     final String cleanUid = uid.trim();
@@ -217,8 +216,7 @@ class FcmService {
 
     final String cleanRole = role.trim().toLowerCase();
     final String cleanKelas = (kelas ?? '').trim();
-    final String cleanChildUid = (childUid ?? '').trim();
-    final String signature = '$cleanUid|$cleanRole|$cleanKelas|$cleanChildUid';
+    final String signature = '$cleanUid|$cleanRole|$cleanKelas';
 
     if (_lastSyncedSignature == signature) return;
     _lastSyncedSignature = signature;
@@ -244,9 +242,6 @@ class FcmService {
           cleanKelas.isNotEmpty &&
           cleanKelas != '-') {
         desiredTopics.add(NotificationService.classTopic(cleanKelas));
-      }
-      if (cleanRole == 'ortu' && cleanChildUid.isNotEmpty) {
-        desiredTopics.add(NotificationService.studentTopic(cleanChildUid));
       }
 
       final Set<String> previousTopics =

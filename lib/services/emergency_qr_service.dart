@@ -5,7 +5,6 @@ import '../core/utils/platform_io_helper.dart';
 import '../data/repositories/class_service.dart';
 import '../data/repositories/security_settings_service.dart';
 import 'local_queue_service.dart';
-import 'notification_service.dart';
 
 /// Token QR dinamis berumur pendek (30 detik) hasil pembuatan di layar Guru.
 class EmergencyQrToken {
@@ -465,16 +464,6 @@ class EmergencyQrService {
               .set(payload, SetOptions(merge: true))
               .timeout(const Duration(seconds: 8));
         }
-
-        NotificationService.sendParentAttendanceNotification(
-          studentUid: studentUid,
-          studentName: studentName,
-          kelas: resolvedClass,
-          mataPelajaran: qrData.mataPelajaran,
-          status: 'Hadir',
-          metode: 'QR Darurat',
-          waktuLabel: recordedTimeWita,
-        );
 
         // Sinkronkan antrean offline QR lain yang mungkin masih tertunda
         LocalQueueService.syncPendingQrAttendances().catchError((_) => 0);

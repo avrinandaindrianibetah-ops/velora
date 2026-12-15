@@ -71,7 +71,7 @@ void main() {
     );
 
     test(
-      'NotificationService.matchesStudent & matchesParent mendukung skema kanonik dan legacy',
+      'NotificationService.matchesStudent mendukung skema kanonik, legacy, dan isolasi antar peran',
       () {
         // Kanonik siswa
         expect(
@@ -99,41 +99,28 @@ void main() {
           ),
           isTrue,
         );
-        // Tidak bocor antar peran (ortu tidak masuk ke siswa)
+        // Tidak bocor antar peran (guru/admin tidak masuk ke siswa)
         expect(
           NotificationService.matchesStudent(
             data: const <String, dynamic>{
               'targetUserId': 'stu_1',
-              'targetRole': 'ortu',
+              'targetRole': 'guru',
             },
             uid: 'stu_1',
             studentKelas: 'Kelas X',
           ),
           isFalse,
         );
-        // Kanonik & legacy ortu via targetStudentId / student_uid
         expect(
-          NotificationService.matchesParent(
+          NotificationService.matchesStudent(
             data: const <String, dynamic>{
-              'targetRole': 'ortu',
-              'targetStudentId': 'stu_1',
-              'type': 'school_message',
+              'targetUserId': 'stu_1',
+              'targetRole': 'admin',
             },
-            parentUid: 'ortu_1',
-            childUid: 'stu_1',
+            uid: 'stu_1',
+            studentKelas: 'Kelas X',
           ),
-          isTrue,
-        );
-        expect(
-          NotificationService.matchesParent(
-            data: const <String, dynamic>{
-              'target_role': 'ortu',
-              'student_uid': 'stu_1',
-            },
-            parentUid: 'ortu_1',
-            childUid: 'stu_1',
-          ),
-          isTrue,
+          isFalse,
         );
       },
     );

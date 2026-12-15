@@ -152,7 +152,7 @@ class _DisciplinePointsScreenState extends State<DisciplinePointsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Catatan poin berhasil disimpan & pemberitahuan dikirim ke Portal Orang Tua.',
+            'Catatan poin berhasil disimpan dan tersinkron ke profil siswa.',
           ),
           backgroundColor: Color(0xFF059669),
         ),
@@ -262,7 +262,7 @@ class _DisciplinePointsScreenState extends State<DisciplinePointsScreen> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  'Catatan pembinaan dan apresiasi otomatis tersinkron ke Portal Orang Tua.',
+                  'Catatan pembinaan dan apresiasi otomatis tersinkron ke profil siswa.',
                   style: AppTypography.supporting(
                     fontSize: 12.5,
                     color: AppTypography.inkMuted,
