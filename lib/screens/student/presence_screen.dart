@@ -1337,6 +1337,11 @@ class _PresenceScreenState extends State<PresenceScreen>
     final User? user = FirebaseAuth.instance.currentUser;
     if (user == null || !mounted) return;
 
+    // Lepaskan kamera selfie terlebih dahulu agar MobileScanner tidak bentrok
+    // mengakses perangkat keras kamera (terutama di Android & Chrome Web).
+    await _disposeCameraController();
+    if (!mounted) return;
+
     final bool? recorded = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => StudentQrPresenceScreen(
@@ -1347,9 +1352,12 @@ class _PresenceScreenState extends State<PresenceScreen>
         ),
       ),
     );
-    if (recorded == true && mounted) {
+    if (!mounted) return;
+    if (recorded == true) {
       Navigator.of(context).pop(true);
+      return;
     }
+    await _initializeCamera();
   }
 
   // ==================== LANGKAH 2: DEFENSE-IN-DEPTH & KIRIM ====================

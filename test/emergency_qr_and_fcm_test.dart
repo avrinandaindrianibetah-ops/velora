@@ -148,6 +148,77 @@ void main() {
       expect(id1, startsWith('offline_qr_2026-08-17_'));
       expect(id1, equals(id2));
     });
+
+    test('payload QR ringkas tanpa bloat %20/%2C dan karakter | tetap aman', () {
+      final EmergencyQrToken token = EmergencyQrService.generateToken(
+        sessionId: 'sesi_compact_01',
+        kelas: 'Kelas XI-A',
+        mataPelajaran: 'Matematika',
+        guruUid: 'guru_octa_01',
+        guruNama: 'Octaviany C. Walean, S.Pd., M.Pd.',
+        now: fixedUtc,
+      );
+
+      expect(token.payload.contains('%20'), isFalse);
+      expect(token.payload.contains('%2C'), isFalse);
+
+      final EmergencyQrVerificationResult verified =
+          EmergencyQrService.verifyToken(
+        token.payload,
+        studentClass: 'Kelas XI-A',
+        now: fixedUtc.add(const Duration(seconds: 5)),
+      );
+      expect(verified.isValid, isTrue);
+      expect(verified.data!.guruNama, 'Octaviany C. Walean, S.Pd., M.Pd.');
+
+      // Karakter pemisah `|` di nama tetap ter-encode aman dan bisa dibaca balik
+      final EmergencyQrToken pipeToken = EmergencyQrService.generateToken(
+        sessionId: 'sesi_pipe_01',
+        kelas: 'Kelas XI-A',
+        mataPelajaran: 'Fisika | Peminatan',
+        guruUid: 'guru_pipe',
+        guruNama: 'Guru A | B',
+        now: fixedUtc,
+      );
+      final EmergencyQrVerificationResult pipeRes =
+          EmergencyQrService.verifyToken(
+        pipeToken.payload,
+        studentClass: 'Kelas XI-A',
+        now: fixedUtc,
+      );
+      expect(pipeRes.isValid, isTrue);
+      expect(pipeRes.data!.mataPelajaran, 'Fisika | Peminatan');
+      expect(pipeRes.data!.guruNama, 'Guru A | B');
+    });
+
+    test('Kode Presensi cadangan 6 digit deterministik dan terformat rapi', () {
+      final String pin1 = EmergencyQrService.generateBackupPin(
+        sessionId: 'sesi_20260817_xi_a_matematika',
+        dateKey: '2026-08-17',
+      );
+      final String pin2 = EmergencyQrService.generateBackupPin(
+        sessionId: 'sesi_20260817_xi_a_matematika',
+        dateKey: '2026-08-17',
+      );
+      final String pinOtherDay = EmergencyQrService.generateBackupPin(
+        sessionId: 'sesi_20260817_xi_a_matematika',
+        dateKey: '2026-08-18',
+      );
+
+      expect(RegExp(r'^\d{6}$').hasMatch(pin1), isTrue);
+      expect(pin1, equals(pin2));
+      expect(pin1, isNot(equals(pinOtherDay)));
+      expect(
+        EmergencyQrService.normalizeBackupPin(
+          EmergencyQrService.formatBackupPinDisplay(pin1),
+        ),
+        equals(pin1),
+      );
+      expect(
+        EmergencyQrService.formatBackupPinDisplay('482917'),
+        equals('482 917'),
+      );
+    });
   });
 
   group('NotificationService (FCM Topics & Matching)', () {

@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/responsive_layout.dart';
@@ -41,6 +43,8 @@ class _TeacherEmergencyQrScreenState extends State<TeacherEmergencyQrScreen> {
   static const Color _greenSuccess = Color(0xFF19B77A);
 
   late EmergencyQrToken _activeToken;
+  late final ValueNotifier<EmergencyQrToken> _tokenNotifier;
+  late final String _backupPin;
   Timer? _ticker;
   Stream<QuerySnapshot<Map<String, dynamic>>>? _presensiStream;
 
@@ -48,6 +52,11 @@ class _TeacherEmergencyQrScreenState extends State<TeacherEmergencyQrScreen> {
   void initState() {
     super.initState();
     _activeToken = _buildCurrentToken();
+    _tokenNotifier = ValueNotifier<EmergencyQrToken>(_activeToken);
+    _backupPin = EmergencyQrService.generateBackupPin(
+      sessionId: _activeToken.sessionId,
+      dateKey: _activeToken.dateKey,
+    );
     if (widget.isSessionOnline &&
         !_activeToken.sessionId.startsWith('offline_qr_')) {
       _presensiStream = FirebaseFirestore.instance
@@ -55,11 +64,18 @@ class _TeacherEmergencyQrScreenState extends State<TeacherEmergencyQrScreen> {
           .doc(_activeToken.sessionId)
           .collection('presensi')
           .snapshots();
+      EmergencyQrService.publishSessionBackupPin(
+        sessionId: _activeToken.sessionId,
+        pin: _backupPin,
+        dateKey: _activeToken.dateKey,
+      );
     }
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
+      final EmergencyQrToken next = _buildCurrentToken();
+      _tokenNotifier.value = next;
       setState(() {
-        _activeToken = _buildCurrentToken();
+        _activeToken = next;
       });
     });
   }
@@ -77,7 +93,159 @@ class _TeacherEmergencyQrScreenState extends State<TeacherEmergencyQrScreen> {
   @override
   void dispose() {
     _ticker?.cancel();
+    _tokenNotifier.dispose();
     super.dispose();
+  }
+
+  Future<void> _copyText(String text, String label) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: _navyDark,
+        duration: const Duration(seconds: 2),
+        content: Text('$label disalin ke papan klip.'),
+      ),
+    );
+  }
+
+  Widget _buildHighContrastQr(String payload, double size) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: const Color(0xFFCBD5E1),
+          width: 1.4,
+        ),
+      ),
+      child: QrImageView(
+        data: payload,
+        version: QrVersions.auto,
+        size: size,
+        gapless: true,
+        padding: EdgeInsets.zero,
+        backgroundColor: Colors.white,
+        errorCorrectionLevel: QrErrorCorrectLevel.L,
+        eyeStyle: const QrEyeStyle(
+          eyeShape: QrEyeShape.square,
+          color: Colors.black,
+        ),
+        dataModuleStyle: const QrDataModuleStyle(
+          dataModuleShape: QrDataModuleShape.square,
+          color: Colors.black,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showFullscreenQrDialog(bool isOnlineSession) async {
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.78),
+      builder: (BuildContext dialogCtx) {
+        final Size screen = MediaQuery.sizeOf(dialogCtx);
+        final double qrSize =
+            math.min(math.min(screen.width - 112, screen.height - 260), 420.0)
+                .clamp(220.0, 420.0);
+        return Dialog(
+          backgroundColor: Colors.white,
+          insetPadding: const EdgeInsets.all(20),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 22),
+              child: ValueListenableBuilder<EmergencyQrToken>(
+                valueListenable: _tokenNotifier,
+                builder: (_, EmergencyQrToken token, __) {
+                  final double progress = (token.secondsRemaining /
+                          EmergencyQrService.rotationSeconds)
+                      .clamp(0.0, 1.0);
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${token.kelas} • ${token.mataPelajaran}',
+                                  style: AppTypography.cardTitle(
+                                    fontSize: 16,
+                                    color: _navyDark,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Pindai dari menu Presensi QR Darurat di VELORA',
+                                  style: AppTypography.supporting(
+                                    fontSize: 12,
+                                    color: AppTypography.inkMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Tutup',
+                            onPressed: () => Navigator.of(dialogCtx).pop(),
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      _buildHighContrastQr(token.payload, qrSize),
+                      const SizedBox(height: 16),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 7,
+                          backgroundColor: const Color(0xFFE2E8F0),
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            token.secondsRemaining <= 6
+                                ? const Color(0xFFD97706)
+                                : _brightBlue,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Diperbarui otomatis dalam ${token.secondsRemaining} detik',
+                            style: AppTypography.supporting(
+                              color: AppTypography.inkMuted,
+                            ),
+                          ),
+                          if (isOnlineSession)
+                            Text(
+                              'Kode: ${EmergencyQrService.formatBackupPinDisplay(_backupPin)}',
+                              style: AppTypography.primaryInfo(
+                                fontSize: 14,
+                                color: _navyDark,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -134,32 +302,9 @@ class _TeacherEmergencyQrScreenState extends State<TeacherEmergencyQrScreen> {
             ),
           ),
           const SizedBox(height: 18),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: const Color(0xFFCBD5E1),
-                width: 1.4,
-              ),
-            ),
-            child: QrImageView(
-              data: _activeToken.payload,
-              version: QrVersions.auto,
-              size: isDesktop ? 268 : 236,
-              gapless: true,
-              backgroundColor: Colors.white,
-              errorCorrectionLevel: QrErrorCorrectLevel.M,
-              eyeStyle: const QrEyeStyle(
-                eyeShape: QrEyeShape.square,
-                color: _navyDark,
-              ),
-              dataModuleStyle: const QrDataModuleStyle(
-                dataModuleShape: QrDataModuleShape.square,
-                color: _navyDark,
-              ),
-            ),
+          _buildHighContrastQr(
+            _activeToken.payload,
+            isDesktop ? 304 : 264,
           ),
           const SizedBox(height: 18),
           ClipRRect(
@@ -192,6 +337,58 @@ class _TeacherEmergencyQrScreenState extends State<TeacherEmergencyQrScreen> {
                   color: _activeToken.secondsRemaining <= 6
                       ? const Color(0xFFD97706)
                       : _navyDark,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _showFullscreenQrDialog(isOnlineSession),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _navyDark,
+                    side: const BorderSide(color: Color(0xFFCBD5E1)),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                  ),
+                  icon: const Icon(Icons.fullscreen_rounded, size: 18),
+                  label: Text(
+                    'Perbesar QR',
+                    style: AppTypography.button(
+                      fontSize: 12.5,
+                      color: _navyDark,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _copyText(
+                    isOnlineSession ? _backupPin : _activeToken.payload,
+                    isOnlineSession ? 'Kode Presensi 6 digit' : 'Token QR',
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _brightBlue,
+                    side: const BorderSide(color: Color(0xFFBFDBFE)),
+                    backgroundColor: const Color(0xFFF0F7FF),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                  ),
+                  icon: const Icon(Icons.copy_rounded, size: 17),
+                  label: Text(
+                    isOnlineSession ? 'Salin Kode' : 'Salin Token',
+                    style: AppTypography.button(
+                      fontSize: 12.5,
+                      color: _brightBlue,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -254,6 +451,66 @@ class _TeacherEmergencyQrScreenState extends State<TeacherEmergencyQrScreen> {
               );
             },
           ),
+        if (isOnlineSession)
+          Container(
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFBFDBFE)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEAF2FF),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.pin_rounded,
+                    color: _brightBlue,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Kode Presensi Cadangan (6 Digit)',
+                        style: AppTypography.supporting(
+                          fontSize: 12,
+                          color: AppTypography.inkMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      SelectableText(
+                        EmergencyQrService.formatBackupPinDisplay(_backupPin),
+                        style: AppTypography.pageTitle(
+                          fontSize: 22,
+                          color: _navyDark,
+                        ).copyWith(letterSpacing: 2.2),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Salin Kode 6 Digit',
+                  onPressed: () =>
+                      _copyText(_backupPin, 'Kode Presensi 6 digit'),
+                  icon: const Icon(
+                    Icons.copy_rounded,
+                    color: _brightBlue,
+                    size: 20,
+                  ),
+                ),
+              ],
+            ),
+          ),
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -305,7 +562,7 @@ class _TeacherEmergencyQrScreenState extends State<TeacherEmergencyQrScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Minta siswa membuka menu "Presensi QR Darurat" pada Beranda Siswa dan mengarahkan kamera ke QR ini. Tetap berfungsi tanpa internet maupun GPS.',
+                  'Minta siswa membuka menu "Presensi QR Darurat" di dalam aplikasi VELORA (bukan kamera bawaan HP) lalu arahkan ke QR ini. Jika kamera siswa terkendala fokus/izin, siswa dapat mengetuk "Input Kode Manual" dan memasukkan Kode Presensi 6 digit di atas.',
                   style: AppTypography.supporting(
                     fontSize: 12.5,
                     color: AppTypography.inkSecondary,

@@ -147,6 +147,203 @@ class EmergencyQrService {
     return cleaned.isEmpty ? 'umum' : cleaned;
   }
 
+  /// Enkode segmen QR secara ringkas: hanya meloloskan karakter pemisah/kontrol
+  /// (`%`, `|`, `\r`, `\n`) agar spasi, koma, dan titik tidak membengkak
+  /// menjadi `%20`/`%2C` (membuat grid QR jauh lebih longgar & cepat dipindai),
+  /// namun tetap 100% kompatibel dengan `Uri.decodeComponent`.
+  static String _encodeSegment(String raw) {
+    return raw
+        .replaceAll('%', '%25')
+        .replaceAll('|', '%7C')
+        .replaceAll('\r', '%0D')
+        .replaceAll('\n', '%0A');
+  }
+
+  /// Menghasilkan Kode Presensi cadangan 6 digit yang deterministik untuk
+  /// sesi aktif hari ini (digunakan bila kamera siswa terkendala memindai QR).
+  static String generateBackupPin({
+    required String sessionId,
+    required String dateKey,
+  }) {
+    final String cleanSession = sessionId.trim();
+    final String cleanDate = dateKey.trim();
+    final Hmac hmac = Hmac(sha256, utf8.encode(_hmacSecret));
+    final Digest digest =
+        hmac.convert(utf8.encode('PIN|$cleanSession|$cleanDate'));
+    final List<int> b = digest.bytes;
+    final int value =
+        ((b[0] & 0x7F) << 24) | (b[1] << 16) | (b[2] << 8) | b[3];
+    return (value % 1000000).toString().padLeft(6, '0');
+  }
+
+  /// Menormalkan input PIN 6 digit (menghapus spasi, tanda hubung, dll.).
+  static String normalizeBackupPin(String raw) {
+    return raw.replaceAll(RegExp(r'[^0-9]'), '');
+  }
+
+  /// Memformat PIN 6 digit menjadi `123 456` agar mudah dibaca di papan/proyektor.
+  static String formatBackupPinDisplay(String pin) {
+    final String digits = normalizeBackupPin(pin);
+    if (digits.length != 6) return digits;
+    return '${digits.substring(0, 3)} ${digits.substring(3)}';
+  }
+
+  /// Menerbitkan PIN cadangan 6 digit pada dokumen `sessions/{sessionId}`
+  /// agar siswa dapat memasukkan kode manual ketika kamera/autofokus bermasalah.
+  static Future<void> publishSessionBackupPin({
+    required String sessionId,
+    required String pin,
+    required String dateKey,
+  }) async {
+    final String cleanSession = sessionId.trim();
+    final String cleanPin = normalizeBackupPin(pin);
+    if (cleanSession.isEmpty ||
+        cleanSession.startsWith('offline_qr_') ||
+        cleanPin.length != 6) {
+      return;
+    }
+    try {
+      await FirebaseFirestore.instance
+          .collection('sessions')
+          .doc(cleanSession)
+          .set(
+        <String, dynamic>{
+          'qr_backup_pin': cleanPin,
+          'qr_backup_pin_date_key': dateKey,
+          'qr_backup_pin_updated_at': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      ).timeout(const Duration(seconds: 6));
+    } catch (_) {
+      // Abaikan jika guru sedang offline; QR dinamis tetap bekerja 100% offline.
+    }
+  }
+
+  /// Memverifikasi Kode Presensi cadangan 6 digit terhadap sesi aktif hari ini di Firestore.
+  static Future<EmergencyQrVerificationResult> verifyBackupPinOnline(
+    String rawPin, {
+    required String studentClass,
+    DateTime? now,
+  }) async {
+    final String cleanPin = normalizeBackupPin(rawPin);
+    if (cleanPin.length != 6) {
+      return EmergencyQrVerificationResult.invalid(
+        'Masukkan 6 digit angka Kode Presensi atau tempel token QR VELORA (VLRQ1|...).',
+      );
+    }
+
+    final bool hasInternet = await checkInternetReachable();
+    if (!hasInternet) {
+      return EmergencyQrVerificationResult.invalid(
+        'Verifikasi Kode 6 digit membutuhkan koneksi internet. Saat offline, pindai QR Guru secara langsung.',
+      );
+    }
+
+    final DateTime effectiveNow = now ?? DateTime.now();
+    final String todayWita = formatWitaDateKey(effectiveNow);
+    final String cleanStudentClass = studentClass.trim();
+    final String standardStudentClass = cleanStudentClass.isNotEmpty
+        ? (ClassService.normalizeToStandardClassName(cleanStudentClass) ??
+            cleanStudentClass)
+        : '';
+    final String normStudentClass = standardStudentClass.isNotEmpty
+        ? ClassService.normalizeClassName(standardStudentClass)
+        : '';
+
+    try {
+      final QuerySnapshot<Map<String, dynamic>> snap = await FirebaseFirestore
+          .instance
+          .collection('sessions')
+          .where('status', isEqualTo: 'active')
+          .get()
+          .timeout(const Duration(seconds: 8));
+
+      String? wrongClassFound;
+      for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in snap.docs) {
+        final Map<String, dynamic> data = doc.data();
+        final String docDateKey =
+            (data['tanggalKey'] ?? data['qr_backup_pin_date_key'] ?? '')
+                .toString()
+                .trim();
+        if (docDateKey.isNotEmpty && docDateKey != todayWita) {
+          continue;
+        }
+
+        final String storedPin =
+            normalizeBackupPin((data['qr_backup_pin'] ?? '').toString());
+        final String derivedPin = generateBackupPin(
+          sessionId: doc.id,
+          dateKey: todayWita,
+        );
+        final bool pinMatches = (storedPin.length == 6 && storedPin == cleanPin) ||
+            derivedPin == cleanPin;
+        if (!pinMatches) continue;
+
+        final String rawSessionClass = (data['kelas'] ?? '').toString().trim();
+        final String sessionClass =
+            ClassService.normalizeToStandardClassName(rawSessionClass) ??
+                rawSessionClass;
+        final String normSessionClass =
+            ClassService.normalizeClassName(sessionClass);
+
+        if (normStudentClass.isNotEmpty &&
+            normSessionClass.isNotEmpty &&
+            normStudentClass != normSessionClass) {
+          wrongClassFound = sessionClass;
+          continue;
+        }
+
+        final String mapel = (data['mataPelajaran'] ??
+                data['mapel'] ??
+                data['mata_pelajaran'] ??
+                'Sesi Pembelajaran')
+            .toString()
+            .trim();
+        final String guruUid =
+            (data['guru_uid'] ?? data['guruId'] ?? '').toString().trim();
+        final String guruNama = (data['guru_nama'] ??
+                data['guruName'] ??
+                data['nama_guru'] ??
+                'Guru Pengampu')
+            .toString()
+            .trim();
+
+        return EmergencyQrVerificationResult.valid(
+          EmergencyQrPayloadData(
+            sessionId: doc.id,
+            kelas: sessionClass.isNotEmpty ? sessionClass : standardStudentClass,
+            mataPelajaran: mapel.isNotEmpty ? mapel : 'Sesi Pembelajaran',
+            guruUid: guruUid,
+            guruNama: guruNama.isNotEmpty ? guruNama : 'Guru Pengampu',
+            dateKey: todayWita,
+            slot: computeSlot(effectiveNow),
+            signature: 'PIN_$cleanPin',
+          ),
+        );
+      }
+
+      if (wrongClassFound != null) {
+        return EmergencyQrVerificationResult.invalid(
+          'Kode ini khusus untuk $wrongClassFound, sedangkan kelas Anda $standardStudentClass.',
+        );
+      }
+
+      return EmergencyQrVerificationResult.invalid(
+        'Kode Presensi tidak ditemukan atau sesi kelas Anda belum dibuka oleh Guru.',
+      );
+    } on FirebaseException catch (e) {
+      return EmergencyQrVerificationResult.invalid(
+        e.code == 'permission-denied'
+            ? 'Akses verifikasi ditolak. Pastikan akun Anda berstatus Aktif.'
+            : 'Gagal memeriksa Kode Presensi ke server. Periksa koneksi internet Anda.',
+      );
+    } catch (_) {
+      return EmergencyQrVerificationResult.invalid(
+        'Gagal memeriksa Kode Presensi. Coba lagi beberapa saat.',
+      );
+    }
+  }
+
   /// Membuat ID sesi darurat deterministik ketika Guru menampilkan QR saat
   /// perangkat tidak terhubung ke internet (mencegah duplikasi presensi).
   static String buildOfflineSessionId({
@@ -207,11 +404,11 @@ class EmergencyQrService {
 
     final String canonicalBody = <String>[
       protocolVersion,
-      Uri.encodeComponent(cleanSessionId),
-      Uri.encodeComponent(standardClass),
-      Uri.encodeComponent(cleanMapel),
-      Uri.encodeComponent(cleanGuruUid),
-      Uri.encodeComponent(cleanGuruNama),
+      _encodeSegment(cleanSessionId),
+      _encodeSegment(standardClass),
+      _encodeSegment(cleanMapel),
+      _encodeSegment(cleanGuruUid),
+      _encodeSegment(cleanGuruNama),
       dateKey,
       slot.toString(),
     ].join('|');
@@ -415,9 +612,29 @@ class EmergencyQrService {
           enabled: sec.enableLateTracking,
         );
 
+        final int? livePertemuanKe = liveSessionData != null
+            ? int.tryParse(
+                (liveSessionData['pertemuanKe'] ??
+                        liveSessionData['pertemuan_ke'] ??
+                        '')
+                    .toString(),
+              )
+            : null;
+        final String liveScheduleId = liveSessionData != null
+            ? (liveSessionData['scheduleId'] ??
+                    liveSessionData['schedule_id'] ??
+                    '')
+                .toString()
+                .trim()
+            : '';
+
         final Map<String, dynamic> payload = <String, dynamic>{
           'sessionId': qrData.sessionId,
           'session_id': qrData.sessionId,
+          if (liveScheduleId.isNotEmpty) ...{
+            'scheduleId': liveScheduleId,
+            'schedule_id': liveScheduleId,
+          },
           'userId': studentUid,
           'uid': studentUid,
           'siswa_id': studentUid,
@@ -429,12 +646,17 @@ class EmergencyQrService {
           'nisn_nip': studentNisn,
           'kelas': resolvedClass,
           'tanggalKey': qrData.dateKey,
+          if (livePertemuanKe != null && livePertemuanKe > 0) ...{
+            'pertemuanKe': livePertemuanKe,
+            'pertemuan_ke': livePertemuanKe,
+          },
           'mataPelajaran': qrData.mataPelajaran,
           'mapel': qrData.mataPelajaran,
           'mata_pelajaran': qrData.mataPelajaran,
           if (qrData.guruUid.isNotEmpty) 'guru_uid': qrData.guruUid,
           if (qrData.guruNama.isNotEmpty) 'guru_nama': qrData.guruNama,
           'status': 'Hadir',
+          'status_verifikasi': 'Terverifikasi',
           'is_late': lateEval.isLate,
           'terlambat': lateEval.isLate,
           'terlambat_menit': lateEval.lateMinutes,
@@ -443,7 +665,9 @@ class EmergencyQrService {
               : 'Tepat Waktu',
           'waktuPresensi': FieldValue.serverTimestamp(),
           'waktu_absen': FieldValue.serverTimestamp(),
-          'metode_presensi': 'qr_darurat',
+          'metode_presensi': qrData.signature.startsWith('PIN_')
+              ? 'qr_pin_darurat'
+              : 'qr_darurat',
           'qr_verified': true,
           'qr_slot': qrData.slot,
           'status_sinkronisasi': true,
@@ -456,13 +680,19 @@ class EmergencyQrService {
             .timeout(const Duration(seconds: 8));
 
         if (!qrData.isOfflineGeneratedSession) {
-          await firestore
-              .collection('sessions')
-              .doc(qrData.sessionId)
-              .collection('presensi')
-              .doc(studentUid)
-              .set(payload, SetOptions(merge: true))
-              .timeout(const Duration(seconds: 8));
+          try {
+            await firestore
+                .collection('sessions')
+                .doc(qrData.sessionId)
+                .collection('presensi')
+                .doc(studentUid)
+                .set(payload, SetOptions(merge: true))
+                .timeout(const Duration(seconds: 8));
+          } on FirebaseException catch (e) {
+            if (e.code != 'permission-denied') rethrow;
+            // Jika dokumen presensi sesi sebelumnya terkunci oleh aturan lama,
+            // attendance_records utama tetap sudah tersimpan di server.
+          }
         }
 
         // Sinkronkan antrean offline QR lain yang mungkin masih tertunda
@@ -476,6 +706,18 @@ class EmergencyQrService {
               'Kehadiran berhasil diverifikasi melalui QR Darurat dan langsung tersinkron ke server.',
           recordedTimeWita: recordedTimeWita,
         );
+      } on FirebaseException catch (e) {
+        if (e.code == 'permission-denied') {
+          return EmergencyQrSubmitResult(
+            success: false,
+            syncedOnline: false,
+            alreadyRecorded: false,
+            message:
+                'Gagal menyimpan presensi karena izin akun/sesi ditolak oleh server. Pastikan akun Anda aktif dan sesi masih dibuka Guru.',
+            recordedTimeWita: recordedTimeWita,
+          );
+        }
+        // Fallback otomatis ke penyimpanan offline jika write Firestore gagal jaringan
       } catch (_) {
         // Fallback otomatis ke penyimpanan offline jika write Firestore timeout/gagal
       }
