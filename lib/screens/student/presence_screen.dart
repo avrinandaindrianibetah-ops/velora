@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert' show base64Encode;
-import 'dart:math' show Random;
+import 'dart:math' show Random, max;
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart'
     show TargetPlatform, WriteBuffer, defaultTargetPlatform, kIsWeb;
@@ -48,6 +48,130 @@ class PresenceScreen extends StatefulWidget {
     this.sessionTime,
     this.scheduleTime,
   });
+
+  /// Menghitung rasio aspek natural kamera dan mode `BoxFit` adaptif agar
+  /// pratinjau kamera pada HP maupun Laptop tidak nge-zoom terlalu dekat.
+  ///
+  /// - Pada Web (`camera_web`), `cameraValue.aspectRatio` sudah sesuai orientasi
+  ///   tampil aktual `<video>` (`videoWidth / videoHeight`) sehingga tidak boleh dibalik.
+  /// - Pada Android/iOS native, sensor melapor rasio landscape sehingga perlu dibalik
+  ///   ketika layar dalam orientasi portrait.
+  static ({double naturalAspectRatio, BoxFit fit}) resolveCameraFraming({
+    required double rawAspectRatio,
+    required double containerWidth,
+    required double containerHeight,
+    required bool isWeb,
+    required bool isLandscapeOrientation,
+    double maxCoverCropFactor = 1.22,
+  }) {
+    final double safeRaw = (rawAspectRatio.isNaN ||
+            rawAspectRatio.isInfinite ||
+            rawAspectRatio <= 0)
+        ? (isLandscapeOrientation ? 4 / 3 : 3 / 4)
+        : rawAspectRatio;
+
+    final double naturalRatio = isWeb
+        ? safeRaw
+        : (isLandscapeOrientation
+            ? (safeRaw < 1.0 ? 1.0 / safeRaw : safeRaw)
+            : (safeRaw > 1.0 ? 1.0 / safeRaw : safeRaw));
+
+    final double containerRatio = (containerWidth > 0 && containerHeight > 0)
+        ? containerWidth / containerHeight
+        : naturalRatio;
+
+    final double cropFactor = max(
+      containerRatio / naturalRatio,
+      naturalRatio / containerRatio,
+    );
+    final BoxFit fit =
+        cropFactor <= maxCoverCropFactor ? BoxFit.cover : BoxFit.contain;
+
+    return (naturalAspectRatio: naturalRatio, fit: fit);
+  }
+
+  /// Widget pratinjau kamera proporsional lintas platform (Chrome HP, Chrome Laptop, & APK).
+  static Widget buildAdaptiveCameraPreview(
+    CameraController controller, {
+    Color backgroundColor = const Color(0xFF090E1A),
+    double maxCoverCropFactor = 1.22,
+  }) {
+    return ValueListenableBuilder<CameraValue>(
+      valueListenable: controller,
+      builder: (BuildContext context, CameraValue cameraValue, Widget? _) {
+        if (!cameraValue.isInitialized) {
+          return ColoredBox(color: backgroundColor);
+        }
+        return LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final double containerWidth = constraints.maxWidth;
+            final double containerHeight = constraints.maxHeight;
+            if (!containerWidth.isFinite ||
+                !containerHeight.isFinite ||
+                containerWidth <= 0 ||
+                containerHeight <= 0) {
+              return ColoredBox(color: backgroundColor);
+            }
+
+            final DeviceOrientation orientation = (cameraValue.isRecordingVideo
+                    ? cameraValue.recordingOrientation
+                    : null) ??
+                cameraValue.previewPauseOrientation ??
+                cameraValue.lockedCaptureOrientation ??
+                cameraValue.deviceOrientation;
+            final bool isLandscapeOrientation =
+                orientation == DeviceOrientation.landscapeLeft ||
+                    orientation == DeviceOrientation.landscapeRight;
+
+            double rawRatio = cameraValue.aspectRatio;
+            if ((rawRatio.isNaN || rawRatio.isInfinite || rawRatio <= 0) &&
+                cameraValue.previewSize != null &&
+                cameraValue.previewSize!.height > 0) {
+              rawRatio =
+                  cameraValue.previewSize!.width / cameraValue.previewSize!.height;
+            }
+
+            final ({double naturalAspectRatio, BoxFit fit}) framing =
+                resolveCameraFraming(
+              rawAspectRatio: rawRatio,
+              containerWidth: containerWidth,
+              containerHeight: containerHeight,
+              isWeb: kIsWeb,
+              isLandscapeOrientation: isLandscapeOrientation,
+              maxCoverCropFactor: maxCoverCropFactor,
+            );
+
+            const double baseHeight = 1000.0;
+            final double baseWidth = baseHeight * framing.naturalAspectRatio;
+
+            // Di Web, panggil `controller.buildPreview()` langsung agar tidak terkena
+            // bug `CameraPreview` yang membalik `1 / aspectRatio` pada `<video>`
+            // (penyebab utama gambar tampak sangat dekat/ter-zoom 3x–5x di Chrome HP & Laptop).
+            final Widget rawPreviewWidget = kIsWeb
+                ? controller.buildPreview()
+                : CameraPreview(controller);
+
+            return ColoredBox(
+              color: backgroundColor,
+              child: ClipRect(
+                child: SizedBox.expand(
+                  child: FittedBox(
+                    fit: framing.fit,
+                    alignment: Alignment.center,
+                    child: SizedBox(
+                      width: baseWidth,
+                      height: baseHeight,
+                      child: rawPreviewWidget,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
 
   @override
   State<PresenceScreen> createState() => _PresenceScreenState();
@@ -530,6 +654,17 @@ class _PresenceScreenState extends State<PresenceScreen>
       if (!mounted) {
         await controller.dispose();
         return;
+      }
+
+      // Pastikan tingkat zoom kamera native selalu direset ke sudut pandang alami (1.0x / terlebar)
+      if (!kIsWeb) {
+        try {
+          final double minZoom = await controller.getMinZoomLevel();
+          final double maxZoom = await controller.getMaxZoomLevel();
+          final double naturalZoom =
+              1.0.clamp(minZoom, maxZoom < minZoom ? minZoom : maxZoom);
+          await controller.setZoomLevel(naturalZoom);
+        } catch (_) {}
       }
 
       setState(() {
@@ -1238,42 +1373,35 @@ class _PresenceScreenState extends State<PresenceScreen>
     );
   }
 
-  /// Mengompresi bukti foto selfie menjadi base64 ringkas (maks ~220 KB)
-  /// agar aman disimpan di Firestore (batas 1 MiB/dokumen) dan tampil kembali
-  /// di Detail Sesi maupun Panel Monitoring.
+  /// Mengompresi bukti foto selfie menjadi base64 ringkas agar aman disimpan di
+  /// Firestore (batas 1 MiB/dokumen) dan selalu tampil di Detail Riwayat Guru/Admin.
   Future<String?> _encodeCompactSelfieBase64(Uint8List rawBytes) async {
     if (rawBytes.isEmpty) return null;
-    if (rawBytes.length <= 160 * 1024) {
+    // Foto JPEG standar kamera (<= 240 KB) langsung aman disimpan tanpa konversi ke PNG
+    if (rawBytes.length <= 240 * 1024) {
       return base64Encode(rawBytes);
     }
     try {
-      final ui.Codec codec = await ui.instantiateImageCodec(
-        rawBytes,
-        targetWidth: 280,
-      );
-      final ui.FrameInfo frame = await codec.getNextFrame();
-      final ByteData? pngData = await frame.image.toByteData(
-        format: ui.ImageByteFormat.png,
-      );
-      frame.image.dispose();
-      codec.dispose();
-      if (pngData != null && pngData.lengthInBytes <= 220 * 1024) {
-        return base64Encode(pngData.buffer.asUint8List());
-      }
-      final ui.Codec smallCodec = await ui.instantiateImageCodec(
-        rawBytes,
-        targetWidth: 200,
-      );
-      final ui.FrameInfo smallFrame = await smallCodec.getNextFrame();
-      final ByteData? smallPng = await smallFrame.image.toByteData(
-        format: ui.ImageByteFormat.png,
-      );
-      smallFrame.image.dispose();
-      smallCodec.dispose();
-      if (smallPng != null && smallPng.lengthInBytes <= 220 * 1024) {
-        return base64Encode(smallPng.buffer.asUint8List());
+      for (final int width in const <int>[360, 280, 200, 160]) {
+        final ui.Codec codec = await ui.instantiateImageCodec(
+          rawBytes,
+          targetWidth: width,
+        );
+        final ui.FrameInfo frame = await codec.getNextFrame();
+        final ByteData? pngData = await frame.image.toByteData(
+          format: ui.ImageByteFormat.png,
+        );
+        frame.image.dispose();
+        codec.dispose();
+        if (pngData != null && pngData.lengthInBytes <= 260 * 1024) {
+          return base64Encode(pngData.buffer.asUint8List());
+        }
       }
     } catch (_) {}
+    // Fallback aman bila kompresi gagal tetapi berkas mentah masih aman di bawah batas Firestore
+    if (rawBytes.length <= 450 * 1024) {
+      return base64Encode(rawBytes);
+    }
     return null;
   }
 
@@ -1796,7 +1924,17 @@ class _PresenceScreenState extends State<PresenceScreen>
 
   Widget _buildBackgroundMediaLayer() {
     if (_capturedPhotoBytes != null) {
-      return Image.memory(_capturedPhotoBytes!, fit: BoxFit.cover);
+      return ColoredBox(
+        color: _viewfinderBg,
+        child: Center(
+          child: Image.memory(
+            _capturedPhotoBytes!,
+            fit: BoxFit.contain,
+            width: double.infinity,
+            height: double.infinity,
+          ),
+        ),
+      );
     }
     if (_isCameraReady) {
       return _buildCoverCameraPreview();
@@ -1817,14 +1955,49 @@ class _PresenceScreenState extends State<PresenceScreen>
           // 1. Placeholder loading / izin kamera ditolak (hanya bila kamera belum siap & belum ada foto)
           if (!isPreviewMode && !_isCameraReady) _buildCameraStatePlaceholder(),
 
+          // 1b. Petunjuk jarak wajah yang nyaman pada mode kamera aktif
+          if (!isPreviewMode && _isCameraReady)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 12,
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.48),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.16),
+                      ),
+                    ),
+                    child: Text(
+                      'Posisikan wajah di tengah bingkai (±40–60 cm)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.caption(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white.withValues(alpha: 0.92),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
           // 2. Watermark Strip Transparan saat Mode Pratinjau Hasil Foto
           if (isPreviewMode)
             Positioned(
               left: 0,
               right: 0,
-              bottom: -28,
+              bottom: 0,
               child: Container(
-                padding: const EdgeInsets.fromLTRB(18, 28, 18, 42),
+                padding: const EdgeInsets.fromLTRB(18, 26, 18, 16),
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
@@ -2111,68 +2284,11 @@ class _PresenceScreenState extends State<PresenceScreen>
   }
 
   Widget _buildCoverCameraPreview() {
-    return ValueListenableBuilder<CameraValue>(
-      valueListenable: _cameraController!,
-      builder: (BuildContext context, CameraValue cameraValue, Widget? child) {
-        return LayoutBuilder(
-          builder: (BuildContext context, BoxConstraints constraints) {
-            final double containerWidth = constraints.maxWidth;
-            final double containerHeight = constraints.maxHeight;
-            if (!containerWidth.isFinite ||
-                !containerHeight.isFinite ||
-                containerWidth <= 0 ||
-                containerHeight <= 0) {
-              return const SizedBox.shrink();
-            }
-
-            final DeviceOrientation orientation = (cameraValue.isRecordingVideo
-                    ? cameraValue.recordingOrientation
-                    : null) ??
-                cameraValue.previewPauseOrientation ??
-                cameraValue.lockedCaptureOrientation ??
-                cameraValue.deviceOrientation;
-            final bool isLandscape =
-                orientation == DeviceOrientation.landscapeLeft ||
-                    orientation == DeviceOrientation.landscapeRight;
-
-            final double rawRatio = cameraValue.aspectRatio;
-            final double previewRatio = isLandscape
-                ? rawRatio
-                : (rawRatio > 0 ? (1.0 / rawRatio) : 0.75);
-            final double safeRatio = (previewRatio.isNaN ||
-                    previewRatio.isInfinite ||
-                    previewRatio <= 0)
-                ? (isLandscape ? 4 / 3 : 0.75)
-                : previewRatio;
-
-            final double containerRatio = containerWidth / containerHeight;
-            final double targetWidth = containerRatio >= safeRatio
-                ? containerWidth
-                : containerHeight * safeRatio;
-            final double targetHeight = containerRatio >= safeRatio
-                ? containerWidth / safeRatio
-                : containerHeight;
-
-            return ClipRect(
-              child: OverflowBox(
-                minWidth: targetWidth,
-                maxWidth: targetWidth,
-                minHeight: targetHeight,
-                maxHeight: targetHeight,
-                alignment: Alignment.center,
-                child: FittedBox(
-                  fit: BoxFit.cover,
-                  child: SizedBox(
-                    width: targetWidth,
-                    height: targetHeight,
-                    child: CameraPreview(_cameraController!),
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
+    final CameraController? controller = _cameraController;
+    if (controller == null) return const ColoredBox(color: _viewfinderBg);
+    return PresenceScreen.buildAdaptiveCameraPreview(
+      controller,
+      backgroundColor: _viewfinderBg,
     );
   }
 
@@ -3378,17 +3494,22 @@ class _PresenceScreenState extends State<PresenceScreen>
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
         backgroundColor: _viewfinderBg,
-        body: Stack(
-          fit: StackFit.expand,
+        body: Column(
           children: [
-            // Kamera live / hasil jepretan mengalir mulus hingga di balik sudut lengkung dock
-            Positioned.fill(child: _buildBackgroundMediaLayer()),
-            Column(
-              children: [
-                Expanded(child: _buildImmersiveViewfinderOverlay()),
-                _buildVerificationDock(),
-              ],
+            // Kamera live / hasil jepretan berada tepat di area atas dock agar
+            // wajah tidak terpotong dock bawah dan tidak ter-zoom berlebihan di HP.
+            Expanded(
+              child: ClipRect(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _buildBackgroundMediaLayer(),
+                    _buildImmersiveViewfinderOverlay(),
+                  ],
+                ),
+              ),
             ),
+            _buildVerificationDock(),
           ],
         ),
       ),

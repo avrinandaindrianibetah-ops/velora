@@ -10,6 +10,7 @@ import '../../services/face_profile_service.dart';
 import '../../widgets/common/velora_3d_icon.dart';
 import '../../widgets/common/velora_desktop_components.dart';
 import '../../widgets/common/velora_responsive_containers.dart';
+import 'presence_screen.dart';
 
 /// Halaman Pendaftaran & Pembaruan Profil Referensi Wajah 1-ke-1 (Siswa).
 /// Mendukung kamera depan (Android APK & Chrome WebRTC) serta unggah foto fallback.
@@ -251,18 +252,21 @@ class _FaceEnrollmentScreenState extends State<FaceEnrollmentScreen> {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(14),
                   child: Container(
-                    height: 300,
+                    height: 320,
                     color: const Color(0xFF0F172A),
                     alignment: Alignment.center,
                     child: _capturedBytes != null
                         ? Image.memory(
                             _capturedBytes!,
                             width: double.infinity,
-                            height: 300,
-                            fit: BoxFit.cover,
+                            height: 320,
+                            fit: BoxFit.contain,
                           )
                         : (_cameraReady && _cameraController != null)
-                            ? CameraPreview(_cameraController!)
+                            ? PresenceScreen.buildAdaptiveCameraPreview(
+                                _cameraController!,
+                                backgroundColor: const Color(0xFF0F172A),
+                              )
                             : Padding(
                                 padding: const EdgeInsets.all(20),
                                 child: _isInitializingCamera

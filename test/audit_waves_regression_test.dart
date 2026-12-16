@@ -3,11 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:velora/core/utils/email_validation_helper.dart';
 import 'package:velora/core/utils/user_field_helper.dart';
+import 'package:velora/screens/student/presence_screen.dart';
+import 'package:velora/screens/teacher/teacher_dashboard_screen.dart';
 import 'package:velora/services/attendance_analytics_service.dart';
 import 'package:velora/services/erapor_recap_service.dart';
 import 'package:velora/services/notification_service.dart';
 import 'package:velora/services/school_backup_service.dart';
 import 'package:velora/widgets/common/class_level_filter.dart';
+import 'package:velora/widgets/common/student_attendance_history_widgets.dart';
 import 'package:velora/widgets/common/velora_command_palette.dart';
 import 'package:velora/widgets/common/velora_desktop_components.dart';
 
@@ -323,6 +326,171 @@ void main() {
             .toList();
         expect(dots[0].color, const Color(0xFF2563EB));
         expect(dots[1].color, const Color(0xFF0284C7));
+      },
+    );
+
+    test(
+      'PresenceScreen.resolveCameraFraming mencegah overzoom kamera pada HP Web, Laptop Web, dan APK',
+      () {
+        // 1. HP Chrome Portrait dengan stream portrait 480x640 (0.75) -> tidak dibalik, cover alami
+        final webMobilePortrait = PresenceScreen.resolveCameraFraming(
+          rawAspectRatio: 0.75,
+          containerWidth: 390,
+          containerHeight: 470,
+          isWeb: true,
+          isLandscapeOrientation: false,
+        );
+        expect(webMobilePortrait.naturalAspectRatio, closeTo(0.75, 0.001));
+        expect(webMobilePortrait.fit, BoxFit.cover);
+
+        // 2. HP Chrome Portrait dengan stream landscape 640x480 (1.333) -> BoxFit.contain agar tidak zoom 2x+
+        final webMobileLandscape = PresenceScreen.resolveCameraFraming(
+          rawAspectRatio: 4 / 3,
+          containerWidth: 390,
+          containerHeight: 470,
+          isWeb: true,
+          isLandscapeOrientation: false,
+        );
+        expect(webMobileLandscape.naturalAspectRatio, closeTo(4 / 3, 0.001));
+        expect(webMobileLandscape.fit, BoxFit.contain);
+
+        // 3. Laptop Chrome dengan webcam 16:9 (1.778) di panel 620x520 -> tidak dibalik & BoxFit.contain
+        final webLaptopWide = PresenceScreen.resolveCameraFraming(
+          rawAspectRatio: 16 / 9,
+          containerWidth: 620,
+          containerHeight: 520,
+          isWeb: true,
+          isLandscapeOrientation: false,
+        );
+        expect(webLaptopWide.naturalAspectRatio, closeTo(16 / 9, 0.001));
+        expect(webLaptopWide.fit, BoxFit.contain);
+
+        // 4. Native Android Portrait dengan sensor landscape 1280x720 -> dibalik ke 0.5625 & contain agar utuh
+        final nativePortrait = PresenceScreen.resolveCameraFraming(
+          rawAspectRatio: 16 / 9,
+          containerWidth: 390,
+          containerHeight: 470,
+          isWeb: false,
+          isLandscapeOrientation: false,
+        );
+        expect(nativePortrait.naturalAspectRatio, closeTo(9 / 16, 0.001));
+        expect(nativePortrait.fit, BoxFit.contain);
+      },
+    );
+
+    test(
+      'StudentAttendanceHistoryHelper mengekstrak bukti foto & format metode presensi secara akurat',
+      () {
+        expect(
+          StudentAttendanceHistoryHelper.extractImageBase64(
+            const <String, dynamic>{'selfie_base64': 'data:image/jpeg;base64,SGVsbG8='},
+          ),
+          'data:image/jpeg;base64,SGVsbG8=',
+        );
+        expect(
+          StudentAttendanceHistoryHelper.tryDecodeBase64(
+            'data:image/jpeg;base64,SGVsbG8=',
+          ),
+          isNotNull,
+        );
+        expect(
+          StudentAttendanceHistoryHelper.extractPhotoUrl(
+            const <String, dynamic>{'foto_url': 'https://example.com/selfie.jpg'},
+          ),
+          'https://example.com/selfie.jpg',
+        );
+        expect(
+          StudentAttendanceHistoryHelper.formatMethodLabel(
+            'selfie_liveness_ai',
+            isDailyLeave: false,
+            status: 'Hadir',
+          ),
+          'Selfie + Liveness AI & GPS',
+        );
+      },
+    );
+
+    test(
+      'TeacherDashboardScreen.resolveDailySessionMeeting mempertahankan pertemuan yang sama di hari yang sama dan baru naik saat ganti hari',
+      () {
+        // 1. Hari pertama (belum ada sesi) -> Pertemuan 1
+        final day1Fresh = TeacherDashboardScreen.resolveDailySessionMeeting(
+          matchingSessions: const [],
+          todayKey: '2026-12-16',
+        );
+        expect(day1Fresh.pertemuanKe, 1);
+        expect(day1Fresh.activeTodaySessionId, isNull);
+        expect(day1Fresh.reusableTodaySessionId, isNull);
+
+        // 2. Hari pertama ditutup lalu ingin dibuka kembali -> TETAP Pertemuan 1 & reuse ID sesi hari ini
+        final day1AfterClose = TeacherDashboardScreen.resolveDailySessionMeeting(
+          matchingSessions: [
+            (
+              id: 'sesi_kelas_xi_a_matematika_2026-12-16_p1',
+              data: <String, dynamic>{
+                'tanggalKey': '2026-12-16',
+                'pertemuanKe': 1,
+                'status': 'selesai',
+                'isActive': false,
+              },
+            ),
+          ],
+          todayKey: '2026-12-16',
+        );
+        expect(day1AfterClose.pertemuanKe, 1);
+        expect(day1AfterClose.activeTodaySessionId, isNull);
+        expect(
+          day1AfterClose.reusableTodaySessionId,
+          'sesi_kelas_xi_a_matematika_2026-12-16_p1',
+        );
+
+        // 3. Hari berganti ke 2026-12-17 -> baru naik ke Pertemuan 2
+        final day2Fresh = TeacherDashboardScreen.resolveDailySessionMeeting(
+          matchingSessions: [
+            (
+              id: 'sesi_kelas_xi_a_matematika_2026-12-16_p1',
+              data: <String, dynamic>{
+                'tanggalKey': '2026-12-16',
+                'pertemuanKe': 1,
+                'status': 'selesai',
+                'isActive': false,
+              },
+            ),
+          ],
+          todayKey: '2026-12-17',
+        );
+        expect(day2Fresh.pertemuanKe, 2);
+        expect(day2Fresh.reusableTodaySessionId, isNull);
+
+        // 4. Hari ke-2 ditutup & dibuka ulang berkali-kali -> TETAP Pertemuan 2
+        final day2Reopen = TeacherDashboardScreen.resolveDailySessionMeeting(
+          matchingSessions: [
+            (
+              id: 'sesi_kelas_xi_a_matematika_2026-12-16_p1',
+              data: <String, dynamic>{
+                'tanggalKey': '2026-12-16',
+                'pertemuanKe': 1,
+                'status': 'selesai',
+                'isActive': false,
+              },
+            ),
+            (
+              id: 'sesi_kelas_xi_a_matematika_2026-12-17_p2',
+              data: <String, dynamic>{
+                'tanggalKey': '2026-12-17',
+                'pertemuanKe': 2,
+                'status': 'selesai',
+                'isActive': false,
+              },
+            ),
+          ],
+          todayKey: '2026-12-17',
+        );
+        expect(day2Reopen.pertemuanKe, 2);
+        expect(
+          day2Reopen.reusableTodaySessionId,
+          'sesi_kelas_xi_a_matematika_2026-12-17_p2',
+        );
       },
     );
   });

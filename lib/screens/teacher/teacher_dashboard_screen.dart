@@ -46,6 +46,137 @@ import 'teacher_schedules_screen.dart';
 class TeacherDashboardScreen extends StatefulWidget {
   const TeacherDashboardScreen({super.key});
 
+  /// Menentukan nomor pertemuan hari ini & ID sesi yang dapat dipakai ulang
+  /// berdasarkan aturan **1 hari = 1 pertemuan** untuk kombinasi kelas + mata pelajaran:
+  /// - Membuka-tutup sesi berkali-kali di tanggal WITA yang sama (`todayKey`)
+  ///   selalu tetap pada pertemuan yang sama dan membuka kembali sesi hari ini.
+  /// - Nomor pertemuan baru bertambah (+1) saat berganti hari (`tanggalKey != todayKey`)
+  ///   setelah sesi hari sebelumnya selesai.
+  static ({
+    int pertemuanKe,
+    String? activeTodaySessionId,
+    String? reusableTodaySessionId,
+  }) resolveDailySessionMeeting({
+    required List<({String id, Map<String, dynamic> data})> matchingSessions,
+    required String todayKey,
+  }) {
+    bool isDocActive(Map<String, dynamic> data) {
+      if (data['isActive'] == true) return true;
+      if (data['isActive'] == false) return false;
+      final String stSesi =
+          (data['status_sesi'] ?? '').toString().trim().toLowerCase();
+      final String st = (data['status'] ?? '').toString().trim().toLowerCase();
+      return stSesi == 'aktif' || st == 'aktif' || st == 'dibuka';
+    }
+
+    bool isDocCompleted(Map<String, dynamic> data) {
+      if (data['isActive'] == false) return true;
+      final String stSesi =
+          (data['status_sesi'] ?? '').toString().trim().toLowerCase();
+      final String st = (data['status'] ?? '').toString().trim().toLowerCase();
+      return stSesi == 'ditutup' || st == 'selesai' || st == 'ditutup';
+    }
+
+    String extractDateKey(Map<String, dynamic> data) {
+      final String explicit = (data['tanggalKey'] ?? '').toString().trim();
+      if (explicit.isNotEmpty) return explicit;
+      final dynamic ts =
+          data['openedAt'] ?? data['waktu_buka'] ?? data['created_at'];
+      if (ts is Timestamp) {
+        return AcademicCalendarService.formatWitaDateKey(ts.toDate());
+      }
+      if (ts is DateTime) {
+        return AcademicCalendarService.formatWitaDateKey(ts);
+      }
+      return isDocActive(data) ? todayKey : '';
+    }
+
+    int parsePertemuan(Map<String, dynamic> data) {
+      final dynamic raw = data['pertemuanKe'] ?? data['pertemuan_ke'];
+      if (raw is num && raw.isFinite && raw.round() > 0) {
+        return raw.round().clamp(1, 64);
+      }
+      if (raw != null) {
+        final int? parsed = int.tryParse(raw.toString().trim());
+        if (parsed != null && parsed > 0) return parsed.clamp(1, 64);
+      }
+      return 0;
+    }
+
+    DateTime extractSortTime(Map<String, dynamic> data) {
+      final dynamic ts = data['reopenedAt'] ??
+          data['openedAt'] ??
+          data['waktu_buka'] ??
+          data['closedAt'] ??
+          data['closed_at'] ??
+          data['created_at'];
+      if (ts is Timestamp) return ts.toDate();
+      if (ts is DateTime) return ts;
+      return DateTime.fromMillisecondsSinceEpoch(0);
+    }
+
+    final List<({String id, Map<String, dynamic> data, int pertemuan, DateTime time, bool active})>
+        todayList = [];
+    final Set<String> previousCompletedDates = <String>{};
+    int maxPreviousPertemuan = 0;
+
+    for (final item in matchingSessions) {
+      final String docKey = extractDateKey(item.data);
+      final int p = parsePertemuan(item.data);
+      final bool active = isDocActive(item.data);
+
+      if (docKey == todayKey) {
+        todayList.add((
+          id: item.id,
+          data: item.data,
+          pertemuan: p,
+          time: extractSortTime(item.data),
+          active: active,
+        ));
+      } else if (isDocCompleted(item.data)) {
+        if (docKey.isNotEmpty) {
+          previousCompletedDates.add(docKey);
+        } else {
+          previousCompletedDates.add('legacy_${item.id}');
+        }
+        if (p > maxPreviousPertemuan) {
+          maxPreviousPertemuan = p;
+        }
+      }
+    }
+
+    final int fallbackNextPertemuan = ((maxPreviousPertemuan > 0
+                ? maxPreviousPertemuan
+                : previousCompletedDates.length) +
+            1)
+        .clamp(1, 64);
+
+    if (todayList.isNotEmpty) {
+      // Utamakan sesi yang sedang aktif hari ini; jika semuanya ditutup, pilih sesi terbaru hari ini
+      // agar pembukaan ulang di hari yang sama melanjutkan pertemuan & data hadir hari ini.
+      todayList.sort((a, b) {
+        if (a.active != b.active) return a.active ? -1 : 1;
+        final int tCmp = b.time.compareTo(a.time);
+        if (tCmp != 0) return tCmp;
+        return b.pertemuan.compareTo(a.pertemuan);
+      });
+      final primaryToday = todayList.first;
+      final int resolvedPertemuan =
+          primaryToday.pertemuan > 0 ? primaryToday.pertemuan : fallbackNextPertemuan;
+      return (
+        pertemuanKe: resolvedPertemuan,
+        activeTodaySessionId: primaryToday.active ? primaryToday.id : null,
+        reusableTodaySessionId: primaryToday.id,
+      );
+    }
+
+    return (
+      pertemuanKe: fallbackNextPertemuan,
+      activeTodaySessionId: null,
+      reusableTodaySessionId: null,
+    );
+  }
+
   @override
   State<TeacherDashboardScreen> createState() => _TeacherDashboardScreenState();
 }
@@ -236,10 +367,14 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   }
 
   String _formatDateKey(DateTime date) {
-    final String y = date.year.toString().padLeft(4, '0');
-    final String m = date.month.toString().padLeft(2, '0');
-    final String d = date.day.toString().padLeft(2, '0');
-    return '$y-$m-$d';
+    return AcademicCalendarService.formatWitaDateKey(date);
+  }
+
+  String _todayWitaKey() {
+    return AcademicCalendarService.formatWitaDateKey(
+      AcademicCalendarService.nowWita(),
+      alreadyWita: true,
+    );
   }
 
   String _normalizeClassName(String rawKelas) {
@@ -293,26 +428,6 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
         (data['status_sesi'] ?? '').toString().trim().toLowerCase();
     final String st = (data['status'] ?? '').toString().trim().toLowerCase();
     return stSesi == 'aktif' || st == 'aktif' || st == 'dibuka';
-  }
-
-  bool _isSessionDocCompleted(Map<String, dynamic> data) {
-    if (data['isActive'] == false) return true;
-    final String stSesi =
-        (data['status_sesi'] ?? '').toString().trim().toLowerCase();
-    final String st = (data['status'] ?? '').toString().trim().toLowerCase();
-    return stSesi == 'ditutup' || st == 'selesai' || st == 'ditutup';
-  }
-
-  bool _isSessionDocForToday(Map<String, dynamic> data) {
-    final String todayKey = _formatDateKey(DateTime.now());
-    final String docKey = (data['tanggalKey'] ?? '').toString().trim();
-    if (docKey.isNotEmpty) return docKey == todayKey;
-    final dynamic ts =
-        data['openedAt'] ?? data['waktu_buka'] ?? data['created_at'];
-    if (ts is Timestamp) {
-      return _formatDateKey(ts.toDate()) == todayKey;
-    }
-    return _isSessionDocActive(data);
   }
 
   static const List<String> _orderedWeekdays = <String>[
@@ -744,13 +859,56 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     }
   }
 
+  /// Menghapus catatan Alpa otomatis sementara ketika Guru membuka kembali sesi
+  /// di hari yang sama, sambil tetap mempertahankan seluruh data Hadir, Izin, Sakit,
+  /// atau koreksi manual Guru sebelumnya.
+  Future<void> _clearAutoAlpaOnSessionReopen(String sessionDocId) async {
+    if (sessionDocId.trim().isEmpty) return;
+    try {
+      final FirebaseFirestore db = FirebaseFirestore.instance;
+      final QuerySnapshot<Map<String, dynamic>> presensiSnap = await db
+          .collection('sessions')
+          .doc(sessionDocId)
+          .collection('presensi')
+          .get()
+          .timeout(const Duration(seconds: 5));
+
+      for (final pDoc in presensiSnap.docs) {
+        final Map<String, dynamic> pData = pDoc.data();
+        final String st =
+            (pData['status'] ?? '').toString().trim().toLowerCase();
+        final String note =
+            (pData['catatan_guru'] ?? '').toString().trim().toLowerCase();
+        final bool isAutoAlpa = st == 'alpa' &&
+            (pData['auto_alpa'] == true ||
+                (pData['metode_presensi'] ?? '').toString().trim() ==
+                    'auto_alpa' ||
+                note == 'tidak melakukan presensi hingga sesi ditutup');
+        if (!isAutoAlpa) continue;
+
+        try {
+          await pDoc.reference.delete().timeout(const Duration(seconds: 3));
+        } catch (_) {}
+        try {
+          await db
+              .collection('attendance_records')
+              .doc('alpa_${sessionDocId}_${pDoc.id}')
+              .delete()
+              .timeout(const Duration(seconds: 3));
+        } catch (_) {}
+      }
+    } catch (_) {
+      // Tetap izinkan sesi dibuka kembali meskipun pembersihan sebagian tertunda
+    }
+  }
+
   Future<void> _markAbsentStudentsAsAlpa({
     required String sessionDocId,
     required String kelasTerpilih,
     required String teacherMapel,
     required int pertemuanKe,
   }) async {
-    final String todayKey = _formatDateKey(DateTime.now());
+    final String todayKey = _todayWitaKey();
     final String targetNormClass = _normalizeClassName(kelasTerpilih);
     if (targetNormClass.isEmpty) return;
 
@@ -800,6 +958,14 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
       final Set<String> leaveKeys = <String>{};
       for (final lDoc in leaveSnap.docs) {
         final Map<String, dynamic> lData = lDoc.data();
+        final String verif = (lData['status_verifikasi'] ??
+                lData['statusVerifikasi'] ??
+                lData['status_pengajuan'] ??
+                '')
+            .toString()
+            .trim()
+            .toLowerCase();
+        if (verif == 'ditolak' || verif == 'rejected') continue;
         final String lClass = _normalizeClassName(
           (lData['kelas'] ?? lData['kelasNormalized'] ?? '').toString(),
         );
@@ -888,6 +1054,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           'pertemuan_ke': pertemuanKe,
           'tanggalKey': todayKey,
           'status': 'Alpa',
+          'auto_alpa': true,
+          'metode_presensi': 'auto_alpa',
           'jarak_meter': '-',
           'persentase': 0,
           'catatan_guru': 'Tidak melakukan presensi hingga sesi ditutup',
@@ -984,15 +1152,24 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     final String jamSelesaiHHmm = _formatHHmm(effectiveEndTime);
     final String waktuMulaiStr = _formatTimeOfDay(effectiveStartTime);
     final String waktuTutupStr = _formatTimeOfDay(effectiveEndTime);
-    final String todayKey = _formatDateKey(DateTime.now());
+    final String todayKey = _todayWitaKey();
     final String normClass = _normalizeClassName(kelasTerpilih);
     final bool nextOpen = !currentlyOpen;
     bool reusedExistingSession = false;
+    bool reopenedSameDaySession = false;
+    int effectivePertemuan = targetPertemuan;
 
     try {
       if (nextOpen) {
-        // Cegah sesi ganda: periksa apakah kelas & mapel ini sudah memiliki sesi aktif hari ini
+        // Aturan 1 Hari = 1 Pertemuan:
+        // Cek apakah kelas & mapel ini sudah pernah membuka sesi pada tanggal hari ini (baik aktif maupun ditutup).
+        // Jika sudah ada sesi hari ini yang ditutup, buka kembali dokumen sesi & pertemuan yang SAMA
+        // tanpa meloncat ke pertemuan selanjutnya.
         String targetSessionDocId = '';
+        String closedSameDayDocId = '';
+        int closedSameDayPertemuan = 0;
+        DateTime closedSameDayTime = DateTime.fromMillisecondsSinceEpoch(0);
+
         final QuerySnapshot<Map<String, dynamic>> existingSessions =
             await FirebaseFirestore.instance
                 .collection('sessions')
@@ -1011,16 +1188,105 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
               .toString()
               .trim()
               .toLowerCase();
-          if (sClass == normClass &&
-              sMapel == teacherMapel.trim().toLowerCase() &&
-              _isSessionDocActive(sData)) {
+          if (sClass != normClass ||
+              sMapel != teacherMapel.trim().toLowerCase()) {
+            continue;
+          }
+          final int docPertemuan = _parseSafeInt(
+            sData['pertemuanKe'] ?? sData['pertemuan_ke'],
+            fallback: 0,
+          );
+          if (_isSessionDocActive(sData)) {
             targetSessionDocId = doc.id;
+            if (docPertemuan > 0) effectivePertemuan = docPertemuan;
             reusedExistingSession = true;
             break;
+          } else {
+            final dynamic ts = sData['reopenedAt'] ??
+                sData['openedAt'] ??
+                sData['waktu_buka'] ??
+                sData['closedAt'] ??
+                sData['created_at'];
+            final DateTime docTime = ts is Timestamp
+                ? ts.toDate()
+                : DateTime.fromMillisecondsSinceEpoch(0);
+            if (closedSameDayDocId.isEmpty ||
+                docTime.isAfter(closedSameDayTime) ||
+                (docTime.isAtSameMomentAs(closedSameDayTime) &&
+                    docPertemuan >= closedSameDayPertemuan)) {
+              closedSameDayDocId = doc.id;
+              closedSameDayPertemuan = docPertemuan;
+              closedSameDayTime = docTime;
+            }
           }
         }
 
-        if (targetSessionDocId.isEmpty) {
+        if (targetSessionDocId.isEmpty && closedSameDayDocId.isNotEmpty) {
+          // Buka kembali sesi hari ini pada pertemuan yang sama
+          targetSessionDocId = closedSameDayDocId;
+          if (closedSameDayPertemuan > 0) {
+            effectivePertemuan = closedSameDayPertemuan;
+          }
+          reopenedSameDaySession = true;
+
+          // Bersihkan Alpa otomatis sementara agar siswa yang belum absen dapat melakukan presensi
+          await _clearAutoAlpaOnSessionReopen(targetSessionDocId);
+
+          await FirebaseFirestore.instance
+              .collection('sessions')
+              .doc(targetSessionDocId)
+              .set({
+            'session_id': targetSessionDocId,
+            'kelas': kelasTerpilih,
+            'kelasNormalized': normClass,
+            'mataPelajaran': teacherMapel,
+            'mapel': teacherMapel,
+            'mata_pelajaran': teacherMapel,
+            'guruId': currentUser?.uid ?? '-',
+            'guru_id': currentUser?.uid ?? '-',
+            'id_guru': currentUser?.uid ?? '-',
+            'guruName': teacherName,
+            'nama_guru': teacherName,
+            'nip': nipGuru,
+            'tanggalKey': todayKey,
+            'hari': scheduledHari,
+            'jamMulai': jamMulaiHHmm,
+            'jamSelesai': jamSelesaiHHmm,
+            'waktu_mulai': waktuMulaiStr,
+            'waktu_tutup': waktuTutupStr,
+            'pertemuanKe': effectivePertemuan,
+            'pertemuan_ke': effectivePertemuan,
+            'semester': 'Semester $_selectedSemester',
+            'status': 'aktif',
+            'status_sesi': 'aktif',
+            'isActive': true,
+            'reopenedAt': FieldValue.serverTimestamp(),
+            'waktu_buka': FieldValue.serverTimestamp(),
+            'lokasi_pusat': '$schoolLat, $schoolLng',
+            'radius_meter': SecuritySettingsService.cached.schoolRadiusMeters,
+          }, SetOptions(merge: true)).timeout(const Duration(seconds: 4));
+
+          await NotificationService.sendSessionOpenedNotification(
+            kelas: kelasTerpilih,
+            mataPelajaran: teacherMapel,
+            guruName: teacherName,
+            sessionId: targetSessionDocId,
+            pertemuanKe: effectivePertemuan,
+          );
+
+          await FirebaseFirestore.instance.collection('audit_logs').add({
+            'action':
+                'Membuka kembali sesi $teacherMapel ($kelasTerpilih • Pertemuan $effectivePertemuan)',
+            'actor_name': teacherName,
+            'actor_role': 'Guru',
+            'kelas': kelasTerpilih,
+            'mataPelajaran': teacherMapel,
+            'pertemuan': effectivePertemuan,
+            'category': 'Sesi',
+            'badge': 'Sesi',
+            'timestamp': FieldValue.serverTimestamp(),
+          }).timeout(const Duration(seconds: 3));
+        } else if (targetSessionDocId.isEmpty) {
           final String sanitizedClass = kelasTerpilih
               .toLowerCase()
               .replaceAll(RegExp(r'[^a-z0-9]'), '_');
@@ -1028,7 +1294,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
               .toLowerCase()
               .replaceAll(RegExp(r'[^a-z0-9]'), '_');
           targetSessionDocId =
-              'sesi_${sanitizedClass}_${sanitizedMapel}_${todayKey}_p$targetPertemuan';
+              'sesi_${sanitizedClass}_${sanitizedMapel}_${todayKey}_p$effectivePertemuan';
 
           final DocumentReference<Map<String, dynamic>> sessionRef =
               FirebaseFirestore.instance
@@ -1054,8 +1320,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
             'jamSelesai': jamSelesaiHHmm,
             'waktu_mulai': waktuMulaiStr,
             'waktu_tutup': waktuTutupStr,
-            'pertemuanKe': targetPertemuan,
-            'pertemuan_ke': targetPertemuan,
+            'pertemuanKe': effectivePertemuan,
+            'pertemuan_ke': effectivePertemuan,
             'semester': 'Semester $_selectedSemester',
             'status': 'aktif',
             'status_sesi': 'aktif',
@@ -1073,17 +1339,17 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
             mataPelajaran: teacherMapel,
             guruName: teacherName,
             sessionId: targetSessionDocId,
-            pertemuanKe: targetPertemuan,
+            pertemuanKe: effectivePertemuan,
           );
 
           await FirebaseFirestore.instance.collection('audit_logs').add({
             'action':
-                'Membuka sesi $teacherMapel ($kelasTerpilih • Pertemuan $targetPertemuan)',
+                'Membuka sesi $teacherMapel ($kelasTerpilih • Pertemuan $effectivePertemuan)',
             'actor_name': teacherName,
             'actor_role': 'Guru',
             'kelas': kelasTerpilih,
             'mataPelajaran': teacherMapel,
-            'pertemuan': targetPertemuan,
+            'pertemuan': effectivePertemuan,
             'category': 'Sesi',
             'badge': 'Sesi',
             'timestamp': FieldValue.serverTimestamp(),
@@ -1177,9 +1443,11 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
         content: Text(
           nextOpen
               ? (reusedExistingSession
-                  ? 'Menampilkan sesi aktif $teacherMapel ($kelasTerpilih) hari ini.'
-                  : 'Sesi $teacherMapel ($kelasTerpilih) dibuka ($waktuMulaiStr - $waktuTutupStr) & notifikasi dikirim ke siswa.')
-              : 'Sesi $teacherMapel ($kelasTerpilih) ditutup. Siswa yang tidak hadir dicatat Alpa.',
+                  ? 'Menampilkan sesi aktif $teacherMapel ($kelasTerpilih • Pertemuan $effectivePertemuan) hari ini.'
+                  : reopenedSameDaySession
+                      ? 'Sesi Pertemuan $effectivePertemuan hari ini ($kelasTerpilih) dibuka kembali. Data siswa yang sudah hadir tetap tersimpan.'
+                      : 'Sesi $teacherMapel ($kelasTerpilih • Pertemuan $effectivePertemuan) dibuka ($waktuMulaiStr - $waktuTutupStr) & notifikasi dikirim ke siswa.')
+              : 'Sesi $teacherMapel ($kelasTerpilih • Pertemuan $effectivePertemuan) ditutup. Siswa yang tidak hadir dicatat Alpa.',
           style: const TextStyle(
             color: Colors.white,
             fontWeight: FontWeight.w600,
@@ -2584,13 +2852,14 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     required List<Map<String, dynamic>> teacherSchedules,
     required List<QueryDocumentSnapshot<Map<String, dynamic>>> allSessionDocs,
   }) {
-    final String todayKey = _formatDateKey(DateTime.now());
+    final String todayKey = _todayWitaKey();
     final String activeNormClass = _normalizeClassName(activeClass);
     final String activeMapelLower = teacherMapel.trim().toLowerCase();
 
-    // Hitung sesi selesai untuk kelas & mapel ini, serta cari sesi aktif hari ini (jika ada)
-    int completedCountForClass = 0;
-    QueryDocumentSnapshot<Map<String, dynamic>>? activeSessionTodayDoc;
+    // Kumpulkan seluruh sesi untuk kelas & mapel aktif agar penentuan nomor pertemuan
+    // mengikuti aturan 1 hari = 1 pertemuan (buka-tutup di hari yang sama tetap di pertemuan itu).
+    final List<({String id, Map<String, dynamic> data})> matchingSessions =
+        <({String id, Map<String, dynamic> data})>[];
     for (final sDoc in allSessionDocs) {
       final Map<String, dynamic> sData = sDoc.data();
       final String sClass =
@@ -2609,23 +2878,27 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           sMapel != activeMapelLower) {
         continue;
       }
-
-      if (_isSessionDocActive(sData) && _isSessionDocForToday(sData)) {
-        activeSessionTodayDoc = sDoc;
-      } else if (_isSessionDocCompleted(sData)) {
-        completedCountForClass++;
-      }
+      matchingSessions.add((id: sDoc.id, data: sData));
     }
 
-    final bool isSessionOpen = activeSessionTodayDoc != null;
+    final ({
+      int pertemuanKe,
+      String? activeTodaySessionId,
+      String? reusableTodaySessionId,
+    }) dailyMeeting = TeacherDashboardScreen.resolveDailySessionMeeting(
+      matchingSessions: matchingSessions,
+      todayKey: todayKey,
+    );
+
+    final bool isSessionOpen = dailyMeeting.activeTodaySessionId != null;
     final bool hasScheduleToday = todayClassSchedule != null;
-    final int dynamicPertemuan = activeSessionTodayDoc != null
-        ? _parseSafeInt(
-            activeSessionTodayDoc.data()['pertemuanKe'] ??
-                activeSessionTodayDoc.data()['pertemuan_ke'],
-            fallback: completedCountForClass + 1,
-          )
-        : (completedCountForClass + 1);
+    final int dynamicPertemuan = dailyMeeting.pertemuanKe;
+    final QueryDocumentSnapshot<Map<String, dynamic>>? activeSessionTodayDoc =
+        dailyMeeting.activeTodaySessionId == null
+            ? null
+            : allSessionDocs
+                .where((d) => d.id == dailyMeeting.activeTodaySessionId)
+                .firstOrNull;
 
     final TimeOfDay scheduleStart = _parseTimeOfDayString(
           (todayClassSchedule?['jamMulai'] ??
@@ -2650,7 +2923,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     final TimeOfDay effectiveEndTime =
         _customEndTimesByClass[activeClass] ?? scheduleEnd;
 
-    final String liveSessionDocId = activeSessionTodayDoc?.id ??
+    final String liveSessionDocId = dailyMeeting.activeTodaySessionId ??
+        dailyMeeting.reusableTodaySessionId ??
         _sessionDocIdForClass(activeClass);
 
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -7079,7 +7353,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
         DesktopTableColumn(label: 'Status', flex: 16),
         DesktopTableColumn(
           label: 'Aksi',
-          fixedWidth: 100,
+          fixedWidth: 148,
           alignment: Alignment.centerRight,
         ),
       ],
@@ -7164,11 +7438,32 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
               ],
             ),
             DesktopStatusDot.attendance(status),
-            DesktopGhostAction(
-              label: 'Ubah',
-              color: brightBlue,
-              onPressed: () =>
-                  _showManualOverrideSheet(item, teacherMapel, activeClass),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                DesktopGhostAction(
+                  label: 'Detail',
+                  color: navyDark,
+                  onPressed: () => StudentAttendanceHistorySheet.show(
+                    context,
+                    studentUid:
+                        (item['uid'] ?? item['docId'] ?? '').toString().trim(),
+                    studentName: nama,
+                    studentNisn: nisn,
+                    studentClass: kelas,
+                    teacherMapel: teacherMapel,
+                    onEditStatus: () =>
+                        _showManualOverrideSheet(item, teacherMapel, activeClass),
+                  ),
+                ),
+                DesktopGhostAction(
+                  label: 'Ubah',
+                  color: brightBlue,
+                  onPressed: () =>
+                      _showManualOverrideSheet(item, teacherMapel, activeClass),
+                ),
+              ],
             ),
           ],
         );
